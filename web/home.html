@@ -37,19 +37,20 @@ h1{font:600 clamp(40px,6vw,80px)/1.15 var(--serif);margin:0 0 16px;letter-spacin
 .deck.drag{cursor:grabbing}
 .deck:not(.drag) .cardx{cursor:pointer}
 .cardx{position:absolute;left:50%;top:14px;width:var(--cw);height:var(--ch);margin-left:calc(var(--cw) / -2);border-radius:20px;overflow:hidden;
-  background:#1a2550;box-shadow:0 26px 50px -24px rgba(7,25,68,.5);transform-origin:50% 120%;will-change:transform,opacity;text-align:left}
+  background:#2a2521;box-shadow:0 26px 50px -24px rgba(20,20,19,.45);transform-origin:50% 120%;will-change:transform,opacity;text-align:left}
 .cardx svg{position:absolute;inset:0;width:100%;height:100%;display:block}
-.cardx::after{content:"";position:absolute;inset:auto 0 0 0;height:58%;background:linear-gradient(to top,rgba(4,15,44,.86),rgba(4,15,44,0))}
+.cardx::after{content:"";position:absolute;inset:auto 0 0 0;height:58%;background:linear-gradient(to top,rgba(20,20,19,.86),rgba(20,20,19,0))}
 .cardx div{position:absolute;left:20px;right:20px;bottom:20px;z-index:1}
 .cardx b{display:block;font:700 25px/1.3 var(--serif);color:#fff}
 .cardx span{display:block;margin-top:6px;font-size:14.5px;line-height:1.6;color:#e8e6dc}
-.cardx i{position:absolute;top:16px;right:18px;z-index:1;font:500 13px var(--mono);font-style:normal;color:rgba(7,25,68,.62)}
-.company-logo{position:absolute;top:16px;left:20px;z-index:2;width:32px;height:32px;padding:6px;border-radius:9px;background:rgba(255,255,255,.94);box-shadow:0 8px 18px -12px rgba(4,15,44,.75);object-fit:contain}
+.cardx i{position:absolute;top:16px;right:18px;z-index:1;font:500 13px var(--mono);font-style:normal;color:rgba(20,20,19,.62)}
+.company-logo{position:absolute;top:16px;left:20px;z-index:2;width:32px;height:32px;padding:6px;border-radius:9px;background:rgba(255,255,255,.94);box-shadow:0 8px 18px -12px rgba(20,20,19,.6);object-fit:contain}
 #deck2 .company-logo{top:43px;width:28px;height:28px;padding:5px;border-radius:8px}
 
 .dots{display:flex;justify-content:center;gap:8px;margin-top:2px}
 .dots button{width:26px;height:26px;padding:0;border:0;background:none;cursor:pointer}
-.dots button::before{content:"";display:block;width:8px;height:8px;margin:9px;border-radius:50%;background:rgba(7,25,68,.2);transition:background .2s,transform .2s}
+.dots button::before{content:"";display:block;width:8px;height:8px;margin:9px;border-radius:50%;background:rgba(20,20,19,.18);transition:background .2s,transform .2s}
+html[data-theme=dark] .dots button::before{background:rgba(250,249,245,.28)}
 .dots button[aria-current=true]::before{background:var(--teal);transform:scale(1.35)}
 
 .hint{margin:6px 0 0;font-size:14px;color:var(--soft)}
@@ -61,10 +62,10 @@ h1{font:600 clamp(40px,6vw,80px)/1.15 var(--serif);margin:0 0 16px;letter-spacin
 .claude h2{margin:0 0 10px}
 .claude p{margin:0 auto;max-width:36em;padding:0 24px;color:var(--soft)}
 .claude .note{margin-top:8px;font-size:14px}
-.cardx small{position:absolute;top:16px;left:20px;z-index:1;font:600 14px var(--serif);color:rgba(7,25,68,.7)}
-.cardx em s{display:block;text-decoration:line-through;font-size:13px;color:#aab4d0}
-.cardx em u{display:block;text-decoration:none;font-weight:700;font-size:17px;line-height:1.5;color:#5fe8d4}
-.cardx em u+s{text-decoration:none;color:#c9d2ea}
+.cardx small{position:absolute;top:16px;left:20px;z-index:1;font:600 14px var(--serif);color:rgba(20,20,19,.7)}
+.cardx em s{display:block;text-decoration:line-through;font-size:13px;color:#b0aea5}
+.cardx em u{display:block;text-decoration:none;font-weight:700;font-size:17px;line-height:1.5;color:#e08a6b}
+.cardx em u+s{text-decoration:none;color:#d1cfc5}
 #deck2 .cardx small::after{content:"\7EA6  3 \6298";display:block;width:max-content;margin-top:8px;padding:2px 10px;border-radius:999px;background:var(--teal);color:var(--ink);font:700 13px/1.5 Inter,sans-serif}
 .cardx em{display:block;margin-top:12px;padding-top:12px;border-top:1px solid rgba(255,255,255,.28);font:500 14px/1.5 var(--mono);font-style:normal;color:#fff}
 model-plaza{display:block}
@@ -92,12 +93,12 @@ code{font:.92em var(--mono);background:var(--card);border:1px solid var(--line);
 .url{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
 .copy{font:13px var(--sans);background:none;border:1px solid rgba(255,255,255,.25);color:#fff;border-radius:7px;padding:5px 12px;cursor:pointer}
 .copy:hover{border-color:var(--teal);color:var(--teal)}
-pre{margin:0;padding:20px 18px;font:14px/1.75 var(--mono);color:#cfd8ee;overflow-x:auto;white-space:pre}
+pre{margin:0;padding:20px 18px;font:14px/1.75 var(--mono);color:#e8e6dc;overflow-x:auto;white-space:pre}
 pre b{color:var(--teal);font-weight:600}
 .models{display:none;flex-wrap:wrap;gap:8px;padding:0 18px 18px}
 .models.on{display:flex}
-.models span{flex-basis:100%;font-size:13px;color:#8e9bbd}
-.chip{font:13px var(--mono);background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);color:#dfe5f3;border-radius:999px;padding:5px 13px;cursor:pointer}
+.models span{flex-basis:100%;font-size:13px;color:#b0aea5}
+.chip{font:13px var(--mono);background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);color:#e8e6dc;border-radius:999px;padding:5px 13px;cursor:pointer}
 .chip[aria-pressed=true]{background:var(--teal);border-color:var(--teal);color:var(--ink);font-weight:600}
 
 @media (max-width:860px){
@@ -119,10 +120,10 @@ pre b{color:var(--teal);font-weight:600}
 
   <div class="deck" id="deck" tabindex="0" role="group" aria-roledescription="carousel" aria-label="&#27169;&#22411;&#21378;&#21830;&#65292;&#21487;&#24038;&#21491;&#28369;&#21160;">
     <article class="cardx" data-hue="24" data-seed="13" data-go="claude"><img class="company-logo" src="https://www.anthropic.com/favicon.ico" alt="Anthropic"><div><b>Anthropic</b><span>Claude &#31995;&#21015;&#27169;&#22411;&#12290;</span></div></article>
-    <article class="cardx" data-hue="160" data-seed="27"><img class="company-logo" src="https://openai.com/favicon.ico" alt="OpenAI"><div><b>OpenAI</b><span>GPT &#31995;&#21015;&#27169;&#22411;&#12290;</span></div></article>
-    <article class="cardx" data-hue="268" data-seed="58"><img class="company-logo" src="https://www.alibabacloud.com/favicon.ico" alt="Alibaba Cloud"><div><b>Qwen</b><span>&#38463;&#37324;&#20113;&#36890;&#20041;&#21315;&#38382;&#31995;&#21015;&#27169;&#22411;&#12290;</span></div></article>
-    <article class="cardx" data-hue="338" data-seed="94"><img class="company-logo" src="https://x.ai/favicon.ico" alt="xAI"><div><b>Grok</b><span>xAI &#30340; Grok &#31995;&#21015;&#27169;&#22411;&#12290;</span></div></article>
-    <article class="cardx" data-hue="212" data-seed="71"><img class="company-logo" src="https://www.google.com/favicon.ico" alt="Google"><div><b>Gemini</b><span>Google &#30340; Gemini &#31995;&#21015;&#27169;&#22411;&#12290;</span></div></article>
+    <article class="cardx" data-hue="46" data-seed="27"><img class="company-logo" src="https://openai.com/favicon.ico" alt="OpenAI"><div><b>OpenAI</b><span>GPT &#31995;&#21015;&#27169;&#22411;&#12290;</span></div></article>
+    <article class="cardx" data-hue="50" data-seed="58"><img class="company-logo" src="https://www.alibabacloud.com/favicon.ico" alt="Alibaba Cloud"><div><b>Qwen</b><span>&#38463;&#37324;&#20113;&#36890;&#20041;&#21315;&#38382;&#31995;&#21015;&#27169;&#22411;&#12290;</span></div></article>
+    <article class="cardx" data-hue="8" data-seed="94"><img class="company-logo" src="https://x.ai/favicon.ico" alt="xAI"><div><b>Grok</b><span>xAI &#30340; Grok &#31995;&#21015;&#27169;&#22411;&#12290;</span></div></article>
+    <article class="cardx" data-hue="40" data-seed="71"><img class="company-logo" src="https://www.google.com/favicon.ico" alt="Google"><div><b>Gemini</b><span>Google &#30340; Gemini &#31995;&#21015;&#27169;&#22411;&#12290;</span></div></article>
   </div>
   <div class="dots" id="dots" aria-hidden="true"></div>
   <p class="hint" id="hint" aria-live="polite">&#30446;&#21069;&#21482;&#25552;&#20379; Claude&#65292;&#28857; Anthropic &#21345;&#29255;&#26597;&#30475;&#27169;&#22411;&#21644;&#20215;&#26684;</p>
@@ -194,7 +195,7 @@ pre b{color:var(--teal);font-weight:600}
 (function(){
   var root=document.documentElement;
   function theme(m){ if(m==='dark'||m==='light') root.setAttribute('data-theme',m); }
-  theme(window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');
+  /* Theme is owned by /theme.js (user choice: light / dark / system). */
   window.addEventListener('message',function(e){ if(e.data&&e.data.themeMode) theme(e.data.themeMode); });
 
   function rng(seed){ var a=seed>>>0; return function(){ a=(a+0x6d2b79f5)>>>0; var t=a; t=Math.imul(t^(t>>>15),t|1); t^=t+Math.imul(t^(t>>>7),t|61); return ((t^(t>>>14))>>>0)/4294967296; }; }
