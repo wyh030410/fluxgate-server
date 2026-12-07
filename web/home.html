@@ -12,14 +12,14 @@
 <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@500;700&display=swap" rel="stylesheet">
 <style>
 :root{
-  --ink:#071944; --deep:#040f2c; --teal:#0acab1; --mist:#dfe5f3;
-  --page:#ffffff; --bar:#ffffff; --text:#0d1a3a; --soft:#56607a; --line:#e3e6ee; --card:#f5f7fb;
+  --ink:var(--fg-text); --deep:var(--fg-code); --teal:var(--fg-accent); --mist:var(--fg-surface-hover);
+  --page:var(--fg-bg); --bar:var(--fg-bg); --text:var(--fg-text); --soft:var(--fg-muted); --line:var(--fg-line); --card:var(--fg-surface);
   --serif:"Noto Serif SC","Songti SC","SimSun",serif;
   --sans:-apple-system,"PingFang SC","Microsoft YaHei","Segoe UI",sans-serif;
   --mono:ui-monospace,"Cascadia Mono",Consolas,Menlo,monospace;
   --cw:250px; --ch:372px;
 }
-html[data-theme=dark]{--bar:#071944}
+html[data-theme=dark]{--bar:var(--fg-bg)}
 *{box-sizing:border-box}
 html,body{margin:0}
 body{background:var(--page);color:var(--text);font:16px/1.7 var(--sans);-webkit-font-smoothing:antialiased;overflow-x:hidden}
@@ -29,7 +29,7 @@ a{color:inherit}
 .wrap{max-width:1120px;margin:0 auto;padding:0 28px}
 
 .hero{background:var(--page);color:var(--ink);margin-top:64px;padding:64px 0 72px;text-align:center;overflow:hidden}
-h1{font:700 clamp(32px,4.6vw,56px)/1.22 var(--serif);margin:0 0 16px;letter-spacing:.01em}
+h1{font:600 clamp(40px,6vw,80px)/1.15 var(--serif);margin:0 0 16px;letter-spacing:-.015em}
 .lede{font-size:18px;line-height:1.8;color:var(--soft);margin:0 auto;max-width:34em;padding:0 24px}
 
 /* the deck */
@@ -42,7 +42,7 @@ h1{font:700 clamp(32px,4.6vw,56px)/1.22 var(--serif);margin:0 0 16px;letter-spac
 .cardx::after{content:"";position:absolute;inset:auto 0 0 0;height:58%;background:linear-gradient(to top,rgba(4,15,44,.86),rgba(4,15,44,0))}
 .cardx div{position:absolute;left:20px;right:20px;bottom:20px;z-index:1}
 .cardx b{display:block;font:700 25px/1.3 var(--serif);color:#fff}
-.cardx span{display:block;margin-top:6px;font-size:14.5px;line-height:1.6;color:#dfe5f3}
+.cardx span{display:block;margin-top:6px;font-size:14.5px;line-height:1.6;color:#e8e6dc}
 .cardx i{position:absolute;top:16px;right:18px;z-index:1;font:500 13px var(--mono);font-style:normal;color:rgba(7,25,68,.62)}
 .company-logo{position:absolute;top:16px;left:20px;z-index:2;width:32px;height:32px;padding:6px;border-radius:9px;background:rgba(255,255,255,.94);box-shadow:0 8px 18px -12px rgba(4,15,44,.75);object-fit:contain}
 #deck2 .company-logo{top:43px;width:28px;height:28px;padding:5px;border-radius:8px}
@@ -65,15 +65,15 @@ h1{font:700 clamp(32px,4.6vw,56px)/1.22 var(--serif);margin:0 0 16px;letter-spac
 .cardx em s{display:block;text-decoration:line-through;font-size:13px;color:#aab4d0}
 .cardx em u{display:block;text-decoration:none;font-weight:700;font-size:17px;line-height:1.5;color:#5fe8d4}
 .cardx em u+s{text-decoration:none;color:#c9d2ea}
-#deck2 .cardx small::after{content:"\7EA6  3 \6298";display:block;width:max-content;margin-top:8px;padding:2px 10px;border-radius:999px;background:#0acab1;color:#071944;font:700 13px/1.5 Inter,sans-serif}
+#deck2 .cardx small::after{content:"\7EA6  3 \6298";display:block;width:max-content;margin-top:8px;padding:2px 10px;border-radius:999px;background:var(--teal);color:var(--ink);font:700 13px/1.5 Inter,sans-serif}
 .cardx em{display:block;margin-top:12px;padding-top:12px;border-top:1px solid rgba(255,255,255,.28);font:500 14px/1.5 var(--mono);font-style:normal;color:#fff}
-model-plaza{display:block;--bg:#ffffff}
+model-plaza{display:block}
 
 .actions{display:flex;flex-wrap:wrap;gap:14px;justify-content:center;margin-top:30px}
 .btn{display:inline-block;padding:13px 28px;border-radius:10px;font-weight:600;text-decoration:none;font-size:16px;line-height:1.2}
-.btn.main{background:var(--teal);color:var(--ink)}
-.btn.main:hover{background:#3fe0c9}
-.btn.plain{border:1.5px solid rgba(7,25,68,.3);color:var(--ink)}
+.btn.main{background:var(--ink);color:var(--page)}
+.btn.main:hover{background:var(--fg-text-secondary)}
+.btn.plain{border:1px solid var(--line-strong);color:var(--ink)}
 .btn.plain:hover{border-color:var(--ink)}
 
 .start{padding:80px 0 96px}
@@ -87,7 +87,7 @@ ol p{margin:0;color:var(--soft);font-size:15.5px}
 code{font:.92em var(--mono);background:var(--card);border:1px solid var(--line);border-radius:5px;padding:1px 6px;word-break:break-all}
 
 .req{background:var(--deep);border:1px solid rgba(255,255,255,.1);border-radius:16px;overflow:hidden;color:#fff;margin-top:58px}
-.req-top{display:flex;align-items:center;gap:12px;padding:14px 18px;border-bottom:1px solid rgba(255,255,255,.09);font:13px/1.4 var(--mono);color:var(--mist)}
+.req-top{display:flex;align-items:center;gap:12px;padding:14px 18px;border-bottom:1px solid rgba(255,255,255,.09);font:13px/1.4 var(--mono);color:#e8e6dc}
 .verb{background:var(--teal);color:var(--ink);font-weight:700;padding:2px 8px;border-radius:5px}
 .url{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
 .copy{font:13px var(--sans);background:none;border:1px solid rgba(255,255,255,.25);color:#fff;border-radius:7px;padding:5px 12px;cursor:pointer}
@@ -108,6 +108,7 @@ pre b{color:var(--teal);font-weight:600}
   .req{margin-top:0}
   .cardx b{font-size:21px}
 }
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition-duration:.01ms!important;animation-duration:.01ms!important}}
 </style>
 </head>
 <body>
@@ -157,7 +158,7 @@ pre b{color:var(--teal);font-weight:600}
 </section>
 
 <section class="prices" id="prices">
-  <model-plaza theme="light" no-credit no-key login-page="/sign-in" register-page="/sign-up"></model-plaza>
+  <model-plaza no-credit no-key login-page="/sign-in" register-page="/sign-up"></model-plaza>
 </section>
 
 <section class="start">
