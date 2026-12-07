@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>&#25991;&#26723; - Fluxgate</title>
 <link rel="icon" href="/brand/logo.svg">
+<script>(function(){var pref=localStorage.getItem('fluxgate-theme')||'system';var dark=pref==='dark'||(pref==='system'&&matchMedia('(prefers-color-scheme:dark)').matches);document.documentElement.dataset.theme=dark?'dark':'light';})();</script>
+<link rel="stylesheet" href="/theme.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Noto+Serif+SC:wght@600;700&display=swap" rel="stylesheet">
@@ -40,6 +42,7 @@ table{width:100%;border-collapse:collapse;margin:0 0 18px;font-size:15px}
 th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
 th{font-weight:600;border-bottom:2px solid var(--ink)}
 td:first-child{white-space:nowrap;font-family:var(--mono);font-size:14px}
+.top .tools{display:flex;align-items:center;gap:8px}.doc-search{width:180px;padding:7px 10px;border:1px solid #71809f;border-radius:8px;background:#fff;color:var(--ink);font:13px Inter,sans-serif}.lang{border:1px solid #71809f;border-radius:8px;padding:6px 9px;background:transparent;color:#fff;cursor:pointer}.hidden{display:none!important}mark.match{background:#ffe48a;color:inherit;border-radius:2px;padding:0 1px}html[data-theme="dark"] .doc-search{background:var(--fg-surface);color:var(--fg-text);border-color:var(--fg-line)}
 @media (max-width:820px){.page{grid-template-columns:minmax(0,1fr);gap:24px;padding-top:32px}nav.toc{position:static;display:flex;flex-wrap:wrap;gap:4px 16px}nav.toc a{border:0;padding:2px 0}h1{font-size:32px}table{display:block;overflow-x:auto}}
 </style>
 <script src="/brand/gate.js"></script></head>
@@ -47,12 +50,14 @@ td:first-child{white-space:nowrap;font-family:var(--mono);font-size:14px}
 <header class="top">
   <a class="brand" href="/"><img src="/brand/logo.svg" alt="">Fluxgate</a>
   <a href="/">&#20027;&#39029;</a><a href="/docs.html" aria-current="page">&#25991;&#26723;</a><a href="/console">&#25511;&#21046;&#21488;</a>
+  <span class="tools"><input id="search" class="doc-search" type="search" placeholder="搜索文档 / Search" aria-label="搜索文档"><button id="lang" class="lang" type="button">EN</button><span class="theme-control" aria-label="外观"><button data-theme-mode="light">浅色</button><button data-theme-mode="dark">深色</button><button data-theme-mode="system">系统</button></span></span>
 </header>
 <div class="page">
 <nav class="toc" aria-label="&#26412;&#39029;&#30446;&#24405;">
   <a href="#start">&#24320;&#22987;&#20351;&#29992;</a><a href="#first">&#21457;&#31532;&#19968;&#20010;&#35831;&#27714;</a><a href="#sdk">&#29992; SDK &#35843;&#29992;</a><a href="#claude">Claude Code</a><a href="#memory">保存项目记忆</a><a href="#stream">&#27969;&#24335;&#36755;&#20986;</a><a href="#models">&#21487;&#29992;&#27169;&#22411;</a><a href="#billing">&#35745;&#36153;&#21644;&#29992;&#37327;</a><a href="#errors">&#24120;&#35265;&#38169;&#35823;</a>
 </nav>
 <main>
+<div id="zh-doc" class="doc-language">
 <h1>&#25991;&#26723;</h1>
 <p class="lede">Fluxgate 提供 OpenAI 与 Anthropic 兼容接口。创建个人 API Key 后，即可在 SDK、常见客户端或 Claude Code 中使用。</p>
 
@@ -178,22 +183,64 @@ for chunk in stream:
   <tr><td>5xx</td><td>&#27169;&#22411;&#26242;&#26102;&#19981;&#21487;&#29992;&#12290;</td><td>&#31245;&#21518;&#37325;&#35797;&#65307;&#25345;&#32493;&#20986;&#29616;&#35831;&#32852;&#31995;&#31449;&#28857;&#31649;&#29702;&#21592;&#12290;</td></tr>
 </table>
 <p>&#38169;&#35823;&#30340;&#20855;&#20307;&#35828;&#26126;&#22312;&#36820;&#22238;&#32467;&#26524;&#30340; <code>error.message</code> &#37324;&#12290;</p>
+
+<h2 id="codex">Codex CLI</h2>
+<p>Codex CLI 可使用 OpenAI 兼容接口。请在自己的终端会话中设置地址和个人 API Key；不要把密钥写进仓库、截图或共享的 shell 配置。</p>
+<div class="code"><b>PowerShell</b><button type="button" data-ok="已复制">复制</button><pre>$env:OPENAI_BASE_URL = "https://YOUR-DOMAIN/v1"
+$env:OPENAI_API_KEY = "sk-xxxx"
+codex</pre></div>
+<p>启动后选择你的密钥可用的模型；不同版本的 Codex CLI 配置项可能略有不同，请以本机客户端提示为准。</p>
+
+<h2 id="gemini">Gemini CLI</h2>
+<p>仅当你正在使用的 Gemini CLI 版本支持自定义 OpenAI 兼容提供方时，才按下列方式配置。否则请使用该客户端原生支持的提供方配置。</p>
+<div class="code"><b>PowerShell</b><button type="button" data-ok="已复制">复制</button><pre>$env:OPENAI_BASE_URL = "https://YOUR-DOMAIN/v1"
+$env:OPENAI_API_KEY = "sk-xxxx"
+gemini</pre></div>
+
+<h2 id="cherry">Cherry Studio</h2>
+<ol><li>打开「设置」→「模型服务商」，新增 OpenAI 兼容服务商。</li><li>将 API Host 填为 <code>https://YOUR-DOMAIN/v1</code>，API Key 填为 <code>sk-xxxx</code>。</li><li>拉取或填写该密钥可用的模型名，保存后发送一条简短消息测试。</li></ol>
+</div>
+<div id="en-doc" class="doc-language hidden">
+<h1>Documentation</h1>
+<p class="lede">Fluxgate provides OpenAI- and Anthropic-compatible APIs. Create a personal API key, then use it with an SDK, a desktop client, or a coding CLI.</p>
+
+<h2 id="en-start">Get started</h2><ol><li><a href="/sign-up">Create an account</a> and sign in.</li><li>Open the <a href="/console">console</a> and create an API key. Keys begin with <code>sk-</code>; use them only on a trusted machine or server.</li><li>Use <code>https://YOUR-DOMAIN/v1</code> as the OpenAI-compatible base URL and replace <code>sk-xxxx</code> with your own key.</li></ol>
+<h2 id="en-first">Send your first request</h2><p>Replace the key and model name with values shown in your console.</p><div class="code"><b>curl</b><button type="button" data-ok="Copied">Copy</button><pre>curl https://YOUR-DOMAIN/v1/chat/completions \
+  -H "Authorization: Bearer sk-xxxx" \
+  -H "Content-Type: application/json" \
+  -d '{"model":"MODEL_NAME","messages":[{"role":"user","content":"Hello"}]}'</pre></div><p>The reply text is in <code>choices[0].message.content</code>.</p>
+<h2 id="en-sdk">Use an SDK</h2><p>Use the official OpenAI SDK and set its base URL.</p><div class="code"><b>Python</b><button type="button" data-ok="Copied">Copy</button><pre>from openai import OpenAI
+client = OpenAI(base_url="https://YOUR-DOMAIN/v1", api_key="sk-xxxx")
+reply = client.chat.completions.create(model="MODEL_NAME", messages=[{"role":"user", "content":"Hello"}])
+print(reply.choices[0].message.content)</pre></div><div class="code"><b>Node.js</b><button type="button" data-ok="Copied">Copy</button><pre>import OpenAI from "openai";
+const client = new OpenAI({ baseURL: "https://YOUR-DOMAIN/v1", apiKey: "sk-xxxx" });
+const reply = await client.chat.completions.create({ model: "MODEL_NAME", messages: [{ role: "user", content: "Hello" }] });</pre></div>
+<h2 id="en-claude">Claude Code and CC Switch</h2><p>Claude Code uses the Anthropic-compatible endpoint. Use your own Fluxgate key, never an administrator or upstream key. CC Switch is optional; it is only a convenient provider switcher.</p><div class="code"><b>PowerShell</b><button type="button" data-ok="Copied">Copy</button><pre>$env:ANTHROPIC_BASE_URL = "https://YOUR-DOMAIN"
+$env:ANTHROPIC_AUTH_TOKEN = "sk-xxxx"
+$env:ANTHROPIC_MODEL = "claude-sonnet-5-5"
+$env:ANTHROPIC_DEFAULT_HAIKU_MODEL = "claude-haiku-4-5-20251001"
+$env:ANTHROPIC_DEFAULT_OPUS_MODEL = "claude-opus-4-6"
+$env:ENABLE_PROMPT_CACHING_1H = "1"
+claude</pre></div><p>In CC Switch, add a custom Anthropic-compatible provider with <code>https://YOUR-DOMAIN</code> and your personal key. Prompt caching can improve repeated work in the same project: cache reads are billed at the cache-read price, while creating or refreshing cache content uses the cache-write price. It does not share your project or conversations with other users.</p>
+<h2 id="en-codex">Codex CLI</h2><p>Codex CLI can use an OpenAI-compatible endpoint. Set the base URL and key in the terminal session before starting it; keep the key out of shell history and repositories.</p><div class="code"><b>PowerShell</b><button type="button" data-ok="Copied">Copy</button><pre>$env:OPENAI_BASE_URL = "https://YOUR-DOMAIN/v1"
+$env:OPENAI_API_KEY = "sk-xxxx"
+codex</pre></div><p>Select a model available to your key when Codex asks for one, or configure the client according to its installed version.</p>
+<h2 id="en-gemini">Gemini CLI</h2><p>For an OpenAI-compatible setup, configure Gemini CLI only if the version you use supports a custom OpenAI-compatible provider. Use the same base URL and key; otherwise use its native provider configuration.</p><div class="code"><b>PowerShell</b><button type="button" data-ok="Copied">Copy</button><pre>$env:OPENAI_BASE_URL = "https://YOUR-DOMAIN/v1"
+$env:OPENAI_API_KEY = "sk-xxxx"
+gemini</pre></div>
+<h2 id="en-cherry">Cherry Studio</h2><ol><li>Open Settings → Model Provider and add an OpenAI-compatible provider.</li><li>Set API Host to <code>https://YOUR-DOMAIN/v1</code> and API Key to <code>sk-xxxx</code>.</li><li>Fetch or enter the model names available to your key, save, and test a short conversation.</li></ol>
+<h2 id="en-memory">Help Claude Code remember your project</h2><p>First, a reassurance: this memory lives on your computer and in your project files. Sharing an API service does not make one user’s project content visible to another. Configure it once for each project.</p><h3>Method 1: create a project notebook (recommended)</h3><ol><li>Open the project folder.</li><li>Open a terminal or PowerShell in that folder.</li><li>Run <code>claude</code>.</li><li>Run <code>/init</code>. Claude examines the project and creates a <code>CLAUDE.md</code> notebook.</li><li>Tell it the rules you want remembered, for example: <code>Please remember: reply in Chinese; run tests after code changes; the home page is src/pages/Home.tsx.</code></li></ol><p><code>CLAUDE.md</code> is appropriate for what the project is, where files live, common commands, and code conventions. Open Claude Code in the same project folder next time and it reads the notebook first.</p><h3>Method 2: turn on Auto Memory</h3><ol><li>In Claude Code, run <code>/memory</code>.</li><li>Follow the UI to enable <b>Auto Memory</b>.</li><li>When you correct it, state the rule directly.</li><li>Run <code>/memory</code> again to view or remove remembered content.</li></ol><p>Auto Memory records your habits and project experience in the local project memory file; it is neither global to all projects nor sent to other customers.</p><h3>Never write these into memory</h3><p>Do not put API keys, passwords, bank details, identity documents, company secrets, or customer privacy data in <code>CLAUDE.md</code> or Auto Memory. They are ordinary text files. In short: run <code>/init</code> once per project for lasting rules, and use <code>/memory</code> when you want Auto Memory.</p>
+<h2 id="en-stream">Streaming output</h2><p>Add <code>"stream": true</code> to receive text incrementally instead of waiting for the full response.</p><div class="code"><b>Python</b><button type="button" data-ok="Copied">Copy</button><pre>stream = client.chat.completions.create(model="MODEL_NAME", messages=[{"role":"user","content":"Hello"}], stream=True)
+for chunk in stream:
+    if chunk.choices and chunk.choices[0].delta.content:
+        print(chunk.choices[0].delta.content, end="")</pre></div>
+<h2 id="en-models">Available models</h2><p>The currently available series is Claude. To see exactly which model IDs your key may use, query the models endpoint; each returned <code>id</code> is the model name for requests.</p><div class="code"><b>curl</b><button type="button" data-ok="Copied">Copy</button><pre>curl https://YOUR-DOMAIN/v1/models -H "Authorization: Bearer sk-xxxx"</pre></div>
+<h2 id="en-billing">Billing and usage</h2><p>Usage is billed by actual consumption, with no monthly fee. Input and output can have different prices. Check the console for the authoritative price and request logs. Cache reads and cache writes are shown separately where the model supports them.</p>
+<h2 id="en-errors">Common errors</h2><table><tr><th>Status</th><th>Meaning</th><th>What to do</th></tr><tr><td>401</td><td>Invalid, deleted, or expired key.</td><td>Check <code>Authorization: Bearer sk-...</code> or create a new key.</td></tr><tr><td>403</td><td>Quota is exhausted or the model is unavailable to this key.</td><td>Check the key quota and allowed models.</td></tr><tr><td>404</td><td>Wrong URL.</td><td>Use a URL ending in <code>/v1</code>, such as <code>/v1/chat/completions</code>.</td></tr><tr><td>429</td><td>Too many requests.</td><td>Lower concurrency and retry later.</td></tr><tr><td>5xx</td><td>Model is temporarily unavailable.</td><td>Retry later and contact the site administrator if it persists.</td></tr></table><p>More detail is available in <code>error.message</code>.</p>
+</div>
 </main>
 </div>
-<script>
-(function(){
-  [].forEach.call(document.querySelectorAll('.code button'),function(b){
-    var label=b.textContent;
-    b.addEventListener('click',function(){
-      var text=b.parentNode.querySelector('pre').textContent;
-      function done(){ b.textContent=b.dataset.ok; setTimeout(function(){ b.textContent=label; },1400); }
-      if(navigator.clipboard&&navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done,function(){});
-    });
-  });
-  var links=[].slice.call(document.querySelectorAll('nav.toc a')), secs=links.map(function(a){ return document.querySelector(a.getAttribute('href')); });
-  function mark(){ var y=window.scrollY+120, cur=0; secs.forEach(function(s,i){ if(s.offsetTop<=y) cur=i; }); links.forEach(function(a,i){ a.classList.toggle('on',i===cur); }); }
-  window.addEventListener('scroll',mark,{passive:true}); mark();
-})();
-</script>
+<script src="/theme.js"></script>
+<script src="/docs.js"></script>
 </body>
 </html>

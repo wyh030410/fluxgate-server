@@ -6,6 +6,8 @@
 <title>Fluxgate</title>
 <base target="_top">
 <link rel="icon" href="/brand/logo.svg">
+<script>(function(){var pref=localStorage.getItem('fluxgate-theme')||'system';var dark=pref==='dark'||(pref==='system'&&matchMedia('(prefers-color-scheme:dark)').matches);document.documentElement.dataset.theme=dark?'dark':'light';})();</script>
+<link rel="stylesheet" href="/theme.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@500;700&display=swap" rel="stylesheet">
 <style>
@@ -109,6 +111,7 @@ pre b{color:var(--teal);font-weight:600}
 </style>
 </head>
 <body>
+<div style="position:fixed;right:16px;top:14px;z-index:60" class="theme-control" aria-label="外观"><button data-theme-mode="light">浅色</button><button data-theme-mode="dark">深色</button><button data-theme-mode="system">跟随系统</button></div>
 <section class="hero">
   <h1>&#19968;&#20010;&#22320;&#22336;&#65292;&#25509;&#20837;&#22810;&#23478;&#27169;&#22411;</h1>
   <p class="lede">Fluxgate &#26159;&#20860;&#23481; OpenAI &#26684;&#24335;&#30340; API &#32593;&#20851;&#12290;&#25226;&#25509;&#21475;&#22320;&#22336;&#21644;&#23494;&#38053;&#25442;&#25104;&#36825;&#37324;&#30340;&#65292;&#29616;&#26377;&#30340;&#23458;&#25143;&#31471;&#21644; SDK &#19981;&#29992;&#25913;&#20195;&#30721;&#23601;&#33021;&#29992;&#12290;</p>
@@ -181,7 +184,9 @@ pre b{color:var(--teal);font-weight:600}
   </div>
 </section>
 
-<script src="/plaza/plaza.js?v=company-logos-1"></script>
+<script src="/plaza/groups-config.js"></script>
+<script src="/plaza/plaza.js"></script>
+<script src="/theme.js"></script>
 <script>
 /* Card landscapes adapted from new-api-model-plaza (MIT License),
    https://github.com/TransAPI-eng/new-api-model-plaza */
