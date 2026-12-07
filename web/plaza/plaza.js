@@ -144,6 +144,8 @@
   }
 
   // 每个模型的基础价（美元额度，未乘分组倍率）
+  const numberOrNull = (value) => (value === null || value === undefined || value === '' || !isFinite(+value) ? null : +value)
+
   function basePrice(m) {
     const tiers = m.billing_mode === 'tiered_expr' ? parseExpr(m.billing_expr) : null
     if (tiers) {
@@ -158,28 +160,32 @@
         tiers
       }
     }
-    if (m.quota_type === 1) return { perCall: +m.model_price || 0 }
+    if (m.quota_type === 1) return { perCall: numberOrNull(m.model_price) }
     // new-api：倍率 1 = $2 / 1M tokens
-    const input = (+m.model_ratio || 0) * 2
+    const ratio = numberOrNull(m.model_ratio)
+    const input = ratio == null ? null : ratio * 2
+    const completion = numberOrNull(m.completion_ratio)
+    const cache = numberOrNull(m.cache_ratio)
+    const cacheWrite = numberOrNull(m.create_cache_ratio)
     return {
       input,
-      output: input * (m.completion_ratio == null ? 1 : +m.completion_ratio),
-      cache: m.cache_ratio == null ? null : input * m.cache_ratio,
-      cacheWrite: m.create_cache_ratio == null ? null : input * m.create_cache_ratio
+      output: input == null || completion == null ? null : input * completion,
+      cache: input == null || cache == null ? null : input * cache,
+      cacheWrite: input == null || cacheWrite == null ? null : input * cacheWrite
     }
   }
 
   function scale(b, g) {
-    if (b.perCall != null) return { perCall: b.perCall * g }
+    if (b.perCall != null || Object.hasOwn(b, 'perCall')) return { perCall: b.perCall == null ? null : b.perCall * g }
     return {
-      input: b.input * g,
-      output: b.output * g,
+      input: b.input == null ? null : b.input * g,
+      output: b.output == null ? null : b.output * g,
       cache: b.cache == null ? null : b.cache * g,
       cacheWrite: b.cacheWrite == null ? null : b.cacheWrite * g
     }
   }
 
-  const unit = (m, g) => (m.base.perCall != null ? Infinity : m.base.input * g)
+  const unit = (m, g) => (m.base.perCall != null || Object.hasOwn(m.base, 'perCall') ? Infinity : m.base.input == null ? Infinity : m.base.input * g)
 
   function normalize(raw, labels = {}) {
     const vendorNames = new Map((raw.vendors || []).map((v) => [v.id, v.name]))
@@ -202,14 +208,14 @@
       v.models.push(model)
       for (const g of groups) {
         if (!v.channels.has(g)) {
-          const label = labels[g] || {}
+        const label = labels[g] || {}
           const desc = label.desc ?? (groupDesc[g] && groupDesc[g] !== g ? groupDesc[g] : '')
           const tags = label.tags || TAGS.filter(([re]) => re.test(g + ' ' + desc)).map(([, t]) => t)
           v.channels.set(g, {
             id: g,
             title: label.title || g,
             desc,
-            tags: [...new Set(tags)].slice(0, 4),
+            tags: [...new Set([...(label.source ? [label.source] : []), ...(label.stability ? [label.stability] : []), ...tags])].slice(0, 4),
             ratio: groupRatio[g] == null ? 1 : +groupRatio[g],
             models: []
           })
@@ -1228,7 +1234,10 @@
         this.official = official
         this.published = normalizeCfg(config)
         // 兼容旧的 labels 属性
-        for (const [g, l] of Object.entries(labels || {})) this.published.channels[g] = { ...l, ...this.published.channels[g] }
+        const configuredLabels = window.FLUXGATE_GROUPS || {}
+        for (const [g, l] of Object.entries({ ...configuredLabels, ...(labels || {}) })) {
+          this.published.channels[g] = { ...l, ...this.published.channels[g] }
+        }
         this.editing = false
         this.cfg = this.published
         this.data = raw
@@ -1296,6 +1305,10 @@
       if (quota == null || !isFinite(quota)) return '—'
       const d = this.display
       return d.sym + num(quota * d.rate)
+    }
+
+    usdMoney(value) {
+      return value == null || !isFinite(value) ? '?' : '$' + num(value)
     }
 
     // 实付：买 1 美元额度要花多少元（站点充值价格 price）
@@ -1371,6 +1384,7 @@
             ${this.currencySwitch()}
           </div>
           <section class="branches">${this.branches(v)}</section>
+          <p class="foot">缓存命中按「缓存读取」单独计费；首次建立或刷新可缓存内容时，按「缓存写入」单独计费。没有返回费率的项目以 <b>?</b> 标示。</p>
           <p class="foot">价格来自本站公开接口，实时同步 · 每百万 tokens<br>${
             this.topup && this.fx
               ? `「比官方省」= 1 − 实付 ÷ 官方价；实付按本站充值价 ¥${num(this.topup)} = 1 美元额度，官方价按 1 USD = ¥${this.fx}${o && o.fx && o.fx.time && !this.getAttribute('fx') ? `（${esc(new Date(o.fx.time).toISOString().slice(0, 10))} 汇率）` : ''} 换算`
@@ -1692,14 +1706,16 @@
     modelCard(m, c, opts = {}) {
       const g = c ? c.ratio : m.minRatio
       const p = scale(m.base, g)
+      const perRequest = Object.hasOwn(m.base, 'perCall')
       const cmp = this.compare(m, g)
       const perf = this.perf.get(m.name)
       const prices =
-        p.perCall != null
-          ? `<div><dt>按次</dt><dd>${this.money(p.perCall)}<small>/ 次</small></dd></div>`
-          : `<div><dt>输入</dt><dd>${this.money(p.input)}<small>/ 1M</small></dd></div>
-             <div><dt>输出</dt><dd>${this.money(p.output)}<small>/ 1M</small></dd></div>
-             ${p.cache != null ? `<div><dt>缓存读取</dt><dd>${this.money(p.cache)}<small>/ 1M</small></dd></div>` : p.cacheWrite != null ? `<div><dt>缓存写入</dt><dd>${this.money(p.cacheWrite)}<small>/ 1M</small></dd></div>` : ''}`
+        perRequest
+          ? `<div><dt>按次计费</dt><dd>${this.usdMoney(p.perCall)}<small>/ 次</small></dd></div>`
+          : `<div><dt>输入</dt><dd>${this.usdMoney(p.input)}<small>/ 1M</small></dd></div>
+             <div><dt>输出</dt><dd>${this.usdMoney(p.output)}<small>/ 1M</small></dd></div>
+             <div><dt>缓存读取</dt><dd>${this.usdMoney(p.cache)}<small>/ 1M</small></dd></div>
+             <div><dt>缓存写入</dt><dd>${this.usdMoney(p.cacheWrite)}<small>/ 1M</small></dd></div>`
       const tiers = m.base.tiers && m.base.tiers.length > 1
         ? `<div class="tiers">${m.base.tiers
             .slice(1)
@@ -1734,7 +1750,7 @@
         <div class="hd"><div class="n">${meta.featured ? '<span class="star">★ 推荐</span>' : ''}${esc(m.name)}<span class="v">${esc(m.vendor)}${m.endpoints.length ? ' · ' + m.endpoints.map(esc).join(', ') : ''}</span></div>
           ${c ? this.keyButton(c.id, m.name) + this.pickButton(m, c) : ''}<button class="copy" data-copy="${esc(m.name)}" aria-label="复制模型名">${COPY_ICON}</button></div>
         ${ed ? this.editableText(meta.desc || '', 'card.desc', key, '一句话介绍这个模型（可选）', 'div', 'mdesc') : meta.desc ? `<div class="mdesc">${esc(meta.desc)}</div>` : ''}
-        <div class="badges"><span class="bill ${m.base.dynamic ? '' : 'flat'}">${m.base.dynamic ? '动态计费' : p.perCall != null ? '按次计费' : '按量计费'}</span>${this.saveBadge(cmp)}${groupLine}${via}</div>
+        <div class="badges"><span class="bill ${m.base.dynamic ? '' : 'flat'}">${m.base.dynamic ? '动态／阶梯计费' : perRequest ? '按次计费' : '按量计费'}</span>${c ? `<span class="count">倍率 ×${num(c.ratio)}</span>` : ''}${this.saveBadge(cmp)}${groupLine}${via}</div>
         ${showNote ? `<div class="note">${PIN_ICON}${ed ? this.editableText(meta.note || '', 'card.note', key, '写一条备注，会显示给客户', 'span', 'note-text') : `<span>${esc(meta.note)}</span>`}</div>` : ''}
         <dl class="pg">${prices}</dl>
         ${tiers}${off}

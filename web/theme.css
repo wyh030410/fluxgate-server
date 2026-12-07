@@ -1,0 +1,60 @@
+/* Shared appearance tokens for Fluxgate's static pages. */
+:root {
+  color-scheme: light;
+  --fg-bg: #fff;
+  --fg-surface: #f5f7fb;
+  --fg-text: #0d1a3a;
+  --fg-muted: #56607a;
+  --fg-line: #dfe5ee;
+  --fg-accent: #0acab1;
+}
+
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --fg-bg: #0d1428;
+  --fg-surface: #141e37;
+  --fg-text: #edf2ff;
+  --fg-muted: #b2bdd5;
+  --fg-line: #2d3a59;
+  --fg-accent: #4ce0ca;
+  --page: #0d1428;
+  --bar: #0b1122;
+  --text: #edf2ff;
+  --soft: #b2bdd5;
+  --line: #2d3a59;
+  --card: #141e37;
+  --ink: #edf2ff;
+  --deep: #070c19;
+  --mist: #dfe5f3;
+}
+
+html[data-theme="dark"] body {
+  background: var(--fg-bg) !important;
+  color: var(--fg-text) !important;
+}
+
+.theme-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--fg-line);
+  border-radius: 999px;
+  background: var(--fg-surface);
+  font: 12px/1.2 system-ui, sans-serif;
+}
+
+.theme-control button {
+  border: 0;
+  border-radius: 999px;
+  padding: 6px 8px;
+  background: transparent;
+  color: var(--fg-muted);
+  cursor: pointer;
+}
+
+.theme-control button[aria-pressed="true"] {
+  background: var(--fg-bg);
+  box-shadow: 0 1px 3px #0002;
+  color: var(--fg-text);
+}

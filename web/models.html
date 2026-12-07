@@ -3,25 +3,42 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>&#27169;&#22411;&#24191;&#22330; - Fluxgate</title>
+  <title>模型广场 - Fluxgate</title>
   <link rel="icon" href="/brand/logo.svg">
+  <script>
+    (function () {
+      var pref = localStorage.getItem('fluxgate-theme') || 'system';
+      var dark = pref === 'dark' || (pref === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
+      document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    })();
+  </script>
+  <link rel="stylesheet" href="/theme.css">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet">
   <style>
-  body{margin:0;background:#f7f1ea}
-  .fx{display:flex;align-items:center;justify-content:space-between;max-width:1120px;margin:0 auto;padding:18px 28px;font:15px -apple-system,"PingFang SC","Microsoft YaHei",sans-serif}
-  .fx a{color:#071944;text-decoration:none;display:inline-flex;align-items:center;gap:10px}
-  .fx a:hover{text-decoration:underline}
-  .fx nav{display:flex;gap:26px}
-  .fx b{font-size:17px}
+    body { margin: 0; background: var(--fg-bg); color: var(--fg-text); }
+    .fx { display: flex; align-items: center; justify-content: space-between; max-width: 1120px; margin: 0 auto; padding: 18px 28px; font: 15px -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; }
+    .fx a { color: var(--fg-text); text-decoration: none; display: inline-flex; align-items: center; gap: 10px; }
+    .fx a:hover { text-decoration: underline; }
+    .fx nav { display: flex; gap: 26px; margin-left: auto; margin-right: 22px; }
+    .fx b { font-size: 17px; }
+    @media (max-width: 620px) { .fx { padding: 14px 16px; gap: 12px; } .fx nav { gap: 12px; margin-right: 0; } .theme-control { display: none; } }
   </style>
-<script src="/brand/gate.js"></script></head>
+  <script src="/brand/gate.js"></script>
+</head>
 <body>
   <header class="fx">
     <a href="/"><img src="/brand/logo.svg" alt="" width="28" height="28"><b>Fluxgate</b></a>
-    <nav><a href="/">&#20027;&#39029;</a><a href="/console">&#25511;&#21046;&#21488;</a></nav>
+    <nav><a href="/">主页</a><a href="/docs.html">文档</a><a href="/console">控制台</a></nav>
+    <span class="theme-control" aria-label="外观">
+      <button data-theme-mode="light">浅色</button>
+      <button data-theme-mode="dark">深色</button>
+      <button data-theme-mode="system">跟随系统</button>
+    </span>
   </header>
-  <model-plaza theme="light" no-credit login-page="/sign-in" register-page="/sign-up"></model-plaza>
-  <script src="/plaza/plaza.js?v=company-logos-1"></script>
+  <model-plaza no-credit login-page="/sign-in" register-page="/sign-up"></model-plaza>
+  <script src="/plaza/groups-config.js"></script>
+  <script src="/plaza/plaza.js"></script>
+  <script src="/theme.js"></script>
 </body>
 </html>
