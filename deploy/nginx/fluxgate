@@ -1,0 +1,62 @@
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    '' close;
+}
+server {
+    server_name fluxgate.tech;
+    client_max_body_size 100m;
+    location /plaza/ {
+        alias /var/www/fluxgate/plaza/; add_header Access-Control-Allow-Origin * always;
+        expires 1h;
+    }
+    location ~ ^/(models|home|docs)\.html$ {
+        root /var/www/fluxgate;
+    }
+    include snippets/fluxgate-public.conf;
+    location = /pricing {
+        return 302 /models.html;
+    }
+    location /brand/ {
+        alias /var/www/fluxgate/brand/;
+        expires 1d;
+    }
+    location / {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_set_header Accept-Encoding "";
+        sub_filter '</head>' '<script src="/brand/gate-v2.js"></script></head>';
+        sub_filter_once on;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_read_timeout 600s;
+        proxy_send_timeout 600s;
+    }
+
+    listen [::]:443 ssl ipv6only=on; # managed by Certbot
+    listen 443 ssl; # managed by Certbot
+    ssl_certificate /etc/letsencrypt/live/fluxgate.tech/fullchain.pem; # managed by Certbot
+    ssl_certificate_key /etc/letsencrypt/live/fluxgate.tech/privkey.pem; # managed by Certbot
+    include /etc/letsencrypt/options-ssl-nginx.conf; # managed by Certbot
+    ssl_dhparam /etc/letsencrypt/ssl-dhparams.pem; # managed by Certbot
+
+}
+
+server {
+    if ($host = fluxgate.tech) {
+        return 301 https://$host$request_uri;
+    } # managed by Certbot
+
+
+    listen 80;
+    listen [::]:80;
+    server_name fluxgate.tech;
+    return 404; # managed by Certbot
+
+
+}

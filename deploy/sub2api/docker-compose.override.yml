@@ -1,0 +1,15 @@
+services:
+  sub2api:
+    environment:
+      DATABASE_HOST: sub2api-postgres
+      REDIS_HOST: sub2api-redis
+    networks:
+      - sub2api-network
+      - newapi-network
+  postgres:
+    image: postgres:17-alpine
+
+networks:
+  newapi-network:
+    external: true
+    name: new-api_default

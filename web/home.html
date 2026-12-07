@@ -1,0 +1,318 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fluxgate</title>
+<base target="_top">
+<link rel="icon" href="/brand/logo.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --ink:#071944; --deep:#040f2c; --teal:#0acab1; --mist:#dfe5f3;
+  --page:#ffffff; --bar:#ffffff; --text:#0d1a3a; --soft:#56607a; --line:#e3e6ee; --card:#f5f7fb;
+  --serif:"Noto Serif SC","Songti SC","SimSun",serif;
+  --sans:-apple-system,"PingFang SC","Microsoft YaHei","Segoe UI",sans-serif;
+  --mono:ui-monospace,"Cascadia Mono",Consolas,Menlo,monospace;
+  --cw:250px; --ch:372px;
+}
+html[data-theme=dark]{--bar:#071944}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--page);color:var(--text);font:16px/1.7 var(--sans);-webkit-font-smoothing:antialiased;overflow-x:hidden}
+body::before{content:"";position:fixed;top:0;left:0;right:0;height:64px;background:var(--bar);z-index:50}
+a{color:inherit}
+:focus-visible{outline:2px solid var(--teal);outline-offset:3px}
+.wrap{max-width:1120px;margin:0 auto;padding:0 28px}
+
+.hero{background:var(--page);color:var(--ink);margin-top:64px;padding:64px 0 72px;text-align:center;overflow:hidden}
+h1{font:700 clamp(32px,4.6vw,56px)/1.22 var(--serif);margin:0 0 16px;letter-spacing:.01em}
+.lede{font-size:18px;line-height:1.8;color:var(--soft);margin:0 auto;max-width:34em;padding:0 24px}
+
+/* the deck */
+.deck{position:relative;height:calc(var(--ch) + 70px);margin:44px auto 0;max-width:1120px;touch-action:pan-y;cursor:grab;user-select:none;-webkit-user-select:none;outline:none}
+.deck.drag{cursor:grabbing}
+.deck:not(.drag) .cardx{cursor:pointer}
+.cardx{position:absolute;left:50%;top:14px;width:var(--cw);height:var(--ch);margin-left:calc(var(--cw) / -2);border-radius:20px;overflow:hidden;
+  background:#1a2550;box-shadow:0 26px 50px -24px rgba(7,25,68,.5);transform-origin:50% 120%;will-change:transform,opacity;text-align:left}
+.cardx svg{position:absolute;inset:0;width:100%;height:100%;display:block}
+.cardx::after{content:"";position:absolute;inset:auto 0 0 0;height:58%;background:linear-gradient(to top,rgba(4,15,44,.86),rgba(4,15,44,0))}
+.cardx div{position:absolute;left:20px;right:20px;bottom:20px;z-index:1}
+.cardx b{display:block;font:700 25px/1.3 var(--serif);color:#fff}
+.cardx span{display:block;margin-top:6px;font-size:14.5px;line-height:1.6;color:#dfe5f3}
+.cardx i{position:absolute;top:16px;right:18px;z-index:1;font:500 13px var(--mono);font-style:normal;color:rgba(7,25,68,.62)}
+.company-logo{position:absolute;top:16px;left:20px;z-index:2;width:32px;height:32px;padding:6px;border-radius:9px;background:rgba(255,255,255,.94);box-shadow:0 8px 18px -12px rgba(4,15,44,.75);object-fit:contain}
+#deck2 .company-logo{top:43px;width:28px;height:28px;padding:5px;border-radius:8px}
+
+.dots{display:flex;justify-content:center;gap:8px;margin-top:2px}
+.dots button{width:26px;height:26px;padding:0;border:0;background:none;cursor:pointer}
+.dots button::before{content:"";display:block;width:8px;height:8px;margin:9px;border-radius:50%;background:rgba(7,25,68,.2);transition:background .2s,transform .2s}
+.dots button[aria-current=true]::before{background:var(--teal);transform:scale(1.35)}
+
+.hint{margin:6px 0 0;font-size:14px;color:var(--soft)}
+.cardx.solo{position:relative;left:0;top:0;margin:44px auto 20px}
+.claude [hidden]{display:none}
+.claude .back{display:inline-block;font-family:inherit;margin-top:4px;font-size:15px;font-weight:600;color:var(--ink);background:none;border:0;border-bottom:2px solid var(--teal);padding:2px 0;cursor:pointer}
+.prices{padding:8px 0;scroll-margin-top:64px}
+.claude{padding:88px 0 24px;text-align:center;scroll-margin-top:64px;overflow:hidden}
+.claude h2{margin:0 0 10px}
+.claude p{margin:0 auto;max-width:36em;padding:0 24px;color:var(--soft)}
+.claude .note{margin-top:8px;font-size:14px}
+.cardx small{position:absolute;top:16px;left:20px;z-index:1;font:600 14px var(--serif);color:rgba(7,25,68,.7)}
+.cardx em s{display:block;text-decoration:line-through;font-size:13px;color:#aab4d0}
+.cardx em u{display:block;text-decoration:none;font-weight:700;font-size:17px;line-height:1.5;color:#5fe8d4}
+.cardx em u+s{text-decoration:none;color:#c9d2ea}
+#deck2 .cardx small::after{content:"\7EA6  3 \6298";display:block;width:max-content;margin-top:8px;padding:2px 10px;border-radius:999px;background:#0acab1;color:#071944;font:700 13px/1.5 Inter,sans-serif}
+.cardx em{display:block;margin-top:12px;padding-top:12px;border-top:1px solid rgba(255,255,255,.28);font:500 14px/1.5 var(--mono);font-style:normal;color:#fff}
+model-plaza{display:block;--bg:#ffffff}
+
+.actions{display:flex;flex-wrap:wrap;gap:14px;justify-content:center;margin-top:30px}
+.btn{display:inline-block;padding:13px 28px;border-radius:10px;font-weight:600;text-decoration:none;font-size:16px;line-height:1.2}
+.btn.main{background:var(--teal);color:var(--ink)}
+.btn.main:hover{background:#3fe0c9}
+.btn.plain{border:1.5px solid rgba(7,25,68,.3);color:var(--ink)}
+.btn.plain:hover{border-color:var(--ink)}
+
+.start{padding:80px 0 96px}
+.start .wrap{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);gap:56px;align-items:start}
+h2{font:700 30px/1.3 var(--serif);margin:0 0 28px}
+ol{list-style:none;margin:0;padding:0;border-top:2px solid var(--text)}
+ol li{counter-increment:s;display:grid;grid-template-columns:52px 1fr;padding:20px 0;border-bottom:1px solid var(--line)}
+ol li::before{content:counter(s);font:700 34px/1.1 var(--serif);color:var(--text)}
+ol h3{font:600 18px/1.4 var(--sans);margin:0 0 4px}
+ol p{margin:0;color:var(--soft);font-size:15.5px}
+code{font:.92em var(--mono);background:var(--card);border:1px solid var(--line);border-radius:5px;padding:1px 6px;word-break:break-all}
+
+.req{background:var(--deep);border:1px solid rgba(255,255,255,.1);border-radius:16px;overflow:hidden;color:#fff;margin-top:58px}
+.req-top{display:flex;align-items:center;gap:12px;padding:14px 18px;border-bottom:1px solid rgba(255,255,255,.09);font:13px/1.4 var(--mono);color:var(--mist)}
+.verb{background:var(--teal);color:var(--ink);font-weight:700;padding:2px 8px;border-radius:5px}
+.url{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+.copy{font:13px var(--sans);background:none;border:1px solid rgba(255,255,255,.25);color:#fff;border-radius:7px;padding:5px 12px;cursor:pointer}
+.copy:hover{border-color:var(--teal);color:var(--teal)}
+pre{margin:0;padding:20px 18px;font:14px/1.75 var(--mono);color:#cfd8ee;overflow-x:auto;white-space:pre}
+pre b{color:var(--teal);font-weight:600}
+.models{display:none;flex-wrap:wrap;gap:8px;padding:0 18px 18px}
+.models.on{display:flex}
+.models span{flex-basis:100%;font-size:13px;color:#8e9bbd}
+.chip{font:13px var(--mono);background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);color:#dfe5f3;border-radius:999px;padding:5px 13px;cursor:pointer}
+.chip[aria-pressed=true]{background:var(--teal);border-color:var(--teal);color:var(--ink);font-weight:600}
+
+@media (max-width:860px){
+  :root{--cw:196px; --ch:292px}
+  .hero{padding:44px 0 56px}
+  .start{padding:56px 0 72px}
+  .start .wrap{grid-template-columns:1fr;gap:36px}
+  .req{margin-top:0}
+  .cardx b{font-size:21px}
+}
+</style>
+</head>
+<body>
+<section class="hero">
+  <h1>&#19968;&#20010;&#22320;&#22336;&#65292;&#25509;&#20837;&#22810;&#23478;&#27169;&#22411;</h1>
+  <p class="lede">Fluxgate &#26159;&#20860;&#23481; OpenAI &#26684;&#24335;&#30340; API &#32593;&#20851;&#12290;&#25226;&#25509;&#21475;&#22320;&#22336;&#21644;&#23494;&#38053;&#25442;&#25104;&#36825;&#37324;&#30340;&#65292;&#29616;&#26377;&#30340;&#23458;&#25143;&#31471;&#21644; SDK &#19981;&#29992;&#25913;&#20195;&#30721;&#23601;&#33021;&#29992;&#12290;</p>
+
+  <div class="deck" id="deck" tabindex="0" role="group" aria-roledescription="carousel" aria-label="&#27169;&#22411;&#21378;&#21830;&#65292;&#21487;&#24038;&#21491;&#28369;&#21160;">
+    <article class="cardx" data-hue="24" data-seed="13" data-go="claude"><img class="company-logo" src="https://www.anthropic.com/favicon.ico" alt="Anthropic"><div><b>Anthropic</b><span>Claude &#31995;&#21015;&#27169;&#22411;&#12290;</span></div></article>
+    <article class="cardx" data-hue="160" data-seed="27"><img class="company-logo" src="https://openai.com/favicon.ico" alt="OpenAI"><div><b>OpenAI</b><span>GPT &#31995;&#21015;&#27169;&#22411;&#12290;</span></div></article>
+    <article class="cardx" data-hue="268" data-seed="58"><img class="company-logo" src="https://www.alibabacloud.com/favicon.ico" alt="Alibaba Cloud"><div><b>Qwen</b><span>&#38463;&#37324;&#20113;&#36890;&#20041;&#21315;&#38382;&#31995;&#21015;&#27169;&#22411;&#12290;</span></div></article>
+    <article class="cardx" data-hue="338" data-seed="94"><img class="company-logo" src="https://x.ai/favicon.ico" alt="xAI"><div><b>Grok</b><span>xAI &#30340; Grok &#31995;&#21015;&#27169;&#22411;&#12290;</span></div></article>
+    <article class="cardx" data-hue="212" data-seed="71"><img class="company-logo" src="https://www.google.com/favicon.ico" alt="Google"><div><b>Gemini</b><span>Google &#30340; Gemini &#31995;&#21015;&#27169;&#22411;&#12290;</span></div></article>
+  </div>
+  <div class="dots" id="dots" aria-hidden="true"></div>
+  <p class="hint" id="hint" aria-live="polite">&#30446;&#21069;&#21482;&#25552;&#20379; Claude&#65292;&#28857; Anthropic &#21345;&#29255;&#26597;&#30475;&#27169;&#22411;&#21644;&#20215;&#26684;</p>
+
+  <div class="actions">
+    <a class="btn main" href="/sign-up">&#27880;&#20876;&#36134;&#21495;</a>
+    <a class="btn plain" href="/models.html">&#26597;&#30475;&#27169;&#22411;&#21644;&#20215;&#26684;</a>
+  </div>
+</section>
+
+<section class="claude" id="claude">
+  <div id="soon" hidden>
+    <h2><span id="soonName"></span> &#27169;&#22411;&#23450;&#20215;</h2>
+    <p>&#26242;&#26410;&#24320;&#36890;&#65292;&#30446;&#21069;&#21482;&#25552;&#20379; Claude&#12290;</p>
+    <article class="cardx solo" id="solo" data-a="&#26242;&#26410;&#24320;&#36890;" data-b="&#30446;&#21069;&#21482;&#25552;&#20379; Claude"></article>
+    <button type="button" class="back" id="back">&#26597;&#30475; Claude &#27169;&#22411;&#23450;&#20215;</button>
+  </div>
+  <div id="on">
+  <h2>Claude &#27169;&#22411;&#23450;&#20215;</h2>
+  <p>&#21345;&#29255;&#19978;&#26159;&#36755;&#20837; / &#36755;&#20986;&#20215;&#26684;&#65292;&#21333;&#20301;&#20026;&#27599;&#30334;&#19975; tokens&#12290;&#26412;&#31449;&#25353;&#23448;&#26041;&#20215; $1 = &#165;2 &#35745;&#36153;&#65292;&#25353;&#24403;&#21069;&#27719;&#29575;&#32422;&#20026;&#23448;&#26041;&#20215;&#30340; 3 &#25240;&#12290;</p>
+  <div class="deck" id="deck2" tabindex="0" role="group" aria-roledescription="carousel" aria-label="Claude &#21508;&#27169;&#22411;&#30340;&#23448;&#26041;&#20215;&#26684;&#65292;&#21487;&#24038;&#21491;&#28369;&#21160;">
+    <article class="cardx" data-hue="34" data-seed="31"><small>Anthropic</small><img class="company-logo" src="https://www.anthropic.com/favicon.ico" alt="Anthropic"><div><b>Haiku 5.5</b><span>&#26368;&#24555;&#65292;&#36866;&#21512;&#22823;&#25209;&#37327;&#30340;&#31616;&#21333;&#20219;&#21153;&#12290;</span><em><s>&#23448;&#26041;&#20215; $0.10 / $0.50</s><u>&#26412;&#31449;&#20215; &#165;0.20 / &#165;1</u><s>&#36229; 10 &#19975; tokens&#65306;&#165;1 / &#165;5</s></em></div></article>
+    <article class="cardx" data-hue="28" data-seed="47"><small>Anthropic</small><img class="company-logo" src="https://www.anthropic.com/favicon.ico" alt="Anthropic"><div><b>Sonnet 5.5</b><span>&#36895;&#24230;&#21644;&#33021;&#21147;&#27604;&#36739;&#22343;&#34913;&#65292;&#26085;&#24120;&#20351;&#29992;&#12290;</span><em><s>&#23448;&#26041;&#20215; $2 / $10</s><u>&#26412;&#31449;&#20215; &#165;4 / &#165;20</u></em></div></article>
+    <article class="cardx" data-hue="22" data-seed="63"><small>Anthropic</small><img class="company-logo" src="https://www.anthropic.com/favicon.ico" alt="Anthropic"><div><b>Opus 5.5</b><span>&#22797;&#26434;&#25512;&#29702;&#21644;&#38271;&#20219;&#21153;&#12290;</span><em><s>&#23448;&#26041;&#20215; $4 / $20</s><u>&#26412;&#31449;&#20215; &#165;8 / &#165;40</u></em></div></article>
+    <article class="cardx" data-hue="18" data-seed="79"><small>Anthropic</small><img class="company-logo" src="https://www.anthropic.com/favicon.ico" alt="Anthropic"><div><b>Fable 5.2</b><span>&#30446;&#21069;&#26368;&#24378;&#30340;&#19968;&#26723;&#12290;</span><em><s>&#23448;&#26041;&#20215; $8 / $40</s><u>&#26412;&#31449;&#20215; &#165;16 / &#165;80</u></em></div></article>
+    <article class="cardx" data-hue="14" data-seed="95"><small>Anthropic</small><img class="company-logo" src="https://www.anthropic.com/favicon.ico" alt="Anthropic"><div><b>Fable 5.1</b><span>&#19978;&#19968;&#29256; Fable&#12290;</span><em><s>&#23448;&#26041;&#20215; $10 / $50</s><u>&#26412;&#31449;&#20215; &#165;20 / &#165;100</u></em></div></article>
+    <article class="cardx" data-hue="10" data-seed="112"><small>Anthropic</small><img class="company-logo" src="https://www.anthropic.com/favicon.ico" alt="Anthropic"><div><b>Fable 5</b><span>&#26356;&#26089;&#30340; Fable&#12290;</span><em><s>&#23448;&#26041;&#20215; $10 / $50</s><u>&#26412;&#31449;&#20215; &#165;20 / &#165;100</u></em></div></article>
+    <article class="cardx" data-hue="26" data-seed="128"><small>Anthropic</small><img class="company-logo" src="https://www.anthropic.com/favicon.ico" alt="Anthropic"><div><b>Opus 5</b><span>&#19978;&#19968;&#20195; Opus&#12290;</span><em><s>&#23448;&#26041;&#20215; $5 / $25</s><u>&#26412;&#31449;&#20215; &#165;10 / &#165;50</u></em></div></article>
+  </div>
+  <div class="dots" id="dots2" aria-hidden="true"></div>
+  <p class="note">&#26412;&#31449;&#20215;&#25353;&#23448;&#26041;&#20215; $1 = &#165;2 &#25442;&#31639;&#65292;&#23454;&#38469;&#25187;&#36153;&#20197;&#25511;&#21046;&#21488;&#35760;&#24405;&#20026;&#20934;&#12290;</p>
+  </div>
+</section>
+
+<section class="prices" id="prices">
+  <model-plaza theme="light" no-credit no-key login-page="/sign-in" register-page="/sign-up"></model-plaza>
+</section>
+
+<section class="start">
+  <div class="wrap">
+    <div>
+      <h2>&#19977;&#27493;&#25509;&#20837;</h2>
+      <ol>
+        <li><div><h3>&#27880;&#20876;&#24182;&#30331;&#24405;</h3><p>&#29992;&#25143;&#21517;&#21152;&#23494;&#30721;&#21363;&#21487;&#65292;&#30331;&#24405;&#21518;&#36827;&#20837;&#25511;&#21046;&#21488;&#12290;</p></div></li>
+        <li><div><h3>&#21019;&#24314; API &#23494;&#38053;</h3><p>&#22312;&#25511;&#21046;&#21488;&#30340;&#20196;&#29260;&#39029;&#26032;&#24314;&#19968;&#20010;&#23494;&#38053;&#12290;</p></div></li>
+        <li><div><h3>&#26367;&#25442;&#25509;&#21475;&#22320;&#22336;</h3><p>&#25226;&#25509;&#21475;&#22320;&#22336;&#25913;&#25104; <code>https://fluxgate.tech/v1</code>&#65292;&#22635;&#20837;&#23494;&#38053;&#12290;</p></div></li>
+      </ol>
+    </div>
+    <div class="req" aria-label="&#35831;&#27714;&#31034;&#20363;">
+      <div class="req-top"><span class="verb">POST</span><span class="url">https://fluxgate.tech/v1/chat/completions</span><button class="copy" type="button" id="copy" data-done="&#24050;&#22797;&#21046;">&#22797;&#21046;</button></div>
+<pre id="snippet">curl https://fluxgate.tech/v1/chat/completions \
+  -H "Authorization: Bearer <b>sk-&#20320;&#30340;&#23494;&#38053;</b>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "<b id="model">&#27169;&#22411;&#21517;&#31216;</b>",
+    "messages": [{"role": "user", "content": "&#20320;&#22909;"}]
+  }'</pre>
+      <div class="models" id="models"><span>&#25442;&#19968;&#20010;&#27169;&#22411;&#65292;&#20854;&#20313;&#19981;&#21464;</span></div>
+    </div>
+  </div>
+</section>
+
+<script src="/plaza/plaza.js?v=company-logos-1"></script>
+<script>
+/* Card landscapes adapted from new-api-model-plaza (MIT License),
+   https://github.com/TransAPI-eng/new-api-model-plaza */
+(function(){
+  var root=document.documentElement;
+  function theme(m){ if(m==='dark'||m==='light') root.setAttribute('data-theme',m); }
+  theme(window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');
+  window.addEventListener('message',function(e){ if(e.data&&e.data.themeMode) theme(e.data.themeMode); });
+
+  function rng(seed){ var a=seed>>>0; return function(){ a=(a+0x6d2b79f5)>>>0; var t=a; t=Math.imul(t^(t>>>15),t|1); t^=t+Math.imul(t^(t>>>7),t|61); return ((t^(t>>>14))>>>0)/4294967296; }; }
+  function hsl(h,s,l){ return 'hsl('+((((h%360)+360)%360).toFixed(1))+' '+Math.max(0,Math.min(100,s)).toFixed(1)+'% '+Math.max(0,Math.min(100,l)).toFixed(1)+'%)'; }
+  var uid=0;
+  function landscape(hue,seed){
+    var r=rng(seed),W=300,H=450,id='ls'+(++uid),smooth=r()>0.45,sunX=70+r()*160,sunY=120+r()*70,layers='',N=4;
+    for(var i=0;i<N;i++){
+      var t=i/(N-1),base=230+t*120+r()*14,amp=(smooth?34:70)*(1-t*0.55),step=smooth?50:26,d='M0 '+H+' L0 '+base,px=0,py=base;
+      for(var x=step;x<=W+step;x+=step){
+        var y=base-amp*(0.25+r()*0.75)*(Math.sin(x/60+i*2+r())*0.5+0.6);
+        d+=smooth?(' Q'+(px+step/2)+' '+py+' '+x+' '+y):(' L'+x+' '+y); px=x; py=y;
+      }
+      d+=' L'+(W+step)+' '+H+' Z';
+      layers+='<linearGradient id="'+id+'l'+i+'" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="'+hsl(hue-t*8,26+t*10,72-t*42)+'"/><stop offset="1" stop-color="'+hsl(hue-t*10,22+t*8,62-t*40)+'"/></linearGradient><path d="'+d+'" fill="url(#'+id+'l'+i+')"/>';
+      if(i<N-1) layers+='<rect x="0" y="'+(base-6)+'" width="'+W+'" height="60" fill="url(#'+id+'m)" opacity="'+(0.5-t*0.2)+'"/>';
+    }
+    return '<svg viewBox="0 0 '+W+' '+H+'" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><defs>'+
+      '<linearGradient id="'+id+'s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="'+hsl(hue+16,32,90)+'"/><stop offset=".55" stop-color="'+hsl(hue+4,46,84)+'"/><stop offset="1" stop-color="'+hsl(hue-2,62,74)+'"/></linearGradient>'+
+      '<radialGradient id="'+id+'g"><stop offset="0" stop-color="'+hsl(hue+12,90,96)+'" stop-opacity=".9"/><stop offset="1" stop-color="'+hsl(hue+12,90,90)+'" stop-opacity="0"/></radialGradient>'+
+      '<linearGradient id="'+id+'m" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="'+hsl(hue,40,94)+'"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient></defs>'+
+      '<rect width="'+W+'" height="'+H+'" fill="url(#'+id+'s)"/><circle cx="'+sunX+'" cy="'+sunY+'" r="90" fill="url(#'+id+'g)"/><circle cx="'+sunX+'" cy="'+sunY+'" r="'+(16+r()*8)+'" fill="'+hsl(hue+14,85,95)+'"/>'+layers+'</svg>';
+  }
+
+  var calm=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function vendor(c){
+    var on=document.getElementById('on'), soon=document.getElementById('soon'), solo=document.getElementById('solo');
+    on.hidden=!!c; soon.hidden=!c; if(!c) return;
+    var name=c.querySelector('b').textContent;
+    document.getElementById('soonName').textContent=name;
+    solo.innerHTML=landscape(+c.dataset.hue,+c.dataset.seed)+'<small></small><div><b></b><span></span><em></em></div>';
+    solo.querySelector('small').textContent=name; solo.querySelector('b').textContent=name;
+    solo.querySelector('span').textContent=solo.dataset.a; solo.querySelector('em').textContent=solo.dataset.b;
+  }
+  function jump(id){ var el=document.getElementById(id); if(el) el.scrollIntoView({behavior:calm?'auto':'smooth',block:'start'}); }
+  function carousel(deck,dotsBox,DRIFT,start,pick){
+  var cards=[].slice.call(deck.querySelectorAll('.cardx')), n=cards.length, dots=[];
+  cards.forEach(function(c,i){
+    c.insertAdjacentHTML('afterbegin',landscape(+c.dataset.hue,+c.dataset.seed));
+    var no=document.createElement('i'); no.textContent=(i<9?'0':'')+(i+1)+' / '+(n<10?'0':'')+n; c.appendChild(no);
+    var b=document.createElement('button'); b.type='button'; b.tabIndex=-1; b.addEventListener('click',function(){ go(i); hold(); }); dotsBox.appendChild(b); dots.push(b);
+    c.addEventListener('click',function(){ if(!moved){ go(i); hold(); if(pick) pick(c); } });
+  });
+
+  var pos=start||0, vel=0, seek=null, moved=false, down=false, quiet=false, last=0;
+  function wrap(d){ d=((d%n)+n)%n; return d>n/2?d-n:d; }
+  function spread(){ return Math.min(deck.clientWidth/5.4, cards[0].offsetWidth*0.74); }
+  function paint(){
+    var sp=spread(), cur=((Math.round(pos)%n)+n)%n;
+    cards.forEach(function(c,i){
+      var d=wrap(i-pos), a=Math.abs(d);
+      c.style.transform='translate3d('+(d*sp).toFixed(2)+'px,'+(Math.pow(a,1.6)*12).toFixed(2)+'px,0) rotate('+(d*6.5).toFixed(3)+'deg) scale('+Math.max(0.6,1-a*0.11).toFixed(4)+')';
+      c.style.zIndex=String(1000-Math.round(a*100));
+      c.style.opacity=a>3.3?'0':Math.max(0,Math.min(1,1.25-a*0.26)).toFixed(3);
+      c.style.pointerEvents=a>3.3?'none':'auto';
+    });
+    dots.forEach(function(b,i){ b.setAttribute('aria-current',i===cur?'true':'false'); });
+  }
+  function frame(now){
+    var dt=Math.min(0.05,(now-(last||now))/1000); last=now;
+    if(!down){
+      if(seek!==null){
+        var diff=seek-pos; pos+=diff*(1-Math.exp(-dt*7)); vel=0;
+        if(Math.abs(diff)<0.0015){ pos=seek; seek=null; }
+      } else {
+        var want=(quiet||calm||document.hidden)?0:DRIFT;
+        vel+=(want-vel)*(1-Math.exp(-dt*2.2)); pos+=vel*dt;
+        if(want===0&&Math.abs(vel)<0.04&&Math.abs(pos-Math.round(pos))>0.002){ seek=Math.round(pos); }
+      }
+      paint();
+    }
+    requestAnimationFrame(frame);
+  }
+  function go(i){ seek=Math.round(pos+wrap(i-pos)); }
+  function step(k){ seek=Math.round(seek!==null?seek:pos)+k; }
+  function hold(ms){ quiet=true; clearTimeout(hold.t); hold.t=setTimeout(function(){ quiet=false; },ms||5000); }
+  deck.addEventListener('mouseenter',function(){ quiet=true; clearTimeout(hold.t); });
+  deck.addEventListener('mouseleave',function(){ hold(900); });
+
+  var sx=0, sp0=0, lx=0, lt=0;
+  deck.addEventListener('pointerdown',function(e){ down=true; moved=false; seek=null; sx=lx=e.clientX; lt=performance.now(); sp0=pos; vel=0; deck.classList.add('drag'); hold(); });
+  window.addEventListener('pointermove',function(e){
+    if(!down) return; var dx=e.clientX-sx; if(Math.abs(dx)>6) moved=true;
+    if(moved){ var t=performance.now(), sp=spread(); if(t>lt){ vel=vel*0.6-((e.clientX-lx)/sp/((t-lt)/1000))*0.4; } lx=e.clientX; lt=t; pos=sp0-dx/sp; paint(); }
+  });
+  function up(){ if(!down) return; down=false; deck.classList.remove('drag'); vel=moved?Math.max(-6,Math.min(6,vel)):0; setTimeout(function(){ moved=false; },0); }
+  window.addEventListener('pointerup',up); window.addEventListener('pointercancel',up);
+  deck.addEventListener('wheel',function(e){
+    var dx=Math.abs(e.deltaX)>Math.abs(e.deltaY)?e.deltaX:(e.shiftKey?e.deltaY:0); if(!dx) return;
+    e.preventDefault(); hold(2500); seek=null; vel=0; pos+=dx/spread()*0.6;
+  },{passive:false});
+  deck.addEventListener('keydown',function(e){ if(e.key==='ArrowRight'){ step(1); hold(); e.preventDefault(); } else if(e.key==='ArrowLeft'){ step(-1); hold(); e.preventDefault(); } });
+  window.addEventListener('resize',paint);
+  paint(); requestAnimationFrame(frame);
+  }
+  carousel(document.getElementById('deck'),document.getElementById('dots'),0.2,0,function(c){
+    vendor(c.dataset.go?null:c); jump('claude');
+  });
+  carousel(document.getElementById('deck2'),document.getElementById('dots2'),0,3,null);
+  document.getElementById('back').addEventListener('click',function(){ vendor(null); });
+  if(window.customElements&&customElements.whenDefined){ customElements.whenDefined('model-plaza').then(function(){
+    try{ var mp=document.querySelector('model-plaza'), sh=new CSSStyleSheet(); sh.replaceSync('.glow{display:none}'); mp.shadowRoot.adoptedStyleSheets=[sh]; }catch(e){}
+  }); }
+
+  var btn=document.getElementById('copy'), pre=document.getElementById('snippet'), label=btn.textContent;
+  btn.addEventListener('click',function(){
+    var text=pre.textContent, done=function(){ btn.textContent=btn.dataset.done; setTimeout(function(){ btn.textContent=label; },1600); };
+    function fallback(){ var r=document.createRange(); r.selectNodeContents(pre); var s=getSelection(); s.removeAllRanges(); s.addRange(r); try{ if(document.execCommand('copy')) done(); }catch(_){} }
+    if(navigator.clipboard&&navigator.clipboard.writeText){ navigator.clipboard.writeText(text).then(done,fallback); } else fallback();
+  });
+
+  fetch('/api/pricing').then(function(r){ return r.ok?r.json():null; }).then(function(j){
+    var list=(j&&j.data)||[], names=[];
+    list.forEach(function(m){ var k=m&&m.model_name; if(k&&names.indexOf(k)<0) names.push(k); });
+    names=names.slice(0,6); if(!names.length) return;
+    var box=document.getElementById('models'), out=document.getElementById('model');
+    names.forEach(function(k,i){
+      var c=document.createElement('button'); c.type='button'; c.className='chip'; c.textContent=k; c.setAttribute('aria-pressed',i===0?'true':'false');
+      c.addEventListener('click',function(){ [].forEach.call(box.querySelectorAll('.chip'),function(x){ x.setAttribute('aria-pressed','false'); }); c.setAttribute('aria-pressed','true'); out.textContent=k; });
+      box.appendChild(c);
+    });
+    out.textContent=names[0]; box.classList.add('on');
+  }).catch(function(){});
+})();
+</script>
+</body>
+</html>

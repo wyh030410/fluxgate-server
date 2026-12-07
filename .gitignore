@@ -1,0 +1,8 @@
+/.env
+/deploy/**/.env*
+/deploy/**/data/
+/deploy/**/logs/
+/deploy/**/postgres_data*/
+/deploy/**/redis_data/
+/deploy/**/*.pem
+/deploy/**/*.key

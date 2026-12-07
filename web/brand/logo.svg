@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <rect width="256" height="256" rx="56" fill="#ffffff"/>
+  <defs>
+    <clipPath id="tl"><rect x="0" y="0" width="121.5" height="121.5"/></clipPath>
+    <clipPath id="tr"><rect x="134.5" y="0" width="121.5" height="121.5"/></clipPath>
+    <clipPath id="bl"><rect x="0" y="134.5" width="121.5" height="121.5"/></clipPath>
+    <clipPath id="br"><rect x="134.5" y="134.5" width="121.5" height="121.5"/></clipPath>
+  </defs>
+  <g fill="none" stroke-width="33">
+    <rect x="49.5" y="51.5" width="157" height="153" rx="44" stroke="#071944" clip-path="url(#tl)"/>
+    <rect x="49.5" y="51.5" width="157" height="153" rx="44" stroke="#0acab1" clip-path="url(#tr)"/>
+    <rect x="49.5" y="51.5" width="157" height="153" rx="44" stroke="#071944" clip-path="url(#bl)"/>
+    <rect x="49.5" y="51.5" width="157" height="153" rx="44" stroke="#071944" clip-path="url(#br)"/>
+  </g>
+</svg>
