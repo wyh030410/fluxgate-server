@@ -33,6 +33,8 @@ const BIN = process.env.NEW_API_BIN || "F:/trans/_tools/new-api.exe";
 const AGENT = process.env.FLUXGATE_AGENT_DIR || "F:/trans/fluxgate_agent";
 const BACKEND = path.join(AGENT, "apps/backend");
 
+// The configured catalog deliberately still lists media and OpenAI entries:
+// the gateway offers only Claude desktop keys and must strip them.
 const catalog = {
   version: "e2e-1",
   enabled: true,
@@ -224,20 +226,40 @@ test("real new-api: desktop login, refresh, keys, logout via the Fluxgate Agent 
     assert.equal(status.logged_in, true);
     assert.equal(status.account.username, "deskuser");
     assert.match(status.account.email_masked ?? "", /^$|\*\*\*@/);
-    assert.deepEqual(status.key_issues, { studio: "DESKTOP_KEY_UNAVAILABLE", studio_claude: "DESKTOP_KEY_UNAVAILABLE", studio_openai: "DESKTOP_KEY_UNAVAILABLE" }, "a user without quota gets 409 DESKTOP_KEY_UNAVAILABLE");
+    assert.deepEqual(status.key_issues, { studio_claude: "DESKTOP_KEY_UNAVAILABLE" }, "a user without quota gets 409 DESKTOP_KEY_UNAVAILABLE; only the Claude kind is requested");
+
+    // The served catalog only describes Claude.
+    const desktopAccess = await integration.getAccessToken();
+    r = await api("GET", "/api/v1/desktop/studio/catalog", { bearer: desktopAccess });
+    const served = (await json(r)).data;
+    assert.deepEqual(served.platform_text.map((e) => e.client_kind), ["studio_claude"]);
+    assert.deepEqual([served.image, served.video], [[], []]);
 
     // 6. Give the user quota (admin), then the client's next sync issues keys.
     r = await api("POST", "/api/user/manage", { bearer: rootToken, body: { id: deskUser.id, action: "add_quota", mode: "add", value: 5_000_000 } });
     const upd = await json(r);
     assert.equal(upd.success, true, JSON.stringify(upd));
     assert.equal(await integration.refreshCatalogAndSync(true), true);
-    const keys = { studio: integration.getStudioKey("studio"), studio_claude: integration.getStudioKey("studio_claude"), studio_openai: integration.getStudioKey("studio_openai") };
-    for (const [kind, key] of Object.entries(keys)) assert.match(key ?? "", /^sk-/, kind);
+    const keys = { studio_claude: integration.getStudioKey("studio_claude") };
+    assert.match(keys.studio_claude ?? "", /^sk-/);
+    assert.equal(integration.getStudioKey("studio") ?? null, null);
+    assert.equal(integration.getStudioKey("studio_openai") ?? null, null);
     const rows = await integration.db.select().from(integration.schema_exports.aiServiceConfigs);
-    assert.equal(rows.filter((row) => row.isActive).length, 4);
-    assert.deepEqual(new Set(rows.map((row) => row.serviceType)), new Set(["image", "video", "text"]));
+    const active = rows.filter((row) => row.isActive);
+    assert.equal(active.length, 1, JSON.stringify(rows.map((row) => [row.serviceType, row.provider, row.isActive])));
+    assert.equal(active[0].serviceType, "text");
+    assert.equal(active[0].provider, "anthropic");
 
-    // The issued key is a real relay key of this user (one per kind, reused).
+    // Other client kinds are rejected with a 400 the client can parse.
+    for (const kind of ["studio", "studio_openai", "workbench", "bogus"]) {
+      r = await api("POST", "/api/v1/desktop/keys/ensure", { bearer: desktopAccess, body: { client_kind: kind } });
+      const rejected = await json(r);
+      assert.equal(r.status, 400, kind);
+      assert.equal(rejected.success, false, kind);
+      assert.equal(rejected.reason, "DESKTOP_CLIENT_KIND_UNSUPPORTED", kind);
+    }
+
+    // The issued key is a real relay key of this user (one, reused).
     r = await api("GET", "/api/token/?p=1&size=50", { bearer: (await (async () => {
       const j = new Jar();
       const res = await api("POST", "/api/user/login", { body: { username: "deskuser", password: "DeskPass!2026" }, jar: j });
@@ -245,7 +267,7 @@ test("real new-api: desktop login, refresh, keys, logout via the Fluxgate Agent 
     })()) });
     const tokens = await json(r);
     const names = (tokens.data?.items ?? tokens.data ?? []).map((t) => t.name).sort();
-    assert.deepEqual(names, ["Fluxgate Agent (studio)", "Fluxgate Agent (studio_claude)", "Fluxgate Agent (studio_openai)"]);
+    assert.deepEqual(names, ["Fluxgate Agent (studio_claude)"]);
     r = await fetch(`${base}/v1/models`, { headers: { Authorization: `Bearer ${keys.studio_claude}` } });
     assert.equal(r.status, 200, "the desktop key authenticates on the relay API");
     assert.equal(await integration.refreshCatalogAndSync(true), true);
@@ -253,8 +275,8 @@ test("real new-api: desktop login, refresh, keys, logout via the Fluxgate Agent 
 
     // 7. Refresh rotation, then key recovery after a relay 401.
     assert.equal(await integration.refreshAccessToken(), true);
-    const recovered = await integration.reensurePlatformKeyOn401("studio");
-    assert.equal(recovered, keys.studio);
+    const recovered = await integration.reensurePlatformKeyOn401("studio_claude");
+    assert.equal(recovered, keys.studio_claude);
 
     // 8. Logout revokes the desktop session on the server.
     const accessBefore = await integration.getAccessToken();

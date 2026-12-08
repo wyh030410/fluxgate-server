@@ -31,9 +31,10 @@ import (
 const (
 	DesktopDefaultClientID = "fluxgate-agent"
 
-	DesktopClientKindStudio       = "studio"
+	// DesktopClientKindStudioClaude is the only client kind keys/ensure
+	// issues: the gateway offers Claude desktop keys only. desktop_keys rows
+	// of earlier kinds (studio, studio_openai) are left in place and ignored.
 	DesktopClientKindStudioClaude = "studio_claude"
-	DesktopClientKindStudioOpenAI = "studio_openai"
 	DesktopClientKindWorkbench    = "workbench"
 
 	DesktopWorkbenchPurpose  = "model_gateway"
@@ -55,8 +56,6 @@ var (
 	desktopWorkbenchInstallID   = regexp.MustCompile(`^[0-9a-f]{16,64}$`)
 	desktopLabelPattern         = regexp.MustCompile(`^[\p{L}\p{N} ._+()-]*$`)
 )
-
-var desktopStudioClientKinds = []string{DesktopClientKindStudio, DesktopClientKindStudioClaude, DesktopClientKindStudioOpenAI}
 
 // DesktopError is a client-facing desktop API failure. Reason is the stable
 // machine code the desktop client parses; OAuthError is the RFC 6749 code
@@ -450,10 +449,6 @@ func AuthenticateDesktopAccessToken(raw string) (*model.DesktopSession, *model.U
 
 // ---- keys ----
 
-func ValidDesktopStudioClientKind(kind string) bool {
-	return slices.Contains(desktopStudioClientKinds, kind)
-}
-
 func desktopKeyName(kind string) string {
 	if kind == DesktopClientKindWorkbench {
 		return "Fluxgate Agent Workbench"
@@ -488,10 +483,12 @@ func desktopKeyIssuable(user *model.UserBase) bool {
 	return user.Status == common.UserStatusEnabled && user.Quota > 0
 }
 
-// EnsureDesktopKey returns the user's API token for (kind, install), creating
-// it on first use or after the user deleted it. A token an admin disabled is
-// not replaced: the caller gets DESKTOP_KEY_UNAVAILABLE.
-func EnsureDesktopKey(user *model.UserBase, kind string, installIDHash string) (*DesktopIssuedKey, error) {
+// EnsureDesktopKey returns the user's studio_claude API token for the
+// installation, creating it on first use or after the user deleted it. A
+// token an admin disabled is not replaced: the caller gets
+// DESKTOP_KEY_UNAVAILABLE.
+func EnsureDesktopKey(user *model.UserBase, installIDHash string) (*DesktopIssuedKey, error) {
+	kind := DesktopClientKindStudioClaude
 	if !desktopKeyIssuable(user) {
 		return nil, errDesktopKeyUnavailable
 	}
@@ -705,6 +702,43 @@ func DesktopConfigDocument(jsonEnv, fileEnv string) (map[string]any, error) {
 	doc := map[string]any{}
 	if err := common.UnmarshalJsonStr(raw, &doc); err != nil {
 		return nil, err
+	}
+	return doc, nil
+}
+
+// DesktopStudioCatalogDocument returns the configured studio catalog reduced
+// to what the gateway offers: Claude text models (client_kind studio_claude
+// with protocol anthropic). Other platform_text entries and all image and
+// video entries are dropped, so the client never asks for other key kinds.
+// A missing catalog yields nil, nil.
+func DesktopStudioCatalogDocument() (map[string]any, error) {
+	doc, err := DesktopConfigDocument("DESKTOP_STUDIO_CATALOG", "DESKTOP_STUDIO_CATALOG_FILE")
+	if err != nil || doc == nil {
+		return doc, err
+	}
+	entries, _ := doc["platform_text"].([]any)
+	claude := make([]any, 0, len(entries))
+	claudeIDs := map[string]bool{}
+	for _, raw := range entries {
+		entry, ok := raw.(map[string]any)
+		if !ok || entry["client_kind"] != DesktopClientKindStudioClaude || entry["protocol"] != "anthropic" {
+			continue
+		}
+		claude = append(claude, entry)
+		if id, ok := entry["id"].(string); ok {
+			claudeIDs[id] = true
+		}
+	}
+	image, _ := doc["image"].([]any)
+	video, _ := doc["video"].([]any)
+	if dropped := len(entries) - len(claude) + len(image) + len(video); dropped > 0 {
+		common.SysLog(common.LogText("desktop studio catalog: ignored %d non-Claude entries", dropped))
+	}
+	doc["platform_text"] = claude
+	doc["image"] = []any{}
+	doc["video"] = []any{}
+	if def, ok := doc["platform_text_default"].(string); ok && !claudeIDs[def] {
+		delete(doc, "platform_text_default")
 	}
 	return doc, nil
 }

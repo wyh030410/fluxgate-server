@@ -356,38 +356,72 @@ func TestDesktopKeysEnsure(t *testing.T) {
 	require.Equal(t, http.StatusOK, first.Status, first.Raw)
 	key := first.data()["key"].(string)
 	assert.True(t, strings.HasPrefix(key, "sk-"))
+	assert.Equal(t, "studio_claude", first.data()["client_kind"])
 	again := ensure("studio_claude")
 	assert.Equal(t, key, again.data()["key"], "the same user, kind and install reuse one key")
 	assert.Equal(t, first.data()["key_id"], again.data()["key_id"])
-	other := ensure("studio")
-	assert.NotEqual(t, key, other.data()["key"])
 
 	var token model.Token
 	require.NoError(t, env.db.Where(map[string]any{"user_id": user.Id, "name": "Fluxgate Agent (studio_claude)"}).First(&token).Error)
 	assert.Equal(t, "sk-"+token.Key, key)
 	assert.True(t, token.UnlimitedQuota)
 
-	assert.Equal(t, http.StatusBadRequest, ensure("admin").Status)
+	// Only Claude keys are offered; other kinds get 400 and no token.
+	for _, kind := range []string{"studio", "studio_openai", "workbench", "admin", ""} {
+		resp := ensure(kind)
+		assert.Equal(t, http.StatusBadRequest, resp.Status, kind)
+		assert.Equal(t, "DESKTOP_CLIENT_KIND_UNSUPPORTED", resp.Body["reason"], kind)
+		assert.Equal(t, false, resp.Body["success"], kind)
+	}
+	var tokenCount int64
+	require.NoError(t, env.db.Model(&model.Token{}).Where("user_id = ?", user.Id).Count(&tokenCount).Error)
+	assert.Equal(t, int64(1), tokenCount)
 
 	// A key the user deleted is recreated; one an admin disabled is not.
 	require.NoError(t, token.Delete())
 	recreated := ensure("studio_claude")
 	require.Equal(t, http.StatusOK, recreated.Status)
 	assert.NotEqual(t, key, recreated.data()["key"])
-	require.NoError(t, env.db.Model(&model.Token{}).Where("name = ?", "Fluxgate Agent (studio)").Update("status", common.TokenStatusDisabled).Error)
-	resp := ensure("studio")
+	require.NoError(t, env.db.Model(&model.Token{}).Where("name = ?", "Fluxgate Agent (studio_claude)").Update("status", common.TokenStatusDisabled).Error)
+	resp := ensure("studio_claude")
 	assert.Equal(t, http.StatusConflict, resp.Status)
 	assert.Equal(t, "DESKTOP_KEY_UNAVAILABLE", resp.Body["reason"])
+	require.NoError(t, env.db.Model(&model.Token{}).Where("name = ?", "Fluxgate Agent (studio_claude)").Update("status", common.TokenStatusEnabled).Error)
 
 	// No quota or a disabled account: 409 DESKTOP_KEY_UNAVAILABLE.
 	require.NoError(t, env.db.Model(&model.User{}).Where("id = ?", user.Id).Update("quota", 0).Error)
-	resp = ensure("studio_openai")
+	resp = ensure("studio_claude")
 	assert.Equal(t, http.StatusConflict, resp.Status)
 	assert.Equal(t, "DESKTOP_KEY_UNAVAILABLE", resp.Body["reason"])
 	require.NoError(t, env.db.Model(&model.User{}).Where("id = ?", user.Id).Updates(map[string]any{"quota": 1000, "status": common.UserStatusDisabled}).Error)
-	assert.Equal(t, http.StatusConflict, ensure("studio_openai").Status)
+	assert.Equal(t, http.StatusConflict, ensure("studio_claude").Status)
 
-	assert.Equal(t, http.StatusUnauthorized, env.do(http.MethodPost, "/api/v1/desktop/keys/ensure", "fgd_at_bogus", map[string]any{"client_kind": "studio"}).Status)
+	assert.Equal(t, http.StatusUnauthorized, env.do(http.MethodPost, "/api/v1/desktop/keys/ensure", "fgd_at_bogus", map[string]any{"client_kind": "studio_claude"}).Status)
+}
+
+// Mappings of kinds the gateway no longer issues (studio, studio_openai) stay
+// in desktop_keys and must not interfere with the studio_claude key.
+func TestDesktopKeysEnsureIgnoresRemovedKinds(t *testing.T) {
+	env := newDesktopTestEnv(t)
+	user := env.createUser(107, 1000)
+	access, _ := env.login(user.Id)
+	var session model.DesktopSession
+	require.NoError(t, env.db.Where("user_id = ?", user.Id).First(&session).Error)
+	now := common.GetTimestamp()
+	for i, kind := range []string{"studio", "studio_openai"} {
+		legacy := &model.Token{UserId: user.Id, Name: "Fluxgate Agent (" + kind + ")", Key: strings.Repeat(string(rune('p'+i)), 48), Status: common.TokenStatusEnabled, CreatedTime: now, AccessedTime: now, ExpiredTime: -1, UnlimitedQuota: true}
+		require.NoError(t, env.db.Create(legacy).Error)
+		require.NoError(t, env.db.Create(&model.DesktopKey{UserId: user.Id, ClientKind: kind, InstallIdHash: session.InstallIdHash, TokenId: legacy.Id, CreatedAt: now, UpdatedAt: now}).Error)
+	}
+
+	resp := env.do(http.MethodPost, "/api/v1/desktop/keys/ensure", access, map[string]any{"client_kind": "studio_claude"})
+	require.Equal(t, http.StatusOK, resp.Status, resp.Raw)
+	again := env.do(http.MethodPost, "/api/v1/desktop/keys/ensure", access, map[string]any{"client_kind": "studio_claude"})
+	assert.Equal(t, resp.data()["key"], again.data()["key"])
+	var mappings int64
+	require.NoError(t, env.db.Model(&model.DesktopKey{}).Where("user_id = ?", user.Id).Count(&mappings).Error)
+	assert.Equal(t, int64(3), mappings, "legacy mappings are left in place")
+	assert.Equal(t, http.StatusBadRequest, env.do(http.MethodPost, "/api/v1/desktop/keys/ensure", access, map[string]any{"client_kind": "studio_openai"}).Status)
 }
 
 func TestDesktopKeysEnsureRateLimit(t *testing.T) {
@@ -398,9 +432,9 @@ func TestDesktopKeysEnsureRateLimit(t *testing.T) {
 	user := env.createUser(int(desktopRateLimitUserSeq.Add(1)), 1000)
 	access, _ := env.login(user.Id)
 	for range 2 {
-		require.Equal(t, http.StatusOK, env.do(http.MethodPost, "/api/v1/desktop/keys/ensure", access, map[string]any{"client_kind": "studio"}).Status)
+		require.Equal(t, http.StatusOK, env.do(http.MethodPost, "/api/v1/desktop/keys/ensure", access, map[string]any{"client_kind": "studio_claude"}).Status)
 	}
-	resp := env.do(http.MethodPost, "/api/v1/desktop/keys/ensure", access, map[string]any{"client_kind": "studio"})
+	resp := env.do(http.MethodPost, "/api/v1/desktop/keys/ensure", access, map[string]any{"client_kind": "studio_claude"})
 	assert.Equal(t, http.StatusTooManyRequests, resp.Status)
 	assert.Equal(t, "60", resp.Header.Get("Retry-After"))
 }
@@ -456,11 +490,21 @@ func TestDesktopCatalogAndOverview(t *testing.T) {
 	assert.Equal(t, false, resp.data()["enabled"], "no catalog configured disables platform features")
 	assert.NotEmpty(t, resp.data()["version"])
 
-	t.Setenv("DESKTOP_STUDIO_CATALOG", `{"version":"7","enabled":true,"platform_text_enabled":true,"platform_text":[{"id":"c","protocol":"anthropic","client_kind":"studio_claude","model":"claude-x"}]}`)
+	// Only Claude text entries survive; other kinds and media are dropped.
+	t.Setenv("DESKTOP_STUDIO_CATALOG", `{"version":"7","enabled":true,"platform_text_enabled":true,"platform_text_default":"g",
+		"image":[{"id":"img","client_kind":"studio"}],"video":[{"id":"vid","client_kind":"studio"}],
+		"platform_text":[{"id":"c","protocol":"anthropic","client_kind":"studio_claude","model":"claude-x"},
+			{"id":"g","protocol":"openai","client_kind":"studio_openai","model":"gpt-x"},
+			{"id":"mixed","protocol":"openai","client_kind":"studio_claude","model":"claude-y"},"junk"]}`)
 	resp = env.do(http.MethodGet, "/api/v1/desktop/studio/catalog", access, nil)
-	assert.Equal(t, "7", resp.data()["version"])
-	assert.Len(t, resp.data()["platform_text"], 1)
-	assert.NotEmpty(t, resp.data()["gateway_base_url"])
+	require.Equal(t, http.StatusOK, resp.Status, resp.Raw)
+	catalog := resp.data()
+	assert.Equal(t, "7", catalog["version"])
+	assert.Equal(t, []any{map[string]any{"id": "c", "protocol": "anthropic", "client_kind": "studio_claude", "model": "claude-x"}}, catalog["platform_text"])
+	assert.Equal(t, []any{}, catalog["image"])
+	assert.Equal(t, []any{}, catalog["video"])
+	assert.NotContains(t, catalog, "platform_text_default", "a default that points at a dropped entry is removed")
+	assert.NotEmpty(t, catalog["gateway_base_url"])
 
 	resp = env.do(http.MethodGet, "/api/v1/desktop/studio/overview", access, nil)
 	require.Equal(t, http.StatusOK, resp.Status)
