@@ -193,23 +193,28 @@ func DesktopEnsureKey(c *gin.Context) {
 	var body struct {
 		ClientKind string `json:"client_kind"`
 	}
-	if err := common.DecodeJson(c.Request.Body, &body); err != nil || !service.ValidDesktopStudioClientKind(body.ClientKind) {
-		middleware.WriteDesktopError(c, &service.DesktopError{Status: http.StatusBadRequest, Reason: "DESKTOP_CLIENT_KIND_INVALID", Message: "client_kind must be studio, studio_claude or studio_openai"})
+	if err := common.DecodeJson(c.Request.Body, &body); err != nil {
+		middleware.WriteDesktopError(c, &service.DesktopError{Status: http.StatusBadRequest, Reason: "DESKTOP_REQUEST_INVALID", Message: "invalid request body"})
 		return
 	}
-	issued, err := service.EnsureDesktopKey(user, body.ClientKind, session.InstallIdHash)
+	if body.ClientKind != service.DesktopClientKindStudioClaude {
+		middleware.WriteDesktopError(c, &service.DesktopError{Status: http.StatusBadRequest, Reason: "DESKTOP_CLIENT_KIND_UNSUPPORTED", Message: "only client_kind studio_claude is offered"})
+		return
+	}
+	issued, err := service.EnsureDesktopKey(user, session.InstallIdHash)
 	if err != nil {
 		middleware.WriteDesktopError(c, err)
 		return
 	}
-	common.ApiSuccess(c, gin.H{"key": issued.Key, "key_id": issued.KeyID, "client_kind": body.ClientKind})
+	common.ApiSuccess(c, gin.H{"key": issued.Key, "key_id": issued.KeyID, "client_kind": service.DesktopClientKindStudioClaude})
 }
 
 // DesktopStudioCatalog serves GET /api/v1/desktop/studio/catalog from the
-// DESKTOP_STUDIO_CATALOG (JSON) or DESKTOP_STUDIO_CATALOG_FILE document. With
-// no document configured the platform features are reported disabled.
+// DESKTOP_STUDIO_CATALOG (JSON) or DESKTOP_STUDIO_CATALOG_FILE document,
+// reduced to Claude text entries. With no document configured the platform
+// features are reported disabled.
 func DesktopStudioCatalog(c *gin.Context) {
-	doc, err := service.DesktopConfigDocument("DESKTOP_STUDIO_CATALOG", "DESKTOP_STUDIO_CATALOG_FILE")
+	doc, err := service.DesktopStudioCatalogDocument()
 	if err != nil {
 		middleware.WriteDesktopError(c, err)
 		return

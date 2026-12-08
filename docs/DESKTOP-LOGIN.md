@@ -20,7 +20,7 @@ Code: `controller/desktop.go`, `service/desktop_auth.go`, `middleware/desktop_au
    - `…?error=access_denied&state=…`
    
    The code lasts `DESKTOP_AUTH_CODE_TTL_SECONDS` (default 120 s) and is usable once. It is bound to the user, `client_id`, `redirect_uri` and `code_challenge`, and only its SHA-256 hash is stored.
-4. The app exchanges the code at `POST /api/v1/desktop/token`, then calls `GET /api/v1/desktop/me`, `GET /api/v1/desktop/studio/catalog` and `POST /api/v1/desktop/keys/ensure` for each client kind the catalog needs.
+4. The app exchanges the code at `POST /api/v1/desktop/token`, then calls `GET /api/v1/desktop/me`, `GET /api/v1/desktop/studio/catalog` and `POST /api/v1/desktop/keys/ensure` for each client kind the catalog needs. The gateway offers only Claude desktop keys, so the served catalog only ever needs `studio_claude`.
 
 The desktop sign-in window only allows `/login` and `/oauth/desktop/authorize` on the site origin, and it blocks navigations to `/api/*`. The consent page uses only `fetch` calls to `/api/*` (not navigations) and finishes with a navigation to the loopback callback, so it stays within those rules.
 
@@ -39,8 +39,8 @@ On success, every endpoint answers `{"success":true,"message":"","data":{…}}`.
 | `POST /api/v1/desktop/token` | none | `grant_type=authorization_code` (`client_id`, `code`, `code_verifier`, `redirect_uri`) or `grant_type=refresh_token` (`client_id`, `refresh_token`). Accepts JSON or form bodies. |
 | `GET /api/v1/desktop/me` | desktop bearer | `{user:{id, username, email (masked a***@domain), avatar_url:null}}` |
 | `POST /api/v1/desktop/revoke` | desktop bearer | Sign out: revokes this desktop session. |
-| `POST /api/v1/desktop/keys/ensure` | desktop bearer | `{client_kind: studio\|studio_claude\|studio_openai}` returns `{key:"sk-…", key_id, client_kind}`. |
-| `GET /api/v1/desktop/studio/catalog` | desktop bearer | Catalog document; see configuration below. |
+| `POST /api/v1/desktop/keys/ensure` | desktop bearer | `{client_kind: "studio_claude"}` returns `{key:"sk-…", key_id, client_kind}`. Any other `client_kind` returns `400 DESKTOP_CLIENT_KIND_UNSUPPORTED`. |
+| `GET /api/v1/desktop/studio/catalog` | desktop bearer | Catalog document, reduced to Claude entries; see configuration below. |
 | `GET /api/v1/desktop/studio/overview` | desktop bearer | `{as_of, balance:{available, currency, quota}}` |
 | `POST /api/v1/desktop/workbench/keys` | desktop bearer | Issues a short-lived workbench key. See the workbench keys section. |
 | `POST /api/v1/desktop/workbench/keys/renew` | desktop bearer | `{key_id}` returns `{key_id, expires_at, renew_after}` |
@@ -68,7 +68,9 @@ A successful exchange or refresh returns:
 
 ### Keys
 
-- `keys/ensure` keeps one ordinary new-api token per *(user, client_kind, installation)*. The installation is the `install_id_hash` from the authorize request, stored on the session. The token is named `Fluxgate Agent (<client_kind>)` and appears on the user's token page. It has unlimited token quota, so spending is limited by the user's own balance, and it never expires. Repeated calls return the same key.
+- **Claude only.** `keys/ensure` issues keys only for `client_kind` `studio_claude`. Any other value returns `400 {"success":false,"reason":"DESKTOP_CLIENT_KIND_UNSUPPORTED","message":"only client_kind studio_claude is offered"}` and creates nothing. This includes `studio` (platform media), `studio_openai` and unknown values. A body that is not JSON returns `400 DESKTOP_REQUEST_INVALID`. The client records the reason as a key issue for that kind and carries on.
+- **Earlier kinds.** Earlier builds also issued `studio` and `studio_openai` keys. Their `desktop_keys` rows and `Fluxgate Agent (studio)` / `Fluxgate Agent (studio_openai)` tokens are left in place and ignored by every desktop endpoint. Users or admins can delete those tokens from the token page.
+- `keys/ensure` keeps one ordinary new-api token per *(user, installation)* for `studio_claude`. The installation is the `install_id_hash` from the authorize request, stored on the session. The token is named `Fluxgate Agent (studio_claude)` and appears on the user's token page. It has unlimited token quota, so spending is limited by the user's own balance, and it never expires. Repeated calls return the same key.
 - If the user deleted the token, the next call creates a new one.
 - `409 {"reason":"DESKTOP_KEY_UNAVAILABLE"}` is returned when any of these hold:
   - the user is not enabled
@@ -99,12 +101,19 @@ A successful exchange or refresh returns:
 | `DESKTOP_ACCESS_TOKEN_TTL_SECONDS` | `3600` | Desktop access token lifetime. |
 | `DESKTOP_SESSION_TTL_SECONDS` | `7776000` (90 d) | Absolute desktop session lifetime. |
 | `DESKTOP_KEY_RATE_LIMIT` / `DESKTOP_KEY_RATE_LIMIT_DURATION` | `30` / `60` | Key issuance limit per user. |
-| `DESKTOP_STUDIO_CATALOG` or `DESKTOP_STUDIO_CATALOG_FILE` | unset | JSON catalog served at `/api/v1/desktop/studio/catalog` (see below). |
+| `DESKTOP_STUDIO_CATALOG` or `DESKTOP_STUDIO_CATALOG_FILE` | unset | JSON catalog served at `/api/v1/desktop/studio/catalog`, reduced to Claude entries (see below). |
 | `DESKTOP_PUBLIC_SETTINGS` or `DESKTOP_PUBLIC_SETTINGS_FILE` | unset (`{"support_contacts":[]}`) | JSON served at `/api/v1/settings/public`, for example `{"community_qq_group":"…","support_contacts":[{"kind":"email","value":"…"}]}`. |
 
 The file variants are read on every request, so you can edit the file without restarting. Mount the file read-only into the container.
 
-**Catalog.** The client provisions platform models only from the catalog, and it calls `keys/ensure` only for the client kinds the catalog lists. If no catalog is configured, the server answers `{"enabled":false,"platform_text_enabled":false,…}`: users can sign in, but no keys are issued. Here is an example:
+**Catalog.** The client provisions platform models only from the catalog, and it calls `keys/ensure` only for the client kinds the catalog lists. The catalog describes Claude only. Before serving it, the server:
+- keeps only `platform_text` entries with `"client_kind":"studio_claude"` and `"protocol":"anthropic"`, and drops every other entry, including ones that are not JSON objects
+- empties `image` and `video`
+- removes `platform_text_default` when it names a dropped entry
+
+The number of dropped entries is written to the server log. This keeps the client from asking for kinds that `keys/ensure` rejects.
+
+If no catalog is configured, the server answers `{"enabled":false,"platform_text_enabled":false,…}`: users can sign in, but no keys are issued. Here is an example:
 
 ```json
 {
@@ -117,15 +126,16 @@ The file variants are read on every request, so you can edit the file without re
   "video": [],
   "platform_text": [
     {"id": "claude-sonnet", "label": "Claude Sonnet", "protocol": "anthropic", "client_kind": "studio_claude", "model": "claude-sonnet-4-5"},
-    {"id": "gpt", "label": "GPT", "protocol": "openai", "client_kind": "studio_openai", "model": "gpt-5"}
+    {"id": "claude-opus", "label": "Claude Opus", "protocol": "anthropic", "client_kind": "studio_claude", "model": "claude-opus-4-1"}
   ],
+  "platform_text_default": "claude-sonnet",
   "links": {"purchase": "https://fluxgate.tech/console/topup"}
 }
 ```
 
 `version` is computed from the content when it is omitted. `gateway_base_url` defaults to the system setting `ServerAddress`, so set `ServerAddress` to `https://fluxgate.tech` in the admin console.
 
-**Image and video entries.** Platform media in the client calls `/studio/v1/media/tasks` and reads the `X-Fluxgate-Task-Id` header from that response. new-api has no `/studio/v1` API, so keep `image` and `video` empty until that API exists. new-api's own `/v1/video/*` endpoints are not used by the client's platform adapter, so they do not send the header.
+**Image and video entries.** Platform media would need `studio` keys, which the gateway no longer issues, so the server always serves `image` and `video` as empty lists. (The client's platform media also needs a `/studio/v1/media/tasks` API that new-api does not have.)
 
 ## Not implemented
 
@@ -177,7 +187,12 @@ The spec sources do not define their response shapes. They fall through to new-a
     node --test tools/desktop-login-e2e/real-gateway.test.mjs
   ```
 
-  The test starts new-api on a random port with a temporary SQLite database and creates a test user. It then simulates the consent page (signed out, then `/login`, web login, session refresh, approve) and the loopback callback. Finally it checks the token, `/me` and catalog calls, `409` without quota, `keys/ensure` after the admin adds quota, key reuse, refresh rotation, key recovery and logout revocation.
+  The test starts new-api on a random port with a temporary SQLite database and creates a test user. It then simulates the consent page (signed out, then `/login`, web login, session refresh, approve) and the loopback callback. Finally it checks:
+  - the token, `/me` and catalog calls; the configured catalog also lists media and OpenAI entries, and the served one must contain only the Claude entry
+  - `409` without quota, then `keys/ensure` after the admin adds quota
+  - that the client gets exactly one `studio_claude` key and one active Anthropic text config
+  - that `keys/ensure` rejects `studio`, `studio_openai` and other kinds with `400 DESKTOP_CLIENT_KIND_UNSUPPORTED`
+  - key reuse, refresh rotation, key recovery and logout revocation
 - **Other databases:** set `E2E_SQL_DSN` to run the same test against MySQL or PostgreSQL.
 
 ### Security notes
