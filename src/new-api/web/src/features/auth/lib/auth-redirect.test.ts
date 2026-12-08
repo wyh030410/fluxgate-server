@@ -20,7 +20,11 @@ import { describe, expect, test } from 'vitest'
 
 import type { AuthUser } from '@/stores/auth-store'
 
-import { getSavedLanguage, sanitizeAuthRedirect } from './auth-redirect'
+import {
+  getSavedLanguage,
+  isServerRenderedRedirect,
+  sanitizeAuthRedirect,
+} from './auth-redirect'
 
 const origin = 'https://dashboard.example.com'
 
@@ -52,6 +56,23 @@ describe('authentication redirect validation', () => {
     for (const target of unsafeTargets) {
       expect(sanitizeAuthRedirect(target, origin)).toBe(null)
     }
+  })
+
+  test('keeps the desktop consent page as a sanitized server-rendered target', () => {
+    const target = sanitizeAuthRedirect(
+      '/oauth/desktop/authorize?client_id=fluxgate-agent&state=s',
+      origin
+    )
+    expect(target).toBe(
+      '/oauth/desktop/authorize?client_id=fluxgate-agent&state=s'
+    )
+    expect(isServerRenderedRedirect(target ?? '')).toBe(true)
+  })
+
+  test('treats SPA routes, including other OAuth callbacks, as router targets', () => {
+    expect(isServerRenderedRedirect('/dashboard')).toBe(false)
+    expect(isServerRenderedRedirect('/oauth/github')).toBe(false)
+    expect(isServerRenderedRedirect('/oauth/desktop')).toBe(false)
   })
 
   test('rejects invalid or non-HTTP application origins', () => {

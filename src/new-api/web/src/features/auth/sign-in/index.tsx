@@ -27,7 +27,10 @@ import { UserAuthForm } from './components/user-auth-form'
 
 export function SignIn() {
   const { t } = useTranslation()
-  const { redirect } = useSearch({ from: '/(auth)/sign-in' })
+  // Rendered by both /sign-in and /login (the desktop app sign-in window).
+  const search = useSearch({ strict: false })
+  const redirect =
+    typeof search.redirect === 'string' ? search.redirect : undefined
   const { status } = useStatus()
 
   return (

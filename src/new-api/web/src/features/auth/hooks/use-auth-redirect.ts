@@ -22,6 +22,7 @@ import { useCallback, useEffect, useRef } from 'react'
 
 import {
   getSavedLanguage,
+  isServerRenderedRedirect,
   sanitizeAuthRedirect,
 } from '@/features/auth/lib/auth-redirect'
 import { applyAuthBundle, isAuthBundle } from '@/lib/api'
@@ -65,6 +66,10 @@ export function useAuthRedirect() {
 
       const targetPath =
         sanitizeAuthRedirect(redirectTo, window.location.origin) ?? '/dashboard'
+      if (isServerRenderedRedirect(targetPath)) {
+        window.location.assign(targetPath)
+        return
+      }
       await navigate({ href: targetPath, replace: true })
     },
     [navigate, sessionID]

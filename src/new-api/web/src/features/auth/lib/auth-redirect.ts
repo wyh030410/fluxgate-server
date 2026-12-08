@@ -20,6 +20,16 @@ import type { AuthUser } from '@/stores/auth-store'
 
 const allowedRedirectProtocols = new Set(['http:', 'https:'])
 
+// Pages the Go server renders itself, outside the SPA router (for example the
+// desktop app consent page). Reaching them needs a full document navigation.
+const serverRenderedRedirectPrefixes = ['/oauth/desktop/']
+
+export function isServerRenderedRedirect(path: string): boolean {
+  return serverRenderedRedirectPrefixes.some((prefix) =>
+    path.startsWith(prefix)
+  )
+}
+
 export function getSavedLanguage(user: AuthUser): string | undefined {
   if (typeof user.language === 'string') {
     return user.language
