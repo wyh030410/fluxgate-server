@@ -8,9 +8,10 @@
   window.__fgAuthLoaded = true;
 
   var D = document, root = D.documentElement;
-  var CACHE_KEY = 'fg-auth-user', POPPED_KEY = 'fg-login-popped', CACHE_TTL = 10 * 60 * 1000;
+  var CACHE_KEY = 'fg-auth-profile', POPPED_KEY = 'fg-login-popped';
   var LOCK_NAME = 'new-api:auth-refresh', COUNTDOWN = 5000;
   var isHome = !!D.querySelector('meta[name="fluxgate-page"][content="static-home"]');
+  var isStaticPage = location.pathname === '/' || location.pathname === '/models.html' || location.pathname === '/docs.html';
 
   /* ---------- protected paths ---------- */
   var PROTECTED = [
@@ -57,19 +58,73 @@
   function readCache() {
     try {
       var c = JSON.parse(sessionStorage.getItem(CACHE_KEY) || 'null');
-      if (c && c.id && Date.now() - c.at < CACHE_TTL) return c;
+      if (c && c.id) return c;
     } catch (e) {}
     return null;
   }
   function writeCache(u) { try { sessionStorage.setItem(CACHE_KEY, JSON.stringify(u)); } catch (e) {} }
   function clearCache() { try { sessionStorage.removeItem(CACHE_KEY); } catch (e) {} }
   function bundleUser(d) {
-    if (!d || !d.user) return null;
+    var user = d && d.user ? d.user : d;
+    if (!user || !user.id) return null;
     return {
-      id: d.user.id, username: d.user.username || '', display_name: d.user.display_name || '',
-      sid: (d.session && d.session.sid) || '', at: Date.now()
+      id: user.id, username: user.username || '', display_name: user.display_name || '',
+      avatar: user.avatar || user.avatar_url || '', sid: (d && d.session && d.session.sid) || ((readCache() || {}).sid) || '', ts: Date.now()
     };
   }
+  function learnUser(user) {
+    if (!user) return null;
+    writeCache(user);
+    if (H.slot) renderUser(user);
+    return user;
+  }
+  function authPath(url) {
+    try { return new URL(url, location.href).pathname; } catch (e) { return ''; }
+  }
+  function observesAuth(url) {
+    var path = authPath(url);
+    return path === '/api/user/auth/refresh' || path === '/api/user/login' || path === '/api/user/login/2fa' || path === '/api/user/self';
+  }
+  function observeAuthResponse(url, status, body) {
+    if (!observesAuth(url)) return;
+    var path = authPath(url), data = body && body.success ? body.data : null, user = bundleUser(data);
+    if (user) { learnUser(user); return; }
+    if (path === '/api/user/auth/refresh' && (status === 401 || !hasSession())) {
+      clearCache();
+      if (H.slot) renderGuest();
+    }
+  }
+  /* nginx injects this classic script before the SPA's deferred module bundle. */
+  function observeSpaAuthTraffic() {
+    if (!isStaticPage && window.XMLHttpRequest && XMLHttpRequest.prototype) {
+      var xo = XMLHttpRequest.prototype.open, xs = XMLHttpRequest.prototype.send;
+      XMLHttpRequest.prototype.open = function (method, url) {
+        this.__fgAuthURL = url;
+        return xo.apply(this, arguments);
+      };
+      XMLHttpRequest.prototype.send = function () {
+        var xhr = this;
+        if (observesAuth(xhr.__fgAuthURL)) xhr.addEventListener('load', function () {
+          var body = null;
+          try { body = JSON.parse(xhr.responseText); } catch (e) {}
+          observeAuthResponse(xhr.__fgAuthURL, xhr.status, body);
+        });
+        return xs.apply(this, arguments);
+      };
+    }
+    if (!isStaticPage && window.fetch) {
+      var originalFetch = window.fetch;
+      window.fetch = function (input) {
+        var url = typeof input === 'string' ? input : input && input.url;
+        var result = originalFetch.apply(this, arguments);
+        if (observesAuth(url)) result.then(function (response) {
+          response.clone().json().then(function (body) { observeAuthResponse(url, response.status, body); }, function () {});
+        }, function () {});
+        return result;
+      };
+    }
+  }
+  observeSpaAuthTraffic();
   function postJSON(url, body, headers) {
     var h = { 'Content-Type': 'application/json' }, k;
     for (k in headers || {}) h[k] = headers[k];
@@ -96,10 +151,12 @@
     if (!hasSession()) { clearCache(); return Promise.resolve(null); }
     var c = readCache();
     if (c) return Promise.resolve(c);
+    /* The SPA owns its refresh. Its XHR/fetch response is observed above. */
+    if (!isStaticPage) return Promise.resolve(null);
     if (userPromise) return userPromise;
     userPromise = refresh().then(function (res) {
       var u = res.body && res.body.success ? bundleUser(res.body.data) : null;
-      if (u) writeCache(u); else clearCache();
+      if (u) learnUser(u); else clearCache();
       return u;
     }, function () { return null; }).then(function (u) { userPromise = null; return u; });
     return userPromise;
@@ -108,11 +165,10 @@
     var c = readCache();
     function send(sid) { return postJSON('/api/user/auth/logout', undefined, sid ? { 'X-Auth-Session': sid } : {}); }
     return send(c && c.sid).then(function (res) {
-      if (res.status !== 409) return res;
-      /* the cookie belongs to another session id: learn the current one, then retry */
-      return refresh().then(function (r) {
-        var u = r.body && r.body.success ? bundleUser(r.body.data) : null;
-        return u ? send(u.sid) : res;
+      if (res.status !== 409) return;
+      return refresh().then(function (fresh) {
+        var u = fresh.body && fresh.body.success ? bundleUser(fresh.body.data) : null;
+        if (u && u.sid) return send(u.sid);
       });
     }).catch(function () {}).then(function () { clearCache(); });
   }
@@ -236,6 +292,7 @@
     '.fga-ubtn{display:inline-flex;align-items:center;gap:8px;max-width:100%;margin:0;padding:3px 9px 3px 3px;border:1px solid transparent;border-radius:999px;background:none;color:var(--fg-text,#141413);font:inherit;cursor:pointer;transition:background-color .18s,border-color .18s}',
     '.fga-ubtn:hover,.fga-ubtn[aria-expanded="true"]{background:var(--fg-surface,#f0eee6);border-color:var(--fg-line,rgba(20,20,19,.1))}',
     '.fga-ava{flex:none;width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#d97757,#b5533a);color:#fff;font:600 13px/1 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif;box-shadow:inset 0 1px 0 rgba(255,255,255,.25)}',
+    '.fga-ava img{width:100%;height:100%;border-radius:50%;object-fit:cover}',
     '.fga-uname{max-width:9em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14.5px}',
     '.fga-chev{flex:none;color:var(--fg-muted,#5e5d59);transition:transform .2s ease}',
     '.fga-ubtn[aria-expanded="true"] .fga-chev{transform:rotate(180deg)}',
@@ -540,7 +597,7 @@
       var j = res.body;
       if (j && j.success) {
         var d = j.data || {};
-        var user = d.access_token ? bundleUser(d) : null;
+        var user = bundleUser(d);
         if (user) { onLoggedIn(user); return; }
         /* 2FA or another verification step: finish on the full sign-in page */
         var t = S.opts.target || defaultTarget() || '/dashboard';
@@ -563,7 +620,7 @@
     writeCache(user);
     var t = S.opts && S.opts.target;
     if (t) { location.assign(t); return; }
-    if (isHome) { close(); renderUser(user); return; }
+    if (H.slot && !D.querySelector('.fg-nav-spa')) { close(); renderUser(user); return; }
     location.reload();
   }
 
@@ -605,16 +662,30 @@
     });
   }
 
-  /* ---------- header (static home) ---------- */
+  /* ---------- header user menu (provided by fg-nav on every page) ---------- */
   var H = { slot: null, guestHTML: '', menuOpen: false };
   function initHeader() {
-    H.slot = D.querySelector('[data-fg-auth-slot]');
+    var slot = D.querySelector('[data-fg-auth-slot]');
+    if (slot !== H.slot) {
+      H.slot = slot;
+      H.guestHTML = H.slot ? H.slot.innerHTML : '';
+      H.menuOpen = false;
+    }
     if (!H.slot) return;
-    H.guestHTML = H.slot.innerHTML;
-    if (!hasSession()) return;
+    if (!hasSession()) { clearCache(); renderGuest(); return; }
     var c = readCache();
+    if (!isStaticPage && !c) {
+      D.documentElement.classList.remove('fg-authed');
+      H.slot.innerHTML = '';
+      return;
+    }
     if (c) renderUser(c);
     getUser().then(function (u) { if (u) renderUser(u); else renderGuest(); });
+  }
+  function syncSessionHint() {
+    if (hasSession()) return;
+    if (readCache()) clearCache();
+    if (H.slot) renderGuest();
   }
   function renderGuest() {
     D.documentElement.classList.remove('fg-authed');
@@ -634,18 +705,22 @@
     btn.setAttribute('aria-expanded', 'false');
     btn.setAttribute('aria-controls', 'fga-menu');
     btn.setAttribute('aria-label', '账号菜单：' + name);
-    var ava = el('span', 'fga-ava', Array.from(name)[0].toUpperCase());
+    var ava = el('span', 'fga-ava', u.avatar ? '' : Array.from(name)[0].toUpperCase());
     ava.setAttribute('aria-hidden', 'true');
+    if (u.avatar) {
+      var avatar = D.createElement('img');
+      avatar.src = u.avatar;
+      avatar.alt = '';
+      ava.appendChild(avatar);
+    }
     btn.appendChild(ava);
     btn.appendChild(el('span', 'fga-uname', name));
     btn.insertAdjacentHTML('beforeend', ICON_CHEV);
-    var cta = el('a', 'nav-cta fga-console', '控制台');
-    cta.href = '/dashboard';
     var menu = el('div', 'fga-menu');
     menu.id = 'fga-menu';
     menu.setAttribute('role', 'menu');
     menu.setAttribute('aria-labelledby', 'fga-ubtn');
-    var items = [['/dashboard', '控制台'], ['/profile', '个人设置']];
+    var items = [['/dashboard', '控制台'], ['/wallet', '钱包'], ['/profile', '个人设置']];
     items.forEach(function (it) {
       var a = el('a', 'fga-mi', it[1]);
       a.href = it[0];
@@ -660,7 +735,6 @@
     out.tabIndex = -1;
     menu.appendChild(out);
     box.appendChild(btn);
-    box.appendChild(cta);
     box.appendChild(menu);
     H.slot.innerHTML = '';
     H.slot.appendChild(box);
@@ -684,6 +758,7 @@
       out.textContent = '正在退出…';
       logout().then(function () {
         renderGuest();
+        if (D.querySelector('.fg-nav-spa')) { location.assign('/'); return; }
         var login = H.slot && H.slot.querySelector('a');
         if (login) { try { login.focus({ preventScroll: true }); } catch (e) {} }
       });
@@ -709,6 +784,20 @@
   D.addEventListener('pointerdown', function (e) {
     if (H.menuOpen && H.box && !H.box.contains(e.target)) closeMenu(false);
   }, true);
+  /* Fallback used by auth-session-sync when BroadcastChannel is unavailable. */
+  window.addEventListener('storage', function (e) {
+    if (e.key !== 'new-api:auth-session:event' || !e.newValue) return;
+    try {
+      var event = JSON.parse(e.newValue);
+      if (event && event.kind === 'signed_out') { clearCache(); renderGuest(); }
+    } catch (err) {}
+  });
+  try {
+    var authSyncChannel = window.BroadcastChannel && new BroadcastChannel('new-api:auth-session');
+    if (authSyncChannel) authSyncChannel.addEventListener('message', function (e) {
+      if (e.data && e.data.kind === 'signed_out') { clearCache(); renderGuest(); }
+    });
+  } catch (e) {}
 
   /* ---------- link interception (capture phase, any page) ---------- */
   function findAnchor(e) {
@@ -778,9 +867,12 @@
   };
 
   /* ---------- start ---------- */
+  onReady(function () { initHeader(); });
+  D.addEventListener('fg-nav-ready', initHeader);
+  /* Cookies have no change event; keep a disappeared session hint from leaving a stale profile visible. */
+  setInterval(syncSessionHint, 15000);
   if (isHome) {
     onReady(function () {
-      initHeader();
       var popped = false;
       try { popped = sessionStorage.getItem(POPPED_KEY) === '1'; } catch (e) { popped = true; }
       if (popped || hasSession()) return;
