@@ -1,15 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="Fluxgate">
   <rect width="256" height="256" rx="56" fill="#faf9f5"/>
-  <defs>
-    <clipPath id="tl"><rect x="0" y="0" width="121.5" height="121.5"/></clipPath>
-    <clipPath id="tr"><rect x="134.5" y="0" width="121.5" height="121.5"/></clipPath>
-    <clipPath id="bl"><rect x="0" y="134.5" width="121.5" height="121.5"/></clipPath>
-    <clipPath id="br"><rect x="134.5" y="134.5" width="121.5" height="121.5"/></clipPath>
-  </defs>
-  <g fill="none" stroke-width="33">
-    <rect x="49.5" y="51.5" width="157" height="153" rx="44" stroke="#141413" clip-path="url(#tl)"/>
-    <rect x="49.5" y="51.5" width="157" height="153" rx="44" stroke="#c96442" clip-path="url(#tr)"/>
-    <rect x="49.5" y="51.5" width="157" height="153" rx="44" stroke="#141413" clip-path="url(#bl)"/>
-    <rect x="49.5" y="51.5" width="157" height="153" rx="44" stroke="#141413" clip-path="url(#br)"/>
-  </g>
+  <path d="M50 210 V110 A78 78 0 0 1 206 110 V210 H166 V112 A38 38 0 0 0 90 112 V210 Z" fill="#141413"/>
+  <rect x="113" y="118" width="30" height="92" rx="15" fill="#c96442"/>
 </svg>
