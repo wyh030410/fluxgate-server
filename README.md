@@ -12,6 +12,8 @@ This repository contains the source code and deployment configuration for `fluxg
 | `deploy/new-api/` | Docker Compose configuration for `/home/ubuntu/new-api/`. |
 | `deploy/sub2api/` | Docker Compose configuration for `/home/ubuntu/sub2api/`. Use the base file and the override together. |
 | `deploy/nginx/` | Site configuration for `/etc/nginx/sites-enabled/fluxgate` and the snippet at `/etc/nginx/snippets/fluxgate-public.conf`. |
+| `docs/` | Operations checklist and `DESKTOP-LOGIN.md`, the Fluxgate Agent desktop login contract implemented in `src/new-api` (endpoints, configuration, deployment). |
+| `tools/desktop-login-e2e/` | End-to-end test that drives a locally built new-api with the Fluxgate Agent client code. |
 
 ## Maintenance
 
