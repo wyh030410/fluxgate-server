@@ -46,6 +46,19 @@ server {
             add_header Cache-Control "public, max-age=300" always;
         }
     }
+    # added on server: serve the static home page at "/" as a top-level document instead of
+    # new-api's SPA, which loads it in a sandboxed iframe without allow-downloads (the
+    # Windows download button did nothing there). Exact match only: every other path,
+    # including /console, /login, /sign-up and /api/*, still goes to new-api below.
+    # try_files serves the file inside this location (no internal redirect to the
+    # *.html regex location), so the sub_filter below applies. No upstream here, so the
+    # Accept-Encoding workaround used for the proxy is not needed.
+    location = / {
+        root /var/www/fluxgate;
+        try_files /home.html =404;
+        sub_filter '</head>' '<script src="/brand/gate-v2.js"></script></head>';
+        sub_filter_once on;
+    }
     location / {
         proxy_pass http://127.0.0.1:3000;
         proxy_set_header Accept-Encoding "";
