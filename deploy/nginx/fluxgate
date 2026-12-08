@@ -63,14 +63,14 @@ server {
         }
         root /var/www/fluxgate;
         try_files /home.html =404;
-        sub_filter '</head>' '<script src="/brand/gate-v2.js"></script></head>';
+        sub_filter '</head>' '<script src="/brand/gate-v2.js?v=3"></script></head>';
         sub_filter_once on;
     }
     # Same proxy settings as `location /` below. Keep the two blocks in sync.
     location @newapi {
         proxy_pass http://127.0.0.1:3000;
         proxy_set_header Accept-Encoding "";
-        sub_filter '</head>' '<script src="/brand/gate-v2.js"></script></head>';
+        sub_filter '</head>' '<script src="/brand/gate-v2.js?v=3"></script></head>';
         sub_filter_once on;
         proxy_http_version 1.1;
         proxy_set_header Host $host;
@@ -87,7 +87,7 @@ server {
     location / {
         proxy_pass http://127.0.0.1:3000;
         proxy_set_header Accept-Encoding "";
-        sub_filter '</head>' '<script src="/brand/gate-v2.js"></script></head>';
+        sub_filter '</head>' '<script src="/brand/gate-v2.js?v=3"></script></head>';
         sub_filter_once on;
         proxy_http_version 1.1;
         proxy_set_header Host $host;

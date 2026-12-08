@@ -48,6 +48,10 @@ a{color:inherit}
   .site-nav .nav-sep{display:none}
   .site-nav .nav-cta{padding:5px 12px}
 }
+@media (max-width:359px){
+  /* narrow phones: shrink the fixed theme switcher (~167px -> ~134px) so it clears the brand */
+  .theme-control button{font:11.5px/1.2 system-ui,sans-serif;padding:6px 5px}
+}
 :focus-visible{outline:2px solid var(--teal);outline-offset:3px}
 .wrap{max-width:1120px;margin:0 auto;padding:0 28px}
 
