@@ -12,14 +12,14 @@
 <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@500;700&display=swap" rel="stylesheet">
 <style>
 :root{
-  --ink:#071944; --deep:#040f2c; --teal:#0acab1; --mist:#dfe5f3;
-  --page:#ffffff; --bar:#ffffff; --text:#0d1a3a; --soft:#56607a; --line:#e3e6ee; --card:#f5f7fb;
+  --ink:var(--fg-text); --deep:var(--fg-code); --teal:var(--fg-accent); --mist:var(--fg-surface-hover);
+  --page:var(--fg-bg); --bar:var(--fg-bg); --text:var(--fg-text); --soft:var(--fg-muted); --line:var(--fg-line); --card:var(--fg-surface);
   --serif:"Noto Serif SC","Songti SC","SimSun",serif;
   --sans:-apple-system,"PingFang SC","Microsoft YaHei","Segoe UI",sans-serif;
   --mono:ui-monospace,"Cascadia Mono",Consolas,Menlo,monospace;
   --cw:250px; --ch:372px;
 }
-html[data-theme=dark]{--bar:#071944}
+html[data-theme=dark]{--bar:var(--fg-bg)}
 *{box-sizing:border-box}
 html,body{margin:0}
 body{background:var(--page);color:var(--text);font:16px/1.7 var(--sans);-webkit-font-smoothing:antialiased;overflow-x:hidden}
@@ -29,31 +29,29 @@ a{color:inherit}
 .wrap{max-width:1120px;margin:0 auto;padding:0 28px}
 
 .hero{background:var(--page);color:var(--ink);margin-top:64px;padding:64px 0 72px;text-align:center;overflow:hidden}
-h1{font:700 clamp(32px,4.6vw,56px)/1.22 var(--serif);margin:0 0 16px;letter-spacing:.01em}
+h1{font:600 clamp(40px,6vw,80px)/1.15 var(--serif);margin:0 0 16px;letter-spacing:-.015em}
 .lede{font-size:18px;line-height:1.8;color:var(--soft);margin:0 auto;max-width:34em;padding:0 24px}
 
-/* the deck */
-.deck{position:relative;height:calc(var(--ch) + 70px);margin:44px auto 0;max-width:1120px;touch-action:pan-y;cursor:grab;user-select:none;-webkit-user-select:none;outline:none}
-.deck.drag{cursor:grabbing}
-.deck:not(.drag) .cardx{cursor:pointer}
-.cardx{position:absolute;left:50%;top:14px;width:var(--cw);height:var(--ch);margin-left:calc(var(--cw) / -2);border-radius:20px;overflow:hidden;
-  background:#1a2550;box-shadow:0 26px 50px -24px rgba(7,25,68,.5);transform-origin:50% 120%;will-change:transform,opacity;text-align:left}
-.cardx svg{position:absolute;inset:0;width:100%;height:100%;display:block}
-.cardx::after{content:"";position:absolute;inset:auto 0 0 0;height:58%;background:linear-gradient(to top,rgba(4,15,44,.86),rgba(4,15,44,0))}
-.cardx div{position:absolute;left:20px;right:20px;bottom:20px;z-index:1}
-.cardx b{display:block;font:700 25px/1.3 var(--serif);color:#fff}
-.cardx span{display:block;margin-top:6px;font-size:14.5px;line-height:1.6;color:#dfe5f3}
-.cardx i{position:absolute;top:16px;right:18px;z-index:1;font:500 13px var(--mono);font-style:normal;color:rgba(7,25,68,.62)}
-.company-logo{position:absolute;top:16px;left:20px;z-index:2;width:32px;height:32px;padding:6px;border-radius:9px;background:rgba(255,255,255,.94);box-shadow:0 8px 18px -12px rgba(4,15,44,.75);object-fit:contain}
-#deck2 .company-logo{top:43px;width:28px;height:28px;padding:5px;border-radius:8px}
+/* flat editorial grid (replaces the fanned carousel) */
+.deck{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:16px;max-width:1120px;margin:48px auto 0;padding:0 28px;text-align:left}
+#deck2{grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+.cardx{position:relative;display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-rows:auto 1fr;column-gap:10px;align-content:start;min-height:210px;padding:22px 22px 24px;
+  border:1px solid var(--fg-line-strong);border-radius:12px;background:var(--fg-bg);color:var(--fg-text);text-align:left;
+  transition:border-color .2s ease,transform .2s ease,background-color .2s ease}
+.cardx>svg,.cardx>i{display:none}
+.company-logo{grid-column:1;grid-row:1;align-self:center;width:28px;height:28px;padding:4px;border-radius:7px;border:1px solid var(--fg-line);background:#fff;object-fit:contain;margin:0 0 20px}
+.cardx>div{grid-column:1/-1;grid-row:2;display:flex;flex-direction:column}
+.cardx b{display:block;font:500 28px/1.2 var(--serif);color:var(--fg-text);letter-spacing:-.01em}
+.cardx span{display:block;margin-top:8px;font-size:14.5px;line-height:1.65;color:var(--fg-muted)}
+#deck .cardx{cursor:pointer}
+#deck .cardx:hover,#deck2 .cardx:hover,.cardx.solo:hover{border-color:var(--fg-text-secondary);transform:translateY(-2px)}
+#deck .cardx[data-go]{background:var(--fg-surface)}
+#deck2 .cardx b,.cardx.solo b{font-size:30px}
 
-.dots{display:flex;justify-content:center;gap:8px;margin-top:2px}
-.dots button{width:26px;height:26px;padding:0;border:0;background:none;cursor:pointer}
-.dots button::before{content:"";display:block;width:8px;height:8px;margin:9px;border-radius:50%;background:rgba(7,25,68,.2);transition:background .2s,transform .2s}
-.dots button[aria-current=true]::before{background:var(--teal);transform:scale(1.35)}
+.dots{display:none}
 
 .hint{margin:6px 0 0;font-size:14px;color:var(--soft)}
-.cardx.solo{position:relative;left:0;top:0;margin:44px auto 20px}
+.cardx.solo{position:relative;width:min(360px,calc(100% - 56px));margin:44px auto 20px}
 .claude [hidden]{display:none}
 .claude .back{display:inline-block;font-family:inherit;margin-top:4px;font-size:15px;font-weight:600;color:var(--ink);background:none;border:0;border-bottom:2px solid var(--teal);padding:2px 0;cursor:pointer}
 .prices{padding:8px 0;scroll-margin-top:64px}
@@ -61,19 +59,21 @@ h1{font:700 clamp(32px,4.6vw,56px)/1.22 var(--serif);margin:0 0 16px;letter-spac
 .claude h2{margin:0 0 10px}
 .claude p{margin:0 auto;max-width:36em;padding:0 24px;color:var(--soft)}
 .claude .note{margin-top:8px;font-size:14px}
-.cardx small{position:absolute;top:16px;left:20px;z-index:1;font:600 14px var(--serif);color:rgba(7,25,68,.7)}
-.cardx em s{display:block;text-decoration:line-through;font-size:13px;color:#aab4d0}
-.cardx em u{display:block;text-decoration:none;font-weight:700;font-size:17px;line-height:1.5;color:#5fe8d4}
-.cardx em u+s{text-decoration:none;color:#c9d2ea}
-#deck2 .cardx small::after{content:"\7EA6  3 \6298";display:block;width:max-content;margin-top:8px;padding:2px 10px;border-radius:999px;background:#0acab1;color:#071944;font:700 13px/1.5 Inter,sans-serif}
-.cardx em{display:block;margin-top:12px;padding-top:12px;border-top:1px solid rgba(255,255,255,.28);font:500 14px/1.5 var(--mono);font-style:normal;color:#fff}
-model-plaza{display:block;--bg:#ffffff}
+.cardx>small{grid-column:2;grid-row:1;align-self:center;margin:0 0 20px;font:500 13px/1.4 var(--sans);letter-spacing:.04em;color:var(--fg-muted)}
+.cardx em s{display:block;order:2;margin-top:8px;text-decoration:none;font:400 14px/1.5 var(--sans);color:var(--fg-muted)}
+.cardx em s:first-child{text-decoration:line-through;text-decoration-color:var(--fg-caption)}
+.cardx em u{display:block;order:1;text-decoration:none;font:500 26px/1.25 var(--serif);white-space:nowrap;color:var(--fg-accent);font-variant-numeric:tabular-nums}
+.cardx em u+s{text-decoration:none;order:3;margin-top:4px;font-size:13px;color:var(--fg-caption)}
+#deck2 .cardx::after{content:"\7EA6  3 \6298";grid-column:3;grid-row:1;align-self:center;justify-self:end;margin:0 0 20px;padding:3px 10px;border-radius:999px;border:1px solid var(--fg-accent);color:var(--fg-accent);font:500 12px/1.4 var(--sans);white-space:nowrap}
+.cardx em{display:flex;flex-direction:column;margin-top:auto;padding-top:18px;border-top:1px solid var(--fg-line);font-style:normal;color:var(--fg-text)}
+.cardx span{margin-bottom:20px}
+model-plaza{display:block}
 
 .actions{display:flex;flex-wrap:wrap;gap:14px;justify-content:center;margin-top:30px}
 .btn{display:inline-block;padding:13px 28px;border-radius:10px;font-weight:600;text-decoration:none;font-size:16px;line-height:1.2}
-.btn.main{background:var(--teal);color:var(--ink)}
-.btn.main:hover{background:#3fe0c9}
-.btn.plain{border:1.5px solid rgba(7,25,68,.3);color:var(--ink)}
+.btn.main{background:var(--ink);color:var(--page)}
+.btn.main:hover{background:var(--fg-text-secondary)}
+.btn.plain{border:1px solid var(--line-strong);color:var(--ink)}
 .btn.plain:hover{border-color:var(--ink)}
 
 .start{padding:80px 0 96px}
@@ -87,62 +87,189 @@ ol p{margin:0;color:var(--soft);font-size:15.5px}
 code{font:.92em var(--mono);background:var(--card);border:1px solid var(--line);border-radius:5px;padding:1px 6px;word-break:break-all}
 
 .req{background:var(--deep);border:1px solid rgba(255,255,255,.1);border-radius:16px;overflow:hidden;color:#fff;margin-top:58px}
-.req-top{display:flex;align-items:center;gap:12px;padding:14px 18px;border-bottom:1px solid rgba(255,255,255,.09);font:13px/1.4 var(--mono);color:var(--mist)}
+.req-top{display:flex;align-items:center;gap:12px;padding:14px 18px;border-bottom:1px solid rgba(255,255,255,.09);font:13px/1.4 var(--mono);color:#e8e6dc}
 .verb{background:var(--teal);color:var(--ink);font-weight:700;padding:2px 8px;border-radius:5px}
 .url{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
 .copy{font:13px var(--sans);background:none;border:1px solid rgba(255,255,255,.25);color:#fff;border-radius:7px;padding:5px 12px;cursor:pointer}
 .copy:hover{border-color:var(--teal);color:var(--teal)}
-pre{margin:0;padding:20px 18px;font:14px/1.75 var(--mono);color:#cfd8ee;overflow-x:auto;white-space:pre}
+pre{margin:0;padding:20px 18px;font:14px/1.75 var(--mono);color:#e8e6dc;overflow-x:auto;white-space:pre}
 pre b{color:var(--teal);font-weight:600}
 .models{display:none;flex-wrap:wrap;gap:8px;padding:0 18px 18px}
 .models.on{display:flex}
-.models span{flex-basis:100%;font-size:13px;color:#8e9bbd}
-.chip{font:13px var(--mono);background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);color:#dfe5f3;border-radius:999px;padding:5px 13px;cursor:pointer}
+.models span{flex-basis:100%;font-size:13px;color:#b0aea5}
+.chip{font:13px var(--mono);background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);color:#e8e6dc;border-radius:999px;padding:5px 13px;cursor:pointer}
 .chip[aria-pressed=true]{background:var(--teal);border-color:var(--teal);color:var(--ink);font-weight:600}
 
+@media (max-width:860px) and (min-width:561px){
+  .deck,#deck2{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
 @media (max-width:860px){
   :root{--cw:196px; --ch:292px}
   .hero{padding:44px 0 56px}
   .start{padding:56px 0 72px}
   .start .wrap{grid-template-columns:1fr;gap:36px}
   .req{margin-top:0}
-  .cardx b{font-size:21px}
+  .deck{grid-template-columns:1fr;padding:0 20px}
+  #deck{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition-duration:.01ms!important;animation-duration:.01ms!important}}
+@media (max-width:560px){.deck,#deck,#deck2{grid-template-columns:1fr}}
+
+/* ---- Claude client repositioning ---- */
+.hero2{padding:72px 0 88px;text-align:left}
+.hero-grid{max-width:1180px;margin:0 auto;padding:0 28px;display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:64px;align-items:center}
+.hero2 h1{font:600 clamp(40px,5.2vw,72px)/1.12 var(--serif);margin:0 0 20px;letter-spacing:-.02em}
+.hero2 .lede{margin:0 0 32px;padding:0;max-width:30em;font-size:19px}
+.eyebrow{display:flex;align-items:center;gap:10px;margin:0 0 18px;font:500 14px/1.4 var(--sans);letter-spacing:.06em;color:var(--fg-muted)}
+.pill,.soon-tag,.tag{display:inline-block;padding:2px 9px;border-radius:999px;border:1px solid var(--fg-accent);color:var(--fg-accent);font:500 12px/1.5 var(--sans);letter-spacing:0}
+.hero2 .actions{justify-content:flex-start;margin-top:0}
+.btn[disabled]{opacity:.55;cursor:not-allowed}
+.btn .soon-tag{margin-left:8px;border-color:currentColor;vertical-align:1px}
+.os-line{margin:14px 0 0;font-size:13.5px;color:var(--fg-caption)}
+.prelaunch{margin:18px 0 0;font-size:15px;color:var(--fg-muted)}
+.prelaunch a,.dev-more a,.faq a{color:var(--fg-accent);text-decoration:underline;text-underline-offset:3px}
+
+/* client mockup */
+.app{border:1px solid var(--fg-line-strong);border-radius:14px;background:var(--fg-bg);overflow:hidden;font-size:13.5px;box-shadow:0 30px 60px -40px rgba(20,20,19,.35)}
+.app-bar{display:flex;align-items:center;gap:12px;padding:10px 14px;border-bottom:1px solid var(--fg-line);background:var(--fg-surface)}
+.dots3{display:inline-flex;gap:6px}
+.dots3 i{width:10px;height:10px;border-radius:50%;background:var(--fg-line-strong)}
+.app-title{font-weight:600;color:var(--fg-text-secondary)}
+.app-soon{margin-left:auto;font-size:12px;color:var(--fg-caption)}
+.app-body{display:grid;grid-template-columns:170px 1fr;min-height:360px}
+.app-side{display:flex;flex-direction:column;gap:12px;padding:14px 12px;border-right:1px solid var(--fg-line);background:var(--fg-surface)}
+.app-new{padding:7px 10px;border:1px solid var(--fg-line-strong);border-radius:8px;text-align:center;color:var(--fg-text)}
+.app-list{display:flex;flex-direction:column;gap:2px;color:var(--fg-muted)}
+.app-list div{padding:6px 10px;border-radius:7px}
+.app-list .on{background:var(--fg-surface-hover);color:var(--fg-text)}
+.app-balance{margin-top:auto;padding:10px;border-top:1px solid var(--fg-line);display:flex;justify-content:space-between;align-items:baseline;color:var(--fg-muted)}
+.app-balance b{font:500 17px/1 var(--serif);color:var(--fg-text)}
+.app-main{display:flex;flex-direction:column;gap:14px;padding:16px 18px}
+.app-model{font-size:12.5px;color:var(--fg-muted)}
+.app-model span{margin-left:6px;color:var(--fg-accent)}
+.msg{max-width:86%;padding:10px 14px;border-radius:12px;line-height:1.65}
+.msg.user{align-self:flex-end;background:var(--fg-surface-hover);color:var(--fg-text)}
+.msg.bot{align-self:flex-start;border:1px solid var(--fg-line);color:var(--fg-text)}
+.msg .who{display:block;margin-bottom:4px;font:500 12px/1 var(--sans);color:var(--fg-accent)}
+.app-input{margin-top:auto;display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border:1px solid var(--fg-line-strong);border-radius:10px;color:var(--fg-caption)}
+.app-input b{padding:4px 12px;border-radius:7px;background:var(--fg-text);color:var(--fg-bg);font-weight:500}
+
+/* steps */
+.steps,.features,.faq{padding:72px 0}
+.steps{border-top:1px solid var(--fg-line)}
+.steps h2,.features h2,.faq h2,.dev h2{font:500 36px/1.25 var(--serif)}
+.steps-list{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:32px;border-top:0;counter-reset:st}
+.steps-list li{display:block;padding:22px 0 0;border-top:1px solid var(--fg-line-strong);border-bottom:0;counter-increment:st}
+.steps-list li::before{content:"0" counter(st);display:block;margin-bottom:14px;font:500 15px/1 var(--sans);color:var(--fg-accent)}
+.steps-list h3,.feat h3{font:500 22px/1.3 var(--serif);margin:0 0 8px}
+.steps-list p,.feat p{margin:0;color:var(--fg-muted);font-size:15px;line-height:1.7}
+
+/* features */
+.feat-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px}
+.feat{display:flex;flex-direction:column;padding:24px 22px;border:1px solid var(--fg-line-strong);border-radius:12px}
+.feat .tag{align-self:flex-start;margin-top:18px;border-color:var(--fg-line-strong);color:var(--fg-muted)}
+
+/* pricing grid: center the lonely last row */
+#deck2{display:flex;flex-wrap:wrap;justify-content:center}
+#deck2>.cardx{flex:0 1 calc((100% - 36px)/3);max-width:380px}
+#deck2 .cardx>small{grid-column:2}
+
+/* developer */
+.dev-lede{margin:-12px 0 28px;color:var(--fg-muted);font-size:16px;line-height:1.75}
+.dev-more{margin:22px 0 0}
+
+/* faq */
+.faq details{border-top:1px solid var(--fg-line-strong);padding:18px 0}
+.faq details:last-child{border-bottom:1px solid var(--fg-line-strong)}
+.faq summary{cursor:pointer;font:500 20px/1.4 var(--serif);list-style:none;display:flex;justify-content:space-between;align-items:center}
+.faq summary::-webkit-details-marker{display:none}
+.faq summary::after{content:"+";font:400 22px/1 var(--sans);color:var(--fg-muted)}
+.faq details[open] summary::after{content:"\2212"}
+.faq details p{margin:12px 0 0;max-width:46em;color:var(--fg-muted);line-height:1.75}
+
+@media (max-width:980px){
+  .hero-grid{grid-template-columns:1fr;gap:44px}
+  .feat-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #deck2>.cardx{flex-basis:calc((100% - 18px)/2)}
+}
+@media (max-width:560px){
+  .hero2{padding:48px 0 56px}
+  .hero-grid{padding:0 20px}
+  .steps-list,.feat-grid{grid-template-columns:1fr}
+  #deck2>.cardx{flex-basis:100%;max-width:none}
+  .app-body{grid-template-columns:1fr}
+  .app-side{display:none}
 }
 </style>
 </head>
 <body>
 <div style="position:fixed;right:16px;top:14px;z-index:60" class="theme-control" aria-label="外观"><button data-theme-mode="light">浅色</button><button data-theme-mode="dark">深色</button><button data-theme-mode="system">跟随系统</button></div>
-<section class="hero">
-  <h1>&#19968;&#20010;&#22320;&#22336;&#65292;&#25509;&#20837;&#22810;&#23478;&#27169;&#22411;</h1>
-  <p class="lede">Fluxgate &#26159;&#20860;&#23481; OpenAI &#26684;&#24335;&#30340; API &#32593;&#20851;&#12290;&#25226;&#25509;&#21475;&#22320;&#22336;&#21644;&#23494;&#38053;&#25442;&#25104;&#36825;&#37324;&#30340;&#65292;&#29616;&#26377;&#30340;&#23458;&#25143;&#31471;&#21644; SDK &#19981;&#29992;&#25913;&#20195;&#30721;&#23601;&#33021;&#29992;&#12290;</p>
+<section class="hero hero2">
+  <div class="hero-grid">
+    <div class="hero-copy">
+      <p class="eyebrow">Fluxgate 客户端 <span class="pill">即将推出</span></p>
+      <h1>立即体验 Claude 最新模型</h1>
+      <p class="lede">下载客户端，登录账号，直接开始对话——不用配置 API Key 和 Base URL。</p>
+      <div class="actions">
+        <button class="btn main" type="button" disabled aria-disabled="true">下载客户端 <span class="soon-tag">即将推出</span></button>
+        <a class="btn plain" href="/docs.html">开发者 API 接入</a>
+      </div>
+      <p class="os-line">支持 Windows / macOS</p>
+      <p class="prelaunch">先<a href="/sign-up">注册账号</a>，客户端上线后直接登录。</p>
+    </div>
 
-  <div class="deck" id="deck" tabindex="0" role="group" aria-roledescription="carousel" aria-label="&#27169;&#22411;&#21378;&#21830;&#65292;&#21487;&#24038;&#21491;&#28369;&#21160;">
-    <article class="cardx" data-hue="24" data-seed="13" data-go="claude"><img class="company-logo" src="https://www.anthropic.com/favicon.ico" alt="Anthropic"><div><b>Anthropic</b><span>Claude &#31995;&#21015;&#27169;&#22411;&#12290;</span></div></article>
-    <article class="cardx" data-hue="160" data-seed="27"><img class="company-logo" src="https://openai.com/favicon.ico" alt="OpenAI"><div><b>OpenAI</b><span>GPT &#31995;&#21015;&#27169;&#22411;&#12290;</span></div></article>
-    <article class="cardx" data-hue="268" data-seed="58"><img class="company-logo" src="https://www.alibabacloud.com/favicon.ico" alt="Alibaba Cloud"><div><b>Qwen</b><span>&#38463;&#37324;&#20113;&#36890;&#20041;&#21315;&#38382;&#31995;&#21015;&#27169;&#22411;&#12290;</span></div></article>
-    <article class="cardx" data-hue="338" data-seed="94"><img class="company-logo" src="https://x.ai/favicon.ico" alt="xAI"><div><b>Grok</b><span>xAI &#30340; Grok &#31995;&#21015;&#27169;&#22411;&#12290;</span></div></article>
-    <article class="cardx" data-hue="212" data-seed="71"><img class="company-logo" src="https://www.google.com/favicon.ico" alt="Google"><div><b>Gemini</b><span>Google &#30340; Gemini &#31995;&#21015;&#27169;&#22411;&#12290;</span></div></article>
+    <div class="app" role="img" aria-label="Fluxgate 客户端界面示意图">
+      <div class="app-bar"><span class="dots3"><i></i><i></i><i></i></span><span class="app-title">Fluxgate 客户端</span><span class="app-soon">示意图</span></div>
+      <div class="app-body">
+        <aside class="app-side">
+          <div class="app-new">＋ 新对话</div>
+          <div class="app-list">
+            <div class="on">整理会议纪要</div>
+            <div>解释一段代码</div>
+            <div>翻译产品说明</div>
+            <div>写一封邮件</div>
+          </div>
+          <div class="app-balance"><span>账户余额</span><b>¥ 36.80</b></div>
+        </aside>
+        <div class="app-main">
+          <div class="app-model">模型：Claude <span>切换</span></div>
+          <div class="msg user">帮我把这段会议记录整理成三条要点。</div>
+          <div class="msg bot"><span class="who">Claude</span>好的，整理如下：<br>1. 确定了下季度的上线时间。<br>2. 设计稿周五前交付。<br>3. 测试环境由运维同事负责。</div>
+          <div class="app-input"><span>输入消息…</span><b>发送</b></div>
+        </div>
+      </div>
+    </div>
   </div>
-  <div class="dots" id="dots" aria-hidden="true"></div>
-  <p class="hint" id="hint" aria-live="polite">&#30446;&#21069;&#21482;&#25552;&#20379; Claude&#65292;&#28857; Anthropic &#21345;&#29255;&#26597;&#30475;&#27169;&#22411;&#21644;&#20215;&#26684;</p>
+</section>
 
-  <div class="actions">
-    <a class="btn main" href="/sign-up">&#27880;&#20876;&#36134;&#21495;</a>
-    <a class="btn plain" href="/models.html">&#26597;&#30475;&#27169;&#22411;&#21644;&#20215;&#26684;</a>
+
+<section class="steps" id="steps">
+  <div class="wrap">
+    <h2>三步上手</h2>
+    <ol class="steps-list">
+      <li><h3>下载客户端</h3><p>支持 Windows 和 macOS。客户端正在开发中，上线前可以先注册账号。</p></li>
+      <li><h3>登录账号</h3><p>用你在 Fluxgate 注册的账号登录，不用创建或填写 API Key。</p></li>
+      <li><h3>开始对话</h3><p>选择 Claude 模型，直接开始对话。</p></li>
+    </ol>
+  </div>
+</section>
+
+<section class="features" id="features">
+  <div class="wrap">
+    <h2>客户端能做什么</h2>
+    <div class="feat-grid">
+      <article class="feat"><h3>免配置</h3><p>不用填写 API Key 和 Base URL，登录账号就能用。</p><span class="tag">随客户端推出</span></article>
+      <article class="feat"><h3>余额和用量随时可见</h3><p>在客户端里查看账户余额和用量，用了多少一目了然。</p><span class="tag">随客户端推出</span></article>
+      <article class="feat"><h3>对话记录</h3><p>保留你的对话，方便接着上次的内容继续。</p><span class="tag">随客户端推出</span></article>
+      <article class="feat"><h3>支持 Windows / macOS</h3><p>两个平台使用同一个账号和余额。</p><span class="tag">随客户端推出</span></article>
+    </div>
   </div>
 </section>
 
 <section class="claude" id="claude">
-  <div id="soon" hidden>
-    <h2><span id="soonName"></span> &#27169;&#22411;&#23450;&#20215;</h2>
-    <p>&#26242;&#26410;&#24320;&#36890;&#65292;&#30446;&#21069;&#21482;&#25552;&#20379; Claude&#12290;</p>
-    <article class="cardx solo" id="solo" data-a="&#26242;&#26410;&#24320;&#36890;" data-b="&#30446;&#21069;&#21482;&#25552;&#20379; Claude"></article>
-    <button type="button" class="back" id="back">&#26597;&#30475; Claude &#27169;&#22411;&#23450;&#20215;</button>
-  </div>
-  <div id="on">
   <h2>Claude &#27169;&#22411;&#23450;&#20215;</h2>
   <p>&#21345;&#29255;&#19978;&#26159;&#36755;&#20837; / &#36755;&#20986;&#20215;&#26684;&#65292;&#21333;&#20301;&#20026;&#27599;&#30334;&#19975; tokens&#12290;&#26412;&#31449;&#25353;&#23448;&#26041;&#20215; $1 = &#165;2 &#35745;&#36153;&#65292;&#25353;&#24403;&#21069;&#27719;&#29575;&#32422;&#20026;&#23448;&#26041;&#20215;&#30340; 3 &#25240;&#12290;</p>
-  <div class="deck" id="deck2" tabindex="0" role="group" aria-roledescription="carousel" aria-label="Claude &#21508;&#27169;&#22411;&#30340;&#23448;&#26041;&#20215;&#26684;&#65292;&#21487;&#24038;&#21491;&#28369;&#21160;">
+  <div class="deck" id="deck2" tabindex="0" aria-label="Claude &#21508;&#27169;&#22411;&#30340;&#23448;&#26041;&#20215;&#26684;">
     <article class="cardx" data-hue="34" data-seed="31"><small>Anthropic</small><img class="company-logo" src="https://www.anthropic.com/favicon.ico" alt="Anthropic"><div><b>Haiku 5.5</b><span>&#26368;&#24555;&#65292;&#36866;&#21512;&#22823;&#25209;&#37327;&#30340;&#31616;&#21333;&#20219;&#21153;&#12290;</span><em><s>&#23448;&#26041;&#20215; $0.10 / $0.50</s><u>&#26412;&#31449;&#20215; &#165;0.20 / &#165;1</u><s>&#36229; 10 &#19975; tokens&#65306;&#165;1 / &#165;5</s></em></div></article>
     <article class="cardx" data-hue="28" data-seed="47"><small>Anthropic</small><img class="company-logo" src="https://www.anthropic.com/favicon.ico" alt="Anthropic"><div><b>Sonnet 5.5</b><span>&#36895;&#24230;&#21644;&#33021;&#21147;&#27604;&#36739;&#22343;&#34913;&#65292;&#26085;&#24120;&#20351;&#29992;&#12290;</span><em><s>&#23448;&#26041;&#20215; $2 / $10</s><u>&#26412;&#31449;&#20215; &#165;4 / &#165;20</u></em></div></article>
     <article class="cardx" data-hue="22" data-seed="63"><small>Anthropic</small><img class="company-logo" src="https://www.anthropic.com/favicon.ico" alt="Anthropic"><div><b>Opus 5.5</b><span>&#22797;&#26434;&#25512;&#29702;&#21644;&#38271;&#20219;&#21153;&#12290;</span><em><s>&#23448;&#26041;&#20215; $4 / $20</s><u>&#26412;&#31449;&#20215; &#165;8 / &#165;40</u></em></div></article>
@@ -153,22 +280,24 @@ pre b{color:var(--teal);font-weight:600}
   </div>
   <div class="dots" id="dots2" aria-hidden="true"></div>
   <p class="note">&#26412;&#31449;&#20215;&#25353;&#23448;&#26041;&#20215; $1 = &#165;2 &#25442;&#31639;&#65292;&#23454;&#38469;&#25187;&#36153;&#20197;&#25511;&#21046;&#21488;&#35760;&#24405;&#20026;&#20934;&#12290;</p>
-  </div>
 </section>
 
 <section class="prices" id="prices">
-  <model-plaza theme="light" no-credit no-key login-page="/sign-in" register-page="/sign-up"></model-plaza>
+  <model-plaza no-credit no-key login-page="/sign-in" register-page="/sign-up"></model-plaza>
 </section>
 
-<section class="start">
+<section class="start dev" id="dev">
   <div class="wrap">
     <div>
-      <h2>&#19977;&#27493;&#25509;&#20837;</h2>
+      <p class="eyebrow">开发者</p>
+      <h2>一个账号，多处使用</h2>
+      <p class="dev-lede">客户端、网页控制台和 Claude Code / API 使用同一个 Fluxgate 账号和余额。需要在自己的程序里调用时，按下面三步接入。</p>
       <ol>
-        <li><div><h3>&#27880;&#20876;&#24182;&#30331;&#24405;</h3><p>&#29992;&#25143;&#21517;&#21152;&#23494;&#30721;&#21363;&#21487;&#65292;&#30331;&#24405;&#21518;&#36827;&#20837;&#25511;&#21046;&#21488;&#12290;</p></div></li>
-        <li><div><h3>&#21019;&#24314; API &#23494;&#38053;</h3><p>&#22312;&#25511;&#21046;&#21488;&#30340;&#20196;&#29260;&#39029;&#26032;&#24314;&#19968;&#20010;&#23494;&#38053;&#12290;</p></div></li>
-        <li><div><h3>&#26367;&#25442;&#25509;&#21475;&#22320;&#22336;</h3><p>&#25226;&#25509;&#21475;&#22320;&#22336;&#25913;&#25104; <code>https://fluxgate.tech/v1</code>&#65292;&#22635;&#20837;&#23494;&#38053;&#12290;</p></div></li>
+        <li><div><h3>注册并登录</h3><p>用户名加密码即可，登录后进入控制台。</p></div></li>
+        <li><div><h3>创建 API 密钥</h3><p>在控制台的令牌页新建一个密钥。</p></div></li>
+        <li><div><h3>替换接口地址</h3><p>把接口地址改成 <code>https://fluxgate.tech/v1</code>，填入密钥。</p></div></li>
       </ol>
+      <p class="dev-more"><a href="/docs.html">查看完整文档 →</a></p>
     </div>
     <div class="req" aria-label="&#35831;&#27714;&#31034;&#20363;">
       <div class="req-top"><span class="verb">POST</span><span class="url">https://fluxgate.tech/v1/chat/completions</span><button class="copy" type="button" id="copy" data-done="&#24050;&#22797;&#21046;">&#22797;&#21046;</button></div>
@@ -184,6 +313,17 @@ pre b{color:var(--teal);font-weight:600}
   </div>
 </section>
 
+<section class="faq" id="faq">
+  <div class="wrap">
+    <h2>常见问题</h2>
+    <details open><summary>我的对话数据安全吗？</summary><p>请求会经过 Fluxgate 转发到上游模型服务。请不要在对话里提交密码、密钥等敏感信息。客户端的对话记录保存在哪里、是否上传，会在客户端上线时说明。</p></details>
+    <details><summary>怎么计费？</summary><p>按实际使用的 token 计费，单位是每百万 tokens，输入和输出价格不同。支持缓存的模型，缓存读取和缓存写入单独计价。具体价格见上方 Claude 模型定价，实际扣费以控制台记录为准。</p></details>
+    <details><summary>服务稳定吗？</summary><p>我们会持续维护服务，但上游模型服务也可能出现波动或调整，因此无法保证任何时候都不中断。遇到问题可以通过公告或支持渠道联系我们。</p></details>
+    <details><summary>客户端什么时候上线？</summary><p>客户端正在开发中。现在可以先<a href="/sign-up">注册账号</a>，上线后用同一个账号直接登录。</p></details>
+  </div>
+</section>
+
+
 <script src="/plaza/groups-config.js"></script>
 <script src="/plaza/plaza.js"></script>
 <script src="/theme.js"></script>
@@ -193,7 +333,7 @@ pre b{color:var(--teal);font-weight:600}
 (function(){
   var root=document.documentElement;
   function theme(m){ if(m==='dark'||m==='light') root.setAttribute('data-theme',m); }
-  theme(window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');
+  /* Theme is owned by /theme.js (user choice: light / dark / system). */
   window.addEventListener('message',function(e){ if(e.data&&e.data.themeMode) theme(e.data.themeMode); });
 
   function rng(seed){ var a=seed>>>0; return function(){ a=(a+0x6d2b79f5)>>>0; var t=a; t=Math.imul(t^(t>>>15),t|1); t^=t+Math.imul(t^(t>>>7),t|61); return ((t^(t>>>14))>>>0)/4294967296; }; }
@@ -221,10 +361,11 @@ pre b{color:var(--teal);font-weight:600}
   var calm=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
   function vendor(c){
     var on=document.getElementById('on'), soon=document.getElementById('soon'), solo=document.getElementById('solo');
+    if(!on||!soon||!solo) return;
     on.hidden=!!c; soon.hidden=!c; if(!c) return;
     var name=c.querySelector('b').textContent;
     document.getElementById('soonName').textContent=name;
-    solo.innerHTML=landscape(+c.dataset.hue,+c.dataset.seed)+'<small></small><div><b></b><span></span><em></em></div>';
+    solo.innerHTML='<small></small><div><b></b><span></span><em></em></div>';
     solo.querySelector('small').textContent=name; solo.querySelector('b').textContent=name;
     solo.querySelector('span').textContent=solo.dataset.a; solo.querySelector('em').textContent=solo.dataset.b;
   }
@@ -289,11 +430,8 @@ pre b{color:var(--teal);font-weight:600}
   window.addEventListener('resize',paint);
   paint(); requestAnimationFrame(frame);
   }
-  carousel(document.getElementById('deck'),document.getElementById('dots'),0.2,0,function(c){
-    vendor(c.dataset.go?null:c); jump('claude');
-  });
-  carousel(document.getElementById('deck2'),document.getElementById('dots2'),0,3,null);
-  document.getElementById('back').addEventListener('click',function(){ vendor(null); });
+
+  var backBtn=document.getElementById('back'); if(backBtn) backBtn.addEventListener('click',function(){ vendor(null); });
   if(window.customElements&&customElements.whenDefined){ customElements.whenDefined('model-plaza').then(function(){
     try{ var mp=document.querySelector('model-plaza'), sh=new CSSStyleSheet(); sh.replaceSync('.glow{display:none}'); mp.shadowRoot.adoptedStyleSheets=[sh]; }catch(e){}
   }); }

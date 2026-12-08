@@ -6,17 +6,17 @@
   var root=document.documentElement, box=document.createElement('div');
   box.id='fg-gate';
   box.innerHTML='<style>'+
-    '#fg-gate{position:fixed;inset:0;z-index:2147483647;background:#fff;display:flex;align-items:center;justify-content:center;font:16px/1.6 Inter,"PingFang SC","Microsoft YaHei",sans-serif;color:#071944}'+
+    '#fg-gate{position:fixed;inset:0;z-index:2147483647;background:#faf9f5;display:flex;align-items:center;justify-content:center;font:16px/1.6 Inter,"PingFang SC","Microsoft YaHei",sans-serif;color:#141413}'+
     '#fg-gate .card{width:min(360px,calc(100vw - 48px));text-align:center}'+
-    '#fg-gate img{width:56px;height:56px;border-radius:14px;box-shadow:0 10px 24px -12px rgba(7,25,68,.5)}'+
+    '#fg-gate img{width:56px;height:56px;border-radius:14px;box-shadow:0 10px 24px -12px rgba(20,20,19,.4)}'+
     '#fg-gate h1{font:700 24px/1.3 "Noto Serif SC","Songti SC",serif;margin:18px 0 6px}'+
-    '#fg-gate p{margin:0 0 22px;color:#4a5676;font-size:15px}'+
-    '#fg-gate .track{position:relative;height:52px;border-radius:26px;background:#eef1f7;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}'+
-    '#fg-gate .fill{position:absolute;inset:0 auto 0 0;width:0;background:#0acab1;opacity:.28}'+
-    '#fg-gate .knob{position:absolute;top:4px;left:4px;width:44px;height:44px;border-radius:50%;background:#071944;cursor:grab;display:flex;align-items:center;justify-content:center;outline-offset:3px}'+
-    '#fg-gate .knob:focus-visible{outline:2px solid #0acab1}'+
+    '#fg-gate p{margin:0 0 22px;color:#5e5d59;font-size:15px}'+
+    '#fg-gate .track{position:relative;height:52px;border-radius:26px;background:#f0eee6;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}'+
+    '#fg-gate .fill{position:absolute;inset:0 auto 0 0;width:0;background:#c96442;opacity:.28}'+
+    '#fg-gate .knob{position:absolute;top:4px;left:4px;width:44px;height:44px;border-radius:50%;background:#141413;cursor:grab;display:flex;align-items:center;justify-content:center;outline-offset:3px}'+
+    '#fg-gate .knob:focus-visible{outline:2px solid #c96442}'+
     '#fg-gate .knob::before{content:"";width:9px;height:9px;border-top:2px solid #fff;border-right:2px solid #fff;transform:translateX(-2px) rotate(45deg)}'+
-    '#fg-gate.ok .knob{background:#0acab1}#fg-gate.ok .fill{opacity:.4}'+
+    '#fg-gate.ok .knob{background:#c96442}#fg-gate.ok .fill{opacity:.4}'+
     '#fg-gate.out{opacity:0;transition:opacity .25s}'+
     '</style><div class="card" role="dialog" aria-modal="true" aria-labelledby="fg-t">'+
     '<img src="/brand/logo.svg" alt=""><h1 id="fg-t">&#35831;&#23436;&#25104;&#20154;&#26426;&#39564;&#35777;</h1><p id="fg-s">&#25353;&#20303;&#28369;&#22359;&#65292;&#25302;&#21040;&#26368;&#21491;&#36793;</p>'+
