@@ -12,12 +12,26 @@ server {
     location ~ ^/(models|home|docs)\.html$ {
         root /var/www/fluxgate;
     }
+    # added on server: root-level static assets referenced by home/docs/models pages
+    location ~ ^/(theme\.css|theme\.js|docs\.js)$ {
+        root /var/www/fluxgate;
+        expires 1h;
+    }
+    # added on server: certbot webroot renewal
+    location ^~ /.well-known/acme-challenge/ {
+        root /var/www/html;
+    }
     include snippets/fluxgate-public.conf;
     location = /pricing {
         return 302 /models.html;
     }
     location /brand/ {
         alias /var/www/fluxgate/brand/;
+        expires 1d;
+    }
+    # added on server: serve the Fluxgate favicon instead of new-api's built-in one
+    location = /favicon.ico {
+        alias /var/www/fluxgate/brand/favicon.ico;
         expires 1d;
     }
     location / {

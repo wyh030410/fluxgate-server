@@ -6,3 +6,4 @@
 /deploy/**/redis_data/
 /deploy/**/*.pem
 /deploy/**/*.key
+!/deploy/**/.env.example

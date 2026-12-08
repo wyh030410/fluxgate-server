@@ -39,6 +39,31 @@ Both applications default to the image digests recorded when this repository was
 
 Start the `new-api` project first so it creates the `new-api_default` network, then start `sub2api`. Keep the existing Compose project names, directories, and volumes. The Sub2API override pins PostgreSQL to major version 17 to match production. Both application ports bind to the loopback interface by default.
 
+## Fresh install checklist
+
+After deploying on a new or wiped server, the database is empty, so these new-api options must be set in the admin console (System Settings). Create the root admin first at `https://fluxgate.tech/setup`.
+
+| Option | Value |
+| --- | --- |
+| `HomePageContent` | `https://fluxgate.tech/home.html` |
+| `SystemName` | `Fluxgate` |
+| `Logo` | `https://fluxgate.tech/brand/logo.svg?v=2` |
+| `ServerAddress` | `https://fluxgate.tech` |
+
+The `?v=2` query on `Logo` busts browser caches after a logo change.
+
+Sub2API: copy `deploy/sub2api/.env.example` to `.env` and fill in the values on the server. If `ADMIN_EMAIL` and `ADMIN_PASSWORD` are empty, Sub2API auto-setup creates an admin and prints a one-time password in its container logs.
+
+### TLS certificate on a fresh server
+
+`deploy/nginx/fluxgate` references the Let's Encrypt certificate files, so it cannot be loaded before the certificate exists. For the first issuance, enable a temporary HTTP-only server block for `fluxgate.tech` that serves `/.well-known/acme-challenge/` from `/var/www/html`, then run:
+
+```sh
+sudo certbot certonly --webroot -w /var/www/html -d fluxgate.tech --cert-name fluxgate.tech
+```
+
+Then install `deploy/nginx/fluxgate`, run `sudo nginx -t`, and reload Nginx. The HTTPS server block includes a `/.well-known/acme-challenge/` location, so later renewals work because Let's Encrypt follows the HTTP-to-HTTPS redirect.
+
 ## Server data and recovery
 
 Environment files (`.env`), TLS private keys, databases, account credentials, and customer data stay on the server. Restoring channel settings, pricing, and user configuration requires a separate database backup. On a new server, configure the environment variables, restore the databases, and set up the domain and TLS certificates.
