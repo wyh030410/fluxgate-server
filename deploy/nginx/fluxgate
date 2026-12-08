@@ -25,6 +25,16 @@ server {
     location = /pricing {
         return 302 /models.html;
     }
+    location ^~ /pricing/ { return 302 /models.html; }
+    location = /rankings { return 302 /; }
+    location = /about { return 302 /; }
+    location = /console { return 302 /dashboard; }
+    location = /console/topup { return 302 /wallet; }
+    location ^~ /console/ { return 302 /dashboard; }
+    location = /register { return 302 /sign-up; }
+    location = /purchase { return 302 /wallet; }
+    location = /plans { return 302 /wallet; }
+    location = /terms { return 302 /user-agreement; }
     location /brand/ {
         alias /var/www/fluxgate/brand/;
         expires 1d;
@@ -53,17 +63,11 @@ server {
     # try_files serves the file inside this location (no internal redirect to the
     # *.html regex location), so the sub_filter below applies. No upstream here, so the
     # Accept-Encoding workaround used for the proxy is not needed.
-    # "/" WITH a query string (e.g. old affiliate links /?aff=CODE) still goes to new-api,
-    # whose SPA stores the aff code in localStorage. The if block holds only a `return`
-    # (one of the safe uses of if); error_page hands the request to @newapi below.
+    # Query strings are retained for the static document; home.html stores affiliate codes.
     location = / {
-        error_page 418 = @newapi;
-        if ($args != "") {
-            return 418;
-        }
         root /var/www/fluxgate;
         try_files /home.html =404;
-        # gate-v2.js only: home.html loads /brand/fg-auth.js itself (deferred, after its header markup).
+        # home.html loads the shared nav and auth itself; inject only the gate here.
         sub_filter '</head>' '<script src="/brand/gate-v2.js?v=3"></script></head>';
         sub_filter_once on;
     }
@@ -71,7 +75,7 @@ server {
     location @newapi {
         proxy_pass http://127.0.0.1:3000;
         proxy_set_header Accept-Encoding "";
-        sub_filter '</head>' '<script src="/brand/gate-v2.js?v=3"></script><script src="/brand/fg-auth.js?v=3"></script></head>';
+        sub_filter '</head>' '<script src="/brand/gate-v2.js?v=3"></script><script src="/brand/fg-nav.js?v=2"></script><script src="/brand/fg-auth.js?v=5"></script></head>';
         sub_filter_once on;
         proxy_http_version 1.1;
         proxy_set_header Host $host;
@@ -88,7 +92,7 @@ server {
     location / {
         proxy_pass http://127.0.0.1:3000;
         proxy_set_header Accept-Encoding "";
-        sub_filter '</head>' '<script src="/brand/gate-v2.js?v=3"></script><script src="/brand/fg-auth.js?v=3"></script></head>';
+        sub_filter '</head>' '<script src="/brand/gate-v2.js?v=3"></script><script src="/brand/fg-nav.js?v=2"></script><script src="/brand/fg-auth.js?v=5"></script></head>';
         sub_filter_once on;
         proxy_http_version 1.1;
         proxy_set_header Host $host;

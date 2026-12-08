@@ -8,6 +8,7 @@
 <base target="_top">
 <link rel="icon" href="/brand/logo.svg?v=2">
 <script>(function(){var pref=localStorage.getItem('fluxgate-theme')||'system';var dark=pref==='dark'||(pref==='system'&&matchMedia('(prefers-color-scheme:dark)').matches);document.documentElement.dataset.theme=dark?'dark':'light';})();</script>
+<script>(function(){var u=new URL(location.href),a=u.searchParams.get('aff');if(!a)return;try{localStorage.setItem('aff',a)}catch(e){}u.searchParams.delete('aff');history.replaceState(null,'',u.pathname+(u.search?'?'+u.searchParams:'')+u.hash)})()</script>
 <script>(function(){var r=document.documentElement;if(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches)return;r.classList.add('fg-anim');try{if(sessionStorage.getItem('fg-human')!=='1'){r.classList.add('fg-wait');var t=setInterval(function(){if(document.readyState!=='loading'&&!document.getElementById('fg-gate')){r.classList.remove('fg-wait');clearInterval(t);}},120);}}catch(e){}})();</script>
 <link rel="stylesheet" href="/theme.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -57,6 +58,7 @@ a{color:inherit}
 .wrap{max-width:1120px;margin:0 auto;padding:0 28px}
 
 .hero{background:var(--page);color:var(--ink);padding:64px 0 72px;text-align:center;overflow:hidden}
+#download{scroll-margin-top:56px}
 h1{font:600 clamp(40px,6vw,80px)/1.15 var(--serif);margin:0 0 16px;letter-spacing:-.015em}
 .lede{font-size:18px;line-height:1.8;color:var(--soft);margin:0 auto;max-width:34em;padding:0 24px}
 
@@ -95,7 +97,6 @@ h1{font:600 clamp(40px,6vw,80px)/1.15 var(--serif);margin:0 0 16px;letter-spacin
 #deck2 .cardx::after{content:"\7EA6  3 \6298";grid-column:3;grid-row:1;align-self:center;justify-self:end;margin:0 0 20px;padding:3px 10px;border-radius:999px;border:1px solid var(--fg-accent);color:var(--fg-accent);font:500 12px/1.4 var(--sans);white-space:nowrap}
 .cardx em{display:flex;flex-direction:column;margin-top:auto;padding-top:18px;border-top:1px solid var(--fg-line);font-style:normal;color:var(--fg-text)}
 .cardx span{margin-bottom:20px}
-model-plaza{display:block}
 
 .actions{display:flex;flex-wrap:wrap;gap:14px;justify-content:center;margin-top:30px}
 .btn{display:inline-block;padding:13px 28px;border-radius:10px;font-weight:600;text-decoration:none;font-size:16px;line-height:1.2}
@@ -287,23 +288,8 @@ html.fg-anim .fg-reveal.is-in{opacity:1;transform:none}
 </style>
 </head>
 <body>
-<div style="position:fixed;right:16px;top:14px;z-index:60" class="theme-control" aria-label="外观"><button data-theme-mode="light">浅色</button><button data-theme-mode="dark">深色</button><button data-theme-mode="system">跟随系统</button></div>
-<header class="site-head">
-  <div class="site-bar">
-    <a class="brand" href="/" aria-label="Fluxgate 首页"><img src="/brand/logo.svg?v=2" alt="" width="28" height="28"><b>Fluxgate</b></a>
-    <nav class="site-nav" aria-label="网站导航">
-      <a href="/dashboard">控制台</a>
-      <a href="/pricing">模型广场</a>
-      <a href="/docs.html">文档</a>
-      <span class="nav-sep" aria-hidden="true"></span>
-      <span class="nav-auth" data-fg-auth-slot>
-        <a href="/login">登录</a>
-        <a class="nav-cta" href="/sign-up">注册</a>
-      </span>
-    </nav>
-  </div>
-</header>
-<section class="hero hero2">
+<div id="fg-nav"></div>
+<section class="hero hero2" id="download">
   <div class="hero-grid">
     <div class="hero-copy">
       <p class="eyebrow">Fluxgate 客户端 · Windows 版 v0.6.3</p>
@@ -381,10 +367,6 @@ html.fg-anim .fg-reveal.is-in{opacity:1;transform:none}
   <p class="note">&#26412;&#31449;&#20215;&#25353;&#23448;&#26041;&#20215; $1 = &#165;2 &#25442;&#31639;&#65292;&#23454;&#38469;&#25187;&#36153;&#20197;&#25511;&#21046;&#21488;&#35760;&#24405;&#20026;&#20934;&#12290;</p>
 </section>
 
-<section class="prices" id="prices">
-  <model-plaza no-credit no-key login-page="/login" register-page="/sign-up"></model-plaza>
-</section>
-
 <section class="start dev" id="dev">
   <div class="wrap">
     <div>
@@ -423,10 +405,9 @@ html.fg-anim .fg-reveal.is-in{opacity:1;transform:none}
 </section>
 
 
-<script src="/plaza/groups-config.js"></script>
-<script src="/plaza/plaza.js"></script>
 <script src="/theme.js"></script>
-<script src="/brand/fg-auth.js?v=3" defer></script>
+<script src="/brand/fg-nav.js?v=2" defer></script>
+<script src="/brand/fg-auth.js?v=5" defer></script>
 <script>
 /* Card landscapes adapted from new-api-model-plaza (MIT License),
    https://github.com/TransAPI-eng/new-api-model-plaza */
@@ -532,10 +513,6 @@ html.fg-anim .fg-reveal.is-in{opacity:1;transform:none}
   }
 
   var backBtn=document.getElementById('back'); if(backBtn) backBtn.addEventListener('click',function(){ vendor(null); });
-  if(window.customElements&&customElements.whenDefined){ customElements.whenDefined('model-plaza').then(function(){
-    try{ var mp=document.querySelector('model-plaza'), sh=new CSSStyleSheet(); sh.replaceSync('.glow{display:none}'); mp.shadowRoot.adoptedStyleSheets=[sh]; }catch(e){}
-  }); }
-
   var btn=document.getElementById('copy'), pre=document.getElementById('snippet'), label=btn.textContent;
   btn.addEventListener('click',function(){
     var text=pre.textContent, done=function(){ btn.textContent=btn.dataset.done; setTimeout(function(){ btn.textContent=label; },1600); };
@@ -561,13 +538,6 @@ html.fg-anim .fg-reveal.is-in{opacity:1;transform:none}
 /* Page motion: scrolled header, scroll reveal, smooth FAQ. html.fg-anim is absent under prefers-reduced-motion. */
 (function(){
   var root=document.documentElement, motion=root.classList.contains('fg-anim');
-
-  var head=document.querySelector('.site-head');
-  if(head){
-    var scrolled=false;
-    var onScroll=function(){ var s=(window.scrollY||root.scrollTop)>8; if(s!==scrolled){ scrolled=s; head.classList.toggle('is-scrolled',s); } };
-    window.addEventListener('scroll',onScroll,{passive:true}); onScroll();
-  }
 
   if(motion&&'IntersectionObserver' in window){
     var sel='.steps h2,.features h2,.faq h2,.claude>h2,.claude>p,.dev .eyebrow,.dev h2,.dev-lede,.dev-more,'+

@@ -62,7 +62,7 @@
   }
 
   function filter() {
-    const query = search.value.trim().toLowerCase();
+    const query = search ? search.value.trim().toLowerCase() : '';
     const active = english.classList.contains('hidden') ? chinese : english;
 
     active.querySelectorAll('.doc-section').forEach((section) => {
@@ -78,7 +78,7 @@
     chinese.classList.toggle('hidden', showEnglish);
     english.classList.toggle('hidden', !showEnglish);
     document.documentElement.lang = showEnglish ? 'en' : 'zh-CN';
-    languageButton.textContent = showEnglish ? '中文' : 'EN';
+    if (languageButton) languageButton.textContent = showEnglish ? '中文' : 'EN';
     localStorage.setItem(languageKey, language);
     filter();
   }
@@ -100,8 +100,8 @@
   groupSections(chinese);
   groupSections(english);
   setLanguage(localStorage.getItem(languageKey) || 'zh');
-  search.addEventListener('input', filter);
-  languageButton.addEventListener('click', () => {
+  if (search) search.addEventListener('input', filter);
+  if (languageButton) languageButton.addEventListener('click', () => {
     setLanguage(english.classList.contains('hidden') ? 'en' : 'zh');
   });
 })();
