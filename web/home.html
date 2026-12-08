@@ -8,6 +8,7 @@
 <base target="_top">
 <link rel="icon" href="/brand/logo.svg?v=2">
 <script>(function(){var pref=localStorage.getItem('fluxgate-theme')||'system';var dark=pref==='dark'||(pref==='system'&&matchMedia('(prefers-color-scheme:dark)').matches);document.documentElement.dataset.theme=dark?'dark':'light';})();</script>
+<script>(function(){var r=document.documentElement;if(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches)return;r.classList.add('fg-anim');try{if(sessionStorage.getItem('fg-human')!=='1'){r.classList.add('fg-wait');var t=setInterval(function(){if(document.readyState!=='loading'&&!document.getElementById('fg-gate')){r.classList.remove('fg-wait');clearInterval(t);}},120);}}catch(e){}})();</script>
 <link rel="stylesheet" href="/theme.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@500;700&display=swap" rel="stylesheet">
@@ -155,6 +156,7 @@ pre b{color:var(--teal);font-weight:600}
 .os-line{margin:14px 0 0;font-size:13.5px;color:var(--fg-caption)}
 .prelaunch{margin:18px 0 0;font-size:15px;color:var(--fg-muted)}
 .prelaunch a,.dev-more a,.faq a{color:var(--fg-accent);text-decoration:underline;text-underline-offset:3px}
+html.fg-authed .guest-only{display:none}
 
 /* client mockup */
 .app{border:1px solid var(--fg-line-strong);border-radius:14px;background:var(--fg-bg);overflow:hidden;font-size:13.5px;box-shadow:0 30px 60px -40px rgba(20,20,19,.35)}
@@ -227,6 +229,61 @@ pre b{color:var(--teal);font-weight:600}
   .app-body{grid-template-columns:1fr}
   .app-side{display:none}
 }
+
+/* header auth slot: the guest links (or the signed-in menu rendered by /brand/fg-auth.js) stay direct flex items of the nav */
+.nav-auth{display:contents}
+.site-nav a{transition:color .2s ease}
+.site-nav .nav-cta{transition:background-color .2s ease,color .2s ease}
+@media (min-width:721px) and (max-width:900px){.fga-uname,.fga-user .fga-console{display:none}}
+
+/* ---- motion (html.fg-anim is set in <head> unless the user prefers reduced motion) ---- */
+@media (prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
+.steps,.features,.faq,.dev,.claude,.prices{scroll-margin-top:72px}
+.site-head{transition:background-color .3s ease,box-shadow .3s ease,border-color .3s ease}
+.site-head.is-scrolled{background:rgba(250,249,245,.8);background:color-mix(in srgb,var(--bar) 80%,transparent);-webkit-backdrop-filter:blur(14px) saturate(1.5);backdrop-filter:blur(14px) saturate(1.5);box-shadow:0 10px 30px -22px rgba(20,20,19,.45)}
+html[data-theme=dark] .site-head.is-scrolled{background:rgba(26,25,23,.8);background:color-mix(in srgb,var(--bar) 80%,transparent);box-shadow:0 10px 30px -20px rgba(0,0,0,.7)}
+
+.btn{transition:transform .25s cubic-bezier(.16,1,.3,1),box-shadow .25s ease,background-color .2s ease,border-color .2s ease}
+.btn:hover{transform:translateY(-2px);box-shadow:0 12px 26px -16px rgba(20,20,19,.5)}
+.btn:active{transform:translateY(0);box-shadow:none;transition-duration:.08s}
+.btn[disabled]:hover{transform:none;box-shadow:none}
+.copy,.chip{transition:border-color .2s ease,color .2s ease,background-color .2s ease}
+.claude .back{transition:color .2s ease,border-color .2s ease}
+
+.feat,#deck2 .cardx{transition:transform .3s cubic-bezier(.16,1,.3,1),box-shadow .3s ease,border-color .25s ease,background-color .25s ease}
+.feat:hover,#deck2 .cardx:hover{transform:translateY(-4px);border-color:var(--fg-text-secondary);box-shadow:0 22px 44px -30px rgba(20,20,19,.45)}
+html[data-theme=dark] .feat:hover,html[data-theme=dark] #deck2 .cardx:hover{box-shadow:0 22px 44px -26px rgba(0,0,0,.8)}
+.steps-list li{transition:border-color .3s ease}
+.steps-list li:hover{border-top-color:var(--fg-accent)}
+.app{transition:transform .5s cubic-bezier(.16,1,.3,1),box-shadow .5s ease}
+.app:hover{transform:translateY(-3px);box-shadow:0 40px 70px -42px rgba(20,20,19,.42)}
+
+.faq summary{transition:color .2s ease}
+.faq summary:hover{color:var(--fg-accent)}
+.faq summary::after{transition:transform .3s cubic-bezier(.16,1,.3,1)}
+.faq details[open] summary::after{transform:rotate(180deg)}
+
+@keyframes fg-rise{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}}
+@keyframes fg-float-in{from{opacity:0;transform:translateY(26px) scale(.97)}to{opacity:1;transform:none}}
+html.fg-anim .hero-copy>*{animation:fg-rise .8s cubic-bezier(.16,1,.3,1) backwards}
+html.fg-anim .hero-copy>:nth-child(2){animation-delay:.07s}
+html.fg-anim .hero-copy>:nth-child(3){animation-delay:.14s}
+html.fg-anim .hero-copy>:nth-child(4){animation-delay:.21s}
+html.fg-anim .hero-copy>:nth-child(5){animation-delay:.28s}
+html.fg-anim .hero-copy>:nth-child(6){animation-delay:.35s}
+html.fg-anim .hero2 .app{animation:fg-float-in 1s cubic-bezier(.16,1,.3,1) .2s backwards}
+/* hold the entrance until the human-check overlay (gate-v2.js) is gone */
+html.fg-wait .hero-copy>*,html.fg-wait .hero2 .app{animation-play-state:paused}
+
+/* scroll reveal: .fg-reveal is only added from JS, so content stays visible without it */
+html.fg-anim .fg-reveal{opacity:0;transform:translateY(22px);transition:opacity .7s cubic-bezier(.16,1,.3,1),transform .8s cubic-bezier(.16,1,.3,1);transition-delay:var(--fg-d,0s)}
+html.fg-anim .fg-reveal.is-in{opacity:1;transform:none}
+
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  .fg-reveal{opacity:1!important;transform:none!important}
+  .btn:hover,.feat:hover,#deck2 .cardx:hover,.app:hover{transform:none}
+}
 </style>
 </head>
 <body>
@@ -239,8 +296,10 @@ pre b{color:var(--teal);font-weight:600}
       <a href="/pricing">模型广场</a>
       <a href="/docs.html">文档</a>
       <span class="nav-sep" aria-hidden="true"></span>
-      <a href="/login">登录</a>
-      <a class="nav-cta" href="/sign-up">注册</a>
+      <span class="nav-auth" data-fg-auth-slot>
+        <a href="/login">登录</a>
+        <a class="nav-cta" href="/sign-up">注册</a>
+      </span>
     </nav>
   </div>
 </header>
@@ -255,7 +314,7 @@ pre b{color:var(--teal);font-weight:600}
         <a class="btn plain" href="/docs.html">开发者 API 接入</a>
       </div>
       <p class="os-line">Windows 10/11 64 位 · v0.6.3 · 123 MB　·　macOS 版 <span class="soon-tag">即将推出</span></p>
-      <p class="prelaunch">还没有账号？先<a href="/sign-up">注册账号</a>，安装后直接登录。</p>
+      <p class="prelaunch guest-only">还没有账号？先<a href="/sign-up">注册账号</a>，安装后直接登录。</p>
     </div>
 
     <div class="app" role="img" aria-label="Fluxgate 客户端界面示意图">
@@ -367,6 +426,7 @@ pre b{color:var(--teal);font-weight:600}
 <script src="/plaza/groups-config.js"></script>
 <script src="/plaza/plaza.js"></script>
 <script src="/theme.js"></script>
+<script src="/brand/fg-auth.js?v=3" defer></script>
 <script>
 /* Card landscapes adapted from new-api-model-plaza (MIT License),
    https://github.com/TransAPI-eng/new-api-model-plaza */
@@ -495,6 +555,61 @@ pre b{color:var(--teal);font-weight:600}
     });
     out.textContent=names[0]; box.classList.add('on');
   }).catch(function(){});
+})();
+</script>
+<script>
+/* Page motion: scrolled header, scroll reveal, smooth FAQ. html.fg-anim is absent under prefers-reduced-motion. */
+(function(){
+  var root=document.documentElement, motion=root.classList.contains('fg-anim');
+
+  var head=document.querySelector('.site-head');
+  if(head){
+    var scrolled=false;
+    var onScroll=function(){ var s=(window.scrollY||root.scrollTop)>8; if(s!==scrolled){ scrolled=s; head.classList.toggle('is-scrolled',s); } };
+    window.addEventListener('scroll',onScroll,{passive:true}); onScroll();
+  }
+
+  if(motion&&'IntersectionObserver' in window){
+    var sel='.steps h2,.features h2,.faq h2,.claude>h2,.claude>p,.dev .eyebrow,.dev h2,.dev-lede,.dev-more,'+
+            '.steps-list>li,.feat-grid>.feat,#deck2>.cardx,.dev ol>li,.req,.faq details';
+    var io=new IntersectionObserver(function(entries){
+      var k=0;
+      entries.forEach(function(en){
+        if(!en.isIntersecting) return;
+        var t=en.target, d=Math.min(k++,6)*70;
+        io.unobserve(t);
+        /* items entering together are staggered */
+        t.style.setProperty('--fg-d',d+'ms');
+        t.classList.add('is-in');
+        /* drop the reveal classes afterwards so hover transitions are not delayed */
+        setTimeout(function(){ t.classList.remove('fg-reveal','is-in'); t.style.removeProperty('--fg-d'); },d+950);
+      });
+    },{rootMargin:'0px 0px -8% 0px',threshold:0.12});
+    [].forEach.call(document.querySelectorAll(sel),function(el){ el.classList.add('fg-reveal'); io.observe(el); });
+  }
+
+  if(motion){
+    [].forEach.call(document.querySelectorAll('.faq details'),function(d){
+      var s=d.querySelector('summary'), body=d.querySelector('summary ~ *'), anim=null;
+      if(!s||!body||!body.animate) return;
+      s.addEventListener('click',function(e){
+        e.preventDefault();
+        if(anim) return;
+        var done=function(){ anim=null; body.style.overflow=''; };
+        body.style.overflow='hidden';
+        if(!d.open){
+          d.open=true;
+          var mt=getComputedStyle(body).marginTop, h=body.offsetHeight;
+          anim=body.animate([{height:'0px',marginTop:'0px',opacity:0},{height:h+'px',marginTop:mt,opacity:1}],{duration:320,easing:'cubic-bezier(.16,1,.3,1)'});
+          anim.onfinish=done; anim.oncancel=done;
+        }else{
+          var mt2=getComputedStyle(body).marginTop, h2=body.offsetHeight;
+          anim=body.animate([{height:h2+'px',marginTop:mt2,opacity:1},{height:'0px',marginTop:'0px',opacity:0}],{duration:220,easing:'cubic-bezier(.4,0,.2,1)'});
+          anim.onfinish=function(){ d.open=false; done(); }; anim.oncancel=done;
+        }
+      });
+    });
+  }
 })();
 </script>
 </body>
