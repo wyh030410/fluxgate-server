@@ -19,7 +19,7 @@
     '#fg-gate.ok .knob{background:#c96442}#fg-gate.ok .fill{opacity:.4}'+
     '#fg-gate.out{opacity:0;transition:opacity .25s}'+
     '</style><div class="card" role="dialog" aria-modal="true" aria-labelledby="fg-t">'+
-    '<img src="/brand/logo.svg" alt=""><h1 id="fg-t">&#35831;&#23436;&#25104;&#20154;&#26426;&#39564;&#35777;</h1><p id="fg-s">&#25353;&#20303;&#28369;&#22359;&#65292;&#25302;&#21040;&#26368;&#21491;&#36793;</p>'+
+    '<img src="/brand/logo.svg?v=2" alt=""><h1 id="fg-t">&#35831;&#23436;&#25104;&#20154;&#26426;&#39564;&#35777;</h1><p id="fg-s">&#25353;&#20303;&#28369;&#22359;&#65292;&#25302;&#21040;&#26368;&#21491;&#36793;</p>'+
     '<div class="track"><div class="fill"></div><div class="knob" tabindex="0" role="slider" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-labelledby="fg-s"></div></div></div>';
   root.appendChild(box);
   var prev=root.style.overflow; root.style.overflow='hidden';
