@@ -451,4 +451,5 @@ func SetApiRouter(router *gin.Engine) {
 			deploymentsRoute.DELETE("/:id", controller.DeleteDeployment)
 		}
 	}
+	setDesktopApiRoutes(apiRouter)
 }

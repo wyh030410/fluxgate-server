@@ -73,6 +73,18 @@ var accessTokenExemptRoutes = []string{
 	// API key authentication (TokenAuthReadOnly).
 	"GET /api/usage/token/",
 	"GET /api/log/token",
+
+	// Desktop app endpoints (desktop access tokens or anonymous).
+	"GET /api/v1/settings/public",
+	"POST /api/v1/desktop/token",
+	"POST /api/v1/desktop/workbench/keys/revoke",
+	"GET /api/v1/desktop/me",
+	"POST /api/v1/desktop/revoke",
+	"GET /api/v1/desktop/studio/catalog",
+	"GET /api/v1/desktop/studio/overview",
+	"POST /api/v1/desktop/keys/ensure",
+	"POST /api/v1/desktop/workbench/keys",
+	"POST /api/v1/desktop/workbench/keys/renew",
 }
 
 // accessTokenHelperRoutes are declared through handlePermissionRoute outside
