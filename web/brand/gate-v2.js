@@ -46,6 +46,39 @@
   setTimeout(function(){ try{ knob.focus({preventScroll:true}); }catch(e){} },0);
 })();
 
+/* Fluxgate home link: in new-api's SPA, the logo and "Home" link (<a href="/">) use
+   client-side routing, which renders the SPA home route (home.html in a sandboxed
+   iframe where downloads do not work). Turn those clicks into a full top-level load
+   so nginx serves the static home page at "/". Separate IIFE so the entry-check
+   early returns above do not skip it. */
+(function () {
+  if (window.top !== window.self) return;
+  window.addEventListener('click', function (e) {
+    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    // The static home page marks itself; there "/" links already do a normal full load.
+    if (document.querySelector('meta[name="fluxgate-page"][content="static-home"]')) return;
+    var path = e.composedPath ? e.composedPath() : [], a = null, n, i;
+    for (i = 0; i < path.length; i++) {
+      n = path[i];
+      if (n && n.tagName === 'A' && typeof n.href === 'string' && n.hasAttribute('href')) { a = n; break; }
+    }
+    if (!a) {
+      n = e.target && e.target.nodeType === 1 ? e.target : e.target && e.target.parentElement;
+      a = n && n.closest ? n.closest('a[href]') : null;
+      if (a && typeof a.href !== 'string') a = null;
+    }
+    if (!a || a.hasAttribute('download')) return;
+    var target = (a.getAttribute('target') || '').toLowerCase();
+    if (target && target !== '_self' && target !== '_top') return;
+    var u;
+    try { u = new URL(a.href, location.href); } catch (err) { return; }
+    if (u.origin !== location.origin || u.pathname !== '/') return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    window.location.assign('/' + u.search + u.hash);
+  }, true);
+})();
+
 /* Fluxgate playground: remove the optional sampling-parameter control.
    The channel also strips incompatible sampling fields server-side. */
 (function () {

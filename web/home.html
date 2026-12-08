@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Fluxgate</title>
+<meta name="fluxgate-page" content="static-home">
 <base target="_top">
 <link rel="icon" href="/brand/logo.svg?v=2">
 <script>(function(){var pref=localStorage.getItem('fluxgate-theme')||'system';var dark=pref==='dark'||(pref==='system'&&matchMedia('(prefers-color-scheme:dark)').matches);document.documentElement.dataset.theme=dark?'dark':'light';})();</script>
@@ -23,12 +24,38 @@ html[data-theme=dark]{--bar:var(--fg-bg)}
 *{box-sizing:border-box}
 html,body{margin:0}
 body{background:var(--page);color:var(--text);font:16px/1.7 var(--sans);-webkit-font-smoothing:antialiased;overflow-x:hidden}
-body::before{content:"";position:fixed;top:0;left:0;right:0;height:64px;background:var(--bar);z-index:50}
 a{color:inherit}
+
+/* site header (the theme switcher stays fixed top right, so the bar leaves room for it) */
+.site-head{position:sticky;top:0;z-index:50;background:var(--bar);border-bottom:1px solid var(--fg-line)}
+.site-bar{display:flex;align-items:center;gap:24px;max-width:1120px;height:64px;margin:0 auto;
+  padding:0 max(28px,calc(196px - max(0px,(100vw - 1120px) / 2))) 0 28px}
+.brand{display:inline-flex;align-items:center;gap:10px;flex:none;text-decoration:none;color:var(--fg-text)}
+.brand img{width:28px;height:28px;display:block}
+.brand b{font:600 19px/1 var(--serif);letter-spacing:-.01em}
+.site-nav{display:flex;align-items:center;gap:22px;margin-left:auto;font-size:15px;white-space:nowrap}
+.site-nav a{text-decoration:none;color:var(--fg-muted)}
+.site-nav a:hover{color:var(--fg-text)}
+.site-nav .nav-sep{width:1px;height:16px;background:var(--fg-line-strong)}
+.site-nav .nav-cta{padding:6px 14px;border-radius:8px;background:var(--fg-text);color:var(--fg-bg);font-weight:600}
+.site-nav .nav-cta:hover{background:var(--fg-text-secondary);color:var(--fg-bg)}
+@media (max-width:720px){
+  /* two compact rows: logo (theme switcher floats at its right), then the links */
+  .site-head{position:static}
+  .site-bar{flex-wrap:wrap;height:auto;gap:0;padding:0 20px}
+  .brand{height:64px}
+  .site-nav{flex:1 0 100%;justify-content:space-between;gap:8px;margin-left:0;padding:10px 0 12px;border-top:1px solid var(--fg-line);font-size:14.5px}
+  .site-nav .nav-sep{display:none}
+  .site-nav .nav-cta{padding:5px 12px}
+}
+@media (max-width:359px){
+  /* narrow phones: shrink the fixed theme switcher (~167px -> ~134px) so it clears the brand */
+  .theme-control button{font:11.5px/1.2 system-ui,sans-serif;padding:6px 5px}
+}
 :focus-visible{outline:2px solid var(--teal);outline-offset:3px}
 .wrap{max-width:1120px;margin:0 auto;padding:0 28px}
 
-.hero{background:var(--page);color:var(--ink);margin-top:64px;padding:64px 0 72px;text-align:center;overflow:hidden}
+.hero{background:var(--page);color:var(--ink);padding:64px 0 72px;text-align:center;overflow:hidden}
 h1{font:600 clamp(40px,6vw,80px)/1.15 var(--serif);margin:0 0 16px;letter-spacing:-.015em}
 .lede{font-size:18px;line-height:1.8;color:var(--soft);margin:0 auto;max-width:34em;padding:0 24px}
 
@@ -204,6 +231,19 @@ pre b{color:var(--teal);font-weight:600}
 </head>
 <body>
 <div style="position:fixed;right:16px;top:14px;z-index:60" class="theme-control" aria-label="外观"><button data-theme-mode="light">浅色</button><button data-theme-mode="dark">深色</button><button data-theme-mode="system">跟随系统</button></div>
+<header class="site-head">
+  <div class="site-bar">
+    <a class="brand" href="/" aria-label="Fluxgate 首页"><img src="/brand/logo.svg?v=2" alt="" width="28" height="28"><b>Fluxgate</b></a>
+    <nav class="site-nav" aria-label="网站导航">
+      <a href="/dashboard">控制台</a>
+      <a href="/pricing">模型广场</a>
+      <a href="/docs.html">文档</a>
+      <span class="nav-sep" aria-hidden="true"></span>
+      <a href="/login">登录</a>
+      <a class="nav-cta" href="/sign-up">注册</a>
+    </nav>
+  </div>
+</header>
 <section class="hero hero2">
   <div class="hero-grid">
     <div class="hero-copy">
@@ -258,10 +298,10 @@ pre b{color:var(--teal);font-weight:600}
   <div class="wrap">
     <h2>客户端能做什么</h2>
     <div class="feat-grid">
-      <article class="feat"><h3>免配置</h3><p>不用填写 API Key 和 Base URL，登录账号就能用。</p><span class="tag">随客户端推出</span></article>
-      <article class="feat"><h3>余额和用量随时可见</h3><p>在客户端里查看账户余额和用量，用了多少一目了然。</p><span class="tag">随客户端推出</span></article>
-      <article class="feat"><h3>对话记录</h3><p>保留你的对话，方便接着上次的内容继续。</p><span class="tag">随客户端推出</span></article>
-      <article class="feat"><h3>支持 Windows / macOS</h3><p>两个平台使用同一个账号和余额。</p><span class="tag">随客户端推出</span></article>
+      <article class="feat"><h3>免配置</h3><p>不用填写 API Key 和 Base URL，登录账号就能用。</p><span class="tag">Windows 版已上线</span></article>
+      <article class="feat"><h3>余额和用量随时可见</h3><p>在客户端里查看账户余额和用量，用了多少一目了然。</p><span class="tag">Windows 版已上线</span></article>
+      <article class="feat"><h3>对话记录</h3><p>保留你的对话，方便接着上次的内容继续。</p><span class="tag">Windows 版已上线</span></article>
+      <article class="feat"><h3>Windows 已支持，macOS 即将推出</h3><p>现在可以下载 Windows 版。macOS 版推出后，使用同一个账号和余额。</p><span class="tag">macOS 版即将推出</span></article>
     </div>
   </div>
 </section>
@@ -283,7 +323,7 @@ pre b{color:var(--teal);font-weight:600}
 </section>
 
 <section class="prices" id="prices">
-  <model-plaza no-credit no-key login-page="/sign-in" register-page="/sign-up"></model-plaza>
+  <model-plaza no-credit no-key login-page="/login" register-page="/sign-up"></model-plaza>
 </section>
 
 <section class="start dev" id="dev">
@@ -316,10 +356,10 @@ pre b{color:var(--teal);font-weight:600}
 <section class="faq" id="faq">
   <div class="wrap">
     <h2>常见问题</h2>
-    <details open><summary>我的对话数据安全吗？</summary><p>请求会经过 Fluxgate 转发到上游模型服务。请不要在对话里提交密码、密钥等敏感信息。客户端的对话记录保存在哪里、是否上传，会在客户端上线时说明。</p></details>
+    <details open><summary>我的对话数据安全吗？</summary><p>请求会经过 Fluxgate 转发到上游模型服务。请不要在对话里提交密码、密钥等敏感信息。如果对客户端对话记录的存储方式有疑问，可以通过公告或支持渠道联系我们。</p></details>
     <details><summary>怎么计费？</summary><p>按实际使用的 token 计费，单位是每百万 tokens，输入和输出价格不同。支持缓存的模型，缓存读取和缓存写入单独计价。具体价格见上方 Claude 模型定价，实际扣费以控制台记录为准。</p></details>
     <details><summary>服务稳定吗？</summary><p>我们会持续维护服务，但上游模型服务也可能出现波动或调整，因此无法保证任何时候都不中断。遇到问题可以通过公告或支持渠道联系我们。</p></details>
-    <details><summary>客户端什么时候上线？</summary><p>客户端正在开发中。现在可以先<a href="/sign-up">注册账号</a>，上线后用同一个账号直接登录。</p></details>
+    <details><summary>客户端支持哪些系统？</summary><p>Windows 版（Windows 10/11 64 位）已经上线，可以直接<a href="/download/Fluxgate-Setup-latest-x64.exe" download>下载 Windows 版</a>。macOS 版即将推出。还没有账号的话，先<a href="/sign-up">注册账号</a>，安装后用同一个账号登录。</p></details>
   </div>
 </section>
 
