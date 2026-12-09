@@ -1,8 +1,11 @@
 package controller
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/i18n"
@@ -31,6 +34,11 @@ func Playground(c *gin.Context) {
 		return
 	}
 
+	if err := removePlaygroundSamplingParameters(c); err != nil {
+		newAPIError = types.NewErrorWithStatusCode(err, types.ErrorCodeInvalidRequest, http.StatusBadRequest, types.ErrOptionWithSkipRetry())
+		return
+	}
+
 	relayInfo, err := relaycommon.GenRelayInfo(c, types.RelayFormatOpenAI, nil, nil)
 	if err != nil {
 		newAPIError = types.NewError(err, types.ErrorCodeInvalidRequest, types.ErrOptionWithSkipRetry())
@@ -55,4 +63,33 @@ func Playground(c *gin.Context) {
 	_ = middleware.SetupContextForToken(c, tempToken)
 
 	Relay(c, types.RelayFormatOpenAI)
+}
+
+// Strip sampling parameters from custom and legacy playground requests before
+// relay conversion. Replace the cached body too, for passthrough and retries.
+func removePlaygroundSamplingParameters(c *gin.Context) error {
+	var body map[string]json.RawMessage
+	if err := common.UnmarshalBodyReusable(c, &body); err != nil {
+		return err
+	}
+	if body["temperature"] == nil && body["top_p"] == nil {
+		return nil
+	}
+	delete(body, "temperature")
+	delete(body, "top_p")
+
+	data, err := common.Marshal(body)
+	if err != nil {
+		return err
+	}
+	storage, err := common.CreateBodyStorage(data)
+	if err != nil {
+		return err
+	}
+	common.CleanupBodyStorage(c)
+	c.Set(common.KeyBodyStorage, storage)
+	c.Set(common.KeyRequestBody, nil)
+	c.Request.Body = io.NopCloser(storage)
+	c.Request.ContentLength = int64(len(data))
+	return nil
 }

@@ -44,14 +44,6 @@ export function buildChatCompletionPayload(
     stream: config.stream,
   }
 
-  if (parameterEnabled.temperature) {
-    payload.temperature = config.temperature
-  }
-
-  if (parameterEnabled.top_p) {
-    payload.top_p = config.top_p
-  }
-
   if (parameterEnabled.max_tokens) {
     payload.max_tokens = config.max_tokens
   }
