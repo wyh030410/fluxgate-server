@@ -1,0 +1,115 @@
+/*
+Copyright (C) 2023-2026 QuantumNous
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as
+published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+For commercial licensing, please contact support@quantumnous.com
+*/
+/*
+ * Fluxgate console palette.
+ *
+ * Mirrors the tokens of the Fluxgate static site (`web/theme.css` at the
+ * repository root): cream canvas, warm ink, warm hairline borders, ink primary
+ * buttons and the clay accent used sparingly for highlights and charts.
+ *
+ * `AuthenticatedLayout` sets `data-fluxgate-console` on <body> while the
+ * console is mounted, so portalled surfaces (mobile sidebar sheet, popovers,
+ * dialogs) pick the palette up too. An explicit theme preset chosen in the
+ * config drawer (`data-theme-preset` on <body>) still wins.
+ */
+body[data-fluxgate-console]:not([data-theme-preset]) {
+  --radius: 0.75rem;
+
+  --background: #faf9f5;
+  --foreground: #141413;
+  --card: #fffefb;
+  --card-foreground: #141413;
+  --popover: #fffefb;
+  --popover-foreground: #141413;
+
+  /* Primary actions are ink buttons, like `.btn.main` on the home page. */
+  --primary: #141413;
+  --primary-foreground: #faf9f5;
+  --secondary: #f0eee6;
+  --secondary-foreground: #3d3d3a;
+  --muted: #f0eee6;
+  --muted-foreground: #5e5d59;
+  --accent: #f0eee6;
+  --accent-foreground: #141413;
+
+  --border: #e8e6dc;
+  --input: #dedcd1;
+  --ring: #c96442;
+
+  /* Clay accent + the warm secondary swatches for charts and stat accents. */
+  --chart-1: #c96442;
+  --chart-2: #788c5d;
+  --chart-3: #6a9bcc;
+  --overview-accent-1: #c96442;
+  --overview-accent-2: #788c5d;
+  --overview-accent-3: #6a9bcc;
+
+  --sidebar: #faf9f5;
+  --sidebar-foreground: #3d3d3a;
+  --sidebar-primary: #c96442;
+  --sidebar-primary-foreground: #faf9f5;
+  --sidebar-accent: #f0eee6;
+  --sidebar-accent-foreground: #141413;
+  --sidebar-border: #e8e6dc;
+  --sidebar-ring: #c96442;
+
+  --skeleton-base: #f0eee6;
+  --skeleton-highlight: #f7f6f1;
+}
+
+.dark body[data-fluxgate-console]:not([data-theme-preset]) {
+  --background: #1a1917;
+  --foreground: #faf9f5;
+  --card: #24231f;
+  --card-foreground: #faf9f5;
+  --popover: #24231f;
+  --popover-foreground: #faf9f5;
+
+  --primary: #faf9f5;
+  --primary-foreground: #141413;
+  --secondary: #30302e;
+  --secondary-foreground: #e8e6dc;
+  --muted: #30302e;
+  --muted-foreground: #b0aea5;
+  --accent: #30302e;
+  --accent-foreground: #faf9f5;
+
+  --border: rgb(250 249 245 / 12%);
+  --input: rgb(250 249 245 / 18%);
+  --ring: #e08a6b;
+
+  --chart-1: #e08a6b;
+  --chart-2: #a3b48a;
+  --chart-3: #8fb5dc;
+  --overview-accent-1: #e08a6b;
+  --overview-accent-2: #a3b48a;
+  --overview-accent-3: #8fb5dc;
+
+  --sidebar: #1a1917;
+  --sidebar-foreground: #e8e6dc;
+  --sidebar-primary: #e08a6b;
+  --sidebar-primary-foreground: #141413;
+  --sidebar-accent: #30302e;
+  --sidebar-accent-foreground: #faf9f5;
+  --sidebar-border: rgb(250 249 245 / 12%);
+  --sidebar-ring: #e08a6b;
+
+  --skeleton-base: #30302e;
+  --skeleton-highlight: #3a3936;
+}

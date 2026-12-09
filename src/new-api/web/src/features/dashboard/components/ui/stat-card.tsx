@@ -305,18 +305,28 @@ export function StatCard(props: StatCardProps) {
       )}
     >
       <div className='flex items-start justify-between gap-1'>
-        <div className='text-muted-foreground flex items-center gap-1 text-[11px] font-medium sm:gap-2 sm:text-xs'>
+        <div
+          className={cn(
+            'text-muted-foreground flex gap-1 text-[11px] font-medium sm:items-center sm:gap-2 sm:text-xs',
+            props.compactMobile ? 'items-start' : 'items-center'
+          )}
+        >
           <IconBadge
             tone={iconTone}
             size='stat'
             className={cn(
               props.compactMobile &&
-                'size-4 rounded-sm [&>svg]:size-2.5 sm:size-7 sm:rounded-md sm:[&>svg]:size-3.5'
+                'mt-px size-4 shrink-0 rounded-sm [&>svg]:size-2.5 sm:mt-0 sm:size-7 sm:rounded-md sm:[&>svg]:size-3.5'
             )}
           >
             <Icon />
           </IconBadge>
-          <span className='line-clamp-1 leading-snug sm:line-clamp-2'>
+          <span
+            className={cn(
+              'leading-snug sm:line-clamp-2',
+              props.compactMobile ? 'line-clamp-2' : 'line-clamp-1'
+            )}
+          >
             {props.title}
           </span>
         </div>

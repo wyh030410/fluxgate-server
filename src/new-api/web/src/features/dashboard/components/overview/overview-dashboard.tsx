@@ -358,7 +358,7 @@ function RequestPreview(props: {
           <Button
             variant='outline'
             size='sm'
-            className='h-7 gap-1.5 px-2 text-xs'
+            className='h-11 gap-1.5 px-3 text-xs sm:h-7 sm:px-2'
             disabled={isCopying}
             onClick={handleCopyRequest}
             aria-label={t('Copy ready-to-run curl')}
@@ -367,7 +367,12 @@ function RequestPreview(props: {
             {isCopying ? t('Loading') : t('Copy')}
           </Button>
         ) : (
-          <Button size='sm' variant='outline' render={<Link to='/keys' />}>
+          <Button
+            size='sm'
+            variant='outline'
+            className='max-sm:h-11'
+            render={<Link to='/keys' />}
+          >
             {t('Create API Key')}
           </Button>
         )}
@@ -444,18 +449,24 @@ function QuickActionItem(props: { action: QuickAction }) {
   )
 }
 
-function CompactQuickAction(props: { action: QuickAction }) {
+function CompactQuickAction(props: {
+  action: QuickAction
+  className?: string
+}) {
   const Icon = props.action.icon
 
   return (
     <Button
       variant='outline'
       size='sm'
-      className='bg-background/70 h-8 min-w-24 gap-1.5 px-2.5'
+      className={cn(
+        'bg-background/70 h-8 min-w-24 gap-1.5 px-2.5',
+        props.className
+      )}
       render={<Link to={props.action.to} />}
     >
       <Icon data-icon='inline-start' />
-      <span>{props.action.title}</span>
+      <span className='truncate'>{props.action.title}</span>
     </Button>
   )
 }
@@ -553,7 +564,7 @@ export function OverviewDashboard() {
         icon: FileText,
       },
       {
-        title: t('Pricing'),
+        title: t('Model Plaza'),
         description: t('Review model rates before scaling traffic'),
         to: '/pricing',
         icon: BookOpen,
@@ -636,7 +647,7 @@ export function OverviewDashboard() {
             ref={setupGuideToggleRef}
             variant='ghost'
             size='sm'
-            className='text-muted-foreground hover:text-foreground h-auto min-h-7 max-w-[60vw] whitespace-normal'
+            className='text-muted-foreground hover:text-foreground h-auto min-h-11 max-w-[60vw] whitespace-normal sm:min-h-7'
             aria-expanded={setupGuideExpanded}
             aria-controls={setupGuideId}
             onClick={handleSetupGuideToggle}
@@ -667,16 +678,17 @@ export function OverviewDashboard() {
                             <h3 className='text-xl font-semibold tracking-tight sm:text-2xl'>
                               {t('Build on your API gateway in minutes')}
                             </h3>
-                            <p className='text-muted-foreground max-w-xl text-sm leading-relaxed'>
+                            <p className='text-muted-foreground hidden max-w-xl text-sm leading-relaxed sm:block'>
                               {t(
                                 'A focused home for keys, balance, routing, and service health.'
                               )}
                             </p>
                           </div>
-                          <div className='flex flex-wrap items-center gap-2'>
+                          <div className='grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center'>
                             <Button
                               variant='outline'
                               size='sm'
+                              className='max-sm:h-11'
                               aria-expanded={setupGuideExpanded}
                               aria-controls={setupGuideId}
                               onClick={handleSetupGuideToggle}
@@ -684,7 +696,11 @@ export function OverviewDashboard() {
                               <ChevronUp data-icon='inline-start' />
                               {t('Hide setup guide')}
                             </Button>
-                            <Button size='sm' render={<Link to='/keys' />}>
+                            <Button
+                              size='sm'
+                              className='max-sm:h-11'
+                              render={<Link to='/keys' />}
+                            >
                               <KeyRound data-icon='inline-start' />
                               {t('Create API Key')}
                             </Button>
@@ -762,17 +778,18 @@ export function OverviewDashboard() {
                       </div>
                     </div>
 
-                    <div className='flex flex-wrap items-center gap-2'>
+                    <div className='flex w-full flex-wrap items-center gap-2 md:w-auto'>
                       {visibleQuickActions.map((action) => (
                         <CompactQuickAction
                           key={action.title}
                           action={action}
+                          className='hidden md:inline-flex'
                         />
                       ))}
                       <Button
                         variant='outline'
                         size='sm'
-                        className='bg-background/70 h-8 min-w-28'
+                        className='bg-background/70 h-11 min-w-28 flex-1 md:h-8 md:flex-none'
                         aria-expanded={setupGuideExpanded}
                         aria-controls={setupGuideId}
                         onClick={handleSetupGuideToggle}
@@ -788,6 +805,21 @@ export function OverviewDashboard() {
           )}
 
           <SummaryCards />
+
+          {!setupGuideExpanded && (
+            <nav
+              aria-label={t('Quick actions')}
+              className='grid grid-cols-2 gap-2 md:hidden'
+            >
+              {visibleQuickActions.map((action) => (
+                <CompactQuickAction
+                  key={action.title}
+                  action={action}
+                  className='bg-card h-12 w-full min-w-0 justify-start rounded-xl px-3 text-sm'
+                />
+              ))}
+            </nav>
+          )}
 
           {showContentPanels && (
             <CardStaggerContainer
