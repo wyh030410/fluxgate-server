@@ -414,7 +414,7 @@ func TestGetUserModelsBillableOnly(t *testing.T) {
 		{"opted-in", `{"accept_unset_model_ratio_model":true}`, []string{"zz-priced", "zz-unpriced"}},
 	} {
 		t.Run(tc.username, func(t *testing.T) {
-			user := model.User{Username: tc.username, Group: "default", Setting: tc.setting, Status: common.UserStatusEnabled}
+			user := model.User{Username: tc.username, AffCode: tc.username, Group: "default", Setting: tc.setting, Status: common.UserStatusEnabled}
 			require.NoError(t, db.Create(&user).Error)
 			rec := httptest.NewRecorder()
 			ctx, _ := gin.CreateTestContext(rec)
