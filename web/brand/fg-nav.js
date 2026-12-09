@@ -16,11 +16,13 @@
   CSS += '.fg-nav.is-scrolled{background:color-mix(in srgb,var(--fg-bg,#faf9f5) 86%,transparent);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);box-shadow:0 8px 28px -21px rgba(20,20,19,.55)}';
   CSS += '.fg-nav{z-index:60}.fg-nav.fg-nav-spa{z-index:45}.fg-nav-spa .fg-nav-side{display:none}.fg-nav-spa.has-sidebar .fg-nav-side{display:inline-flex}';
   // Phones: when the console sidebar carries the site links (the SPA sets data-fg-site-nav-in-sidebar on <body>),
-  // the sidebar button is the only menu and the separate site-navigation button is hidden.
-  CSS += '@media(max-width:760px){.fg-nav-spa.has-site-sidebar .fg-nav-mobile,.fg-nav-spa.has-site-sidebar .fg-nav-panel{display:none}}';
+  // the sidebar button is the only menu and the separate site-navigation button is hidden. It must not shrink below 44px.
+  CSS += '@media(max-width:760px){.fg-nav-spa.has-site-sidebar .fg-nav-mobile,.fg-nav-spa.has-site-sidebar .fg-nav-panel{display:none}.fg-nav-spa.has-sidebar .fg-nav-side{flex:none}}';
   // 761-767px: the header keeps its desktop links, but the console sidebar is already a drawer (the SPA docks it
-  // from 768px). Give the drawer button the same 44px tap target it has on phones.
-  CSS += '@media(min-width:761px) and (max-width:767px){.fg-nav-spa.has-sidebar .fg-nav-side{width:44px;height:44px;border-radius:11px}}';
+  // from 768px). Give the drawer button the same 44px tap target it has on phones; flex:none keeps the inline links
+  // from squeezing it below 44px wide (it shrank to 18-34px there before). The row has no other shrinkable item, so
+  // a tighter inner padding and gap give back the width the button no longer absorbs.
+  CSS += '@media(min-width:761px) and (max-width:767px){.fg-nav-spa.has-sidebar .fg-nav-side{flex:none;width:44px;height:44px;border-radius:11px}.fg-nav-spa.has-sidebar .fg-nav-inner{padding:0 12px;gap:10px}}';
   function style() { var s = D.createElement('style'); s.id = 'fg-nav-style'; s.textContent = CSS; (D.head || R).appendChild(s); }
   function current(href) { var p = location.pathname; return (href === '/' && p === '/') || (href === '/models.html' && p === '/models.html') || (href === '/docs.html' && p === '/docs.html') || (href === '/dashboard' && p !== '/' && p !== '/models.html' && p !== '/docs.html'); }
   function anchors(cls) { return links.map(function (x) { return '<a class="' + cls + '" href="' + x[1] + '"' + (current(x[1]) ? ' aria-current="page"' : '') + '>' + x[0] + '</a>'; }).join(''); }

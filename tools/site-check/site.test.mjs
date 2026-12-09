@@ -97,6 +97,20 @@ test("the 761-767px band between the phone header and the docked sidebar has one
   assert.deepEqual([Number(band[0][1]), Number(band[0][2])], [phone + 1, docked - 1]);
 });
 
+test("the console drawer button keeps a 44px-wide tap target wherever the drawer exists", () => {
+  // .fg-nav-side sits in a flex row; without flex:none the header's inline links
+  // (761-767px) or a long account name (phones) squeeze it below 44px wide.
+  const nav = readFileSync(path.join(WEB, "brand/fg-nav.js"), "utf8");
+  const noShrink = /(?:flex:none|flex-shrink:0)/;
+  const phoneRule = /@media\s*\(max-width:\s*\d+px\)\s*\{[^@]*?\.fg-nav-spa\.has-sidebar \.fg-nav-side\{([^}]*)\}/.exec(nav);
+  assert.ok(phoneRule, "fg-nav.js phone rule for the drawer button not found");
+  assert.match(phoneRule[1], noShrink, "phone drawer button must not shrink");
+  const bandRule = /@media\s*\(min-width:\s*\d+px\)\s*and\s*\(max-width:\s*\d+px\)\s*\{\s*\.fg-nav-spa\.has-sidebar \.fg-nav-side\{([^}]*)\}/.exec(nav);
+  assert.ok(bandRule, "fg-nav.js 761-767px rule for the drawer button not found");
+  assert.match(bandRule[1], noShrink, "761-767px drawer button must not shrink");
+  assert.match(bandRule[1], /width:44px/);
+});
+
 test("every reference to /brand/fg-nav.js carries the same ?v=", () => {
   // /brand/ is cached for a day, so every page that loads fg-nav.js (the static
   // pages in web/ and the nginx sub_filter that injects it into the SPA) must
