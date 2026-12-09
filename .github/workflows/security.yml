@@ -1,0 +1,74 @@
+name: security
+
+# Secret scanning of new commits, plus a weekly Go vulnerability report.
+# CodeQL and GitHub secret scanning need GitHub Advanced Security on a private
+# repository, so these open-source scanners stand in for them.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '0 3 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  gitleaks:
+    name: secret scan (gitleaks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          fetch-depth: 0
+      # Scan only the commits this event adds. The vendored upstream trees in
+      # src/ contain test fixtures and public OAuth client IDs that the default
+      # rules flag (78 findings at import), so a full-tree scan cannot be a gate.
+      - name: Install gitleaks
+        env:
+          VERSION: 8.30.1
+          SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          curl -fsSL -o gitleaks.tgz "https://github.com/gitleaks/gitleaks/releases/download/v${VERSION}/gitleaks_${VERSION}_linux_x64.tar.gz"
+          echo "${SHA256}  gitleaks.tgz" | sha256sum -c -
+          tar xzf gitleaks.tgz gitleaks
+      - name: Scan new commits
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          case "$EVENT" in
+            pull_request) range="$PR_BASE..HEAD" ;;
+            push) range="$PUSH_BEFORE..HEAD" ;;
+            *) range="HEAD~1..HEAD" ;;
+          esac
+          case "$range" in 0000000000000000000000000000000000000000*) range="HEAD~1..HEAD" ;; esac
+          echo "scanning $range"
+          ./gitleaks git --log-opts="$range" --redact --no-banner --exit-code 1 .
+
+  govulncheck:
+    name: govulncheck (${{ matrix.module }})
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        module: [src/new-api, src/sub2api/backend]
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: ${{ matrix.module }}/go.mod
+          cache-dependency-path: ${{ matrix.module }}/go.sum
+      - name: Create frontend embed placeholder
+        if: matrix.module == 'src/new-api'
+        run: mkdir -p src/new-api/web/dist && touch src/new-api/web/dist/index.html
+      - name: govulncheck
+        working-directory: ${{ matrix.module }}
+        env:
+          GOWORK: 'off'
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...

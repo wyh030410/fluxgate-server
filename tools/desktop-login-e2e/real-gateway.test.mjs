@@ -1,14 +1,14 @@
 // End-to-end check of the desktop login contract against a real new-api
 // binary (SQLite, random port), driven by the Fluxgate Agent's own
-// integration module (F:\trans\fluxgate_agent, read-only).
+// integration module (a fluxgate_agent checkout, read-only).
 //
 // It mirrors fluxgate_agent/apps/backend/test/login-flow.test.mjs, replacing
 // the mock gateway with the real server and the human approve click with the
 // consent page's two requests (session refresh + decision).
 //
 // Usage (from any directory):
-//   NEW_API_BIN=F:/trans/_tools/new-api.exe \
-//   FLUXGATE_AGENT_DIR=F:/trans/fluxgate_agent \
+//   NEW_API_BIN=<path to a built new-api binary> \
+//   FLUXGATE_AGENT_DIR=<fluxgate_agent checkout with node_modules> \
 //   node --test tools/desktop-login-e2e/real-gateway.test.mjs
 //
 // Optional:
@@ -23,15 +23,23 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createServer } from "node:net";
 import { mkdtemp, rm } from "node:fs/promises";
+import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { randomBytes } from "node:crypto";
 
-const BIN = process.env.NEW_API_BIN || "F:/trans/_tools/new-api.exe";
-const AGENT = process.env.FLUXGATE_AGENT_DIR || "F:/trans/fluxgate_agent";
+const BIN = process.env.NEW_API_BIN || "";
+const AGENT = process.env.FLUXGATE_AGENT_DIR || "";
 const BACKEND = path.join(AGENT, "apps/backend");
+// Skip (not fail) when the inputs are missing, so `node --test tools/` stays
+// usable on machines without a new-api build or a fluxgate_agent checkout.
+const missing = [
+  !BIN || !existsSync(BIN) ? `NEW_API_BIN (${BIN || "unset"})` : null,
+  !AGENT || !existsSync(path.join(BACKEND, "test/integration-entry.ts")) ? `FLUXGATE_AGENT_DIR (${AGENT || "unset"})` : null
+].filter(Boolean);
+const SKIP = missing.length ? `missing ${missing.join(", ")}; see docs/DESKTOP-LOGIN.md#test` : false;
 
 // The configured catalog deliberately still lists media and OpenAI entries:
 // the gateway offers only Claude desktop keys and must strip them.
@@ -118,7 +126,7 @@ async function json(res) {
   }
 }
 
-test("real new-api: desktop login, refresh, keys, logout via the Fluxgate Agent client", { timeout: 120_000 }, async () => {
+test("real new-api: desktop login, refresh, keys, logout via the Fluxgate Agent client", { timeout: 120_000, skip: SKIP }, async () => {
   const workdir = await mkdtemp(path.join(tmpdir(), "fluxgate-desktop-e2e-"));
   for (const bin of (process.env.E2E_PRESTART_BINS || "").split(",").filter(Boolean)) {
     const pre = await startGateway(workdir, bin);

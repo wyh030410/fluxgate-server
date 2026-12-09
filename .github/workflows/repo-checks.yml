@@ -1,0 +1,51 @@
+name: repo checks
+
+# Fast checks that apply to every change: the desktop API contract between
+# src/new-api and docs/DESKTOP-LOGIN.md, the static site in web/, the deploy
+# configuration in deploy/, and the workflow files themselves.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: repo-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  node-tests:
+    name: contract and site checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+      # The desktop-login e2e test skips itself here: it needs a new-api
+      # binary and a fluxgate_agent checkout (see docs/DESKTOP-LOGIN.md).
+      - name: node --test tools/
+        run: node --test 'tools/**/*.test.mjs'
+
+  deploy-config:
+    name: deploy config (compose, nginx)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - name: Validate deploy configuration
+        run: sh tools/deploy-check/check.sh
+
+  actionlint:
+    name: actionlint
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - name: Lint workflow files
+        run: |
+          docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12 -color

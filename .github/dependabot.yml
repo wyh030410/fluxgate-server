@@ -1,0 +1,40 @@
+# Root Dependabot config. GitHub reads only this file; the copies under
+# src/*/.github/ belong to the upstream projects and are ignored.
+#
+# src/new-api and src/sub2api are pinned to the upstream revisions recorded in
+# README.md, so routine version bumps are disabled for them
+# (open-pull-requests-limit: 0). Dependabot security updates still open PRs
+# for known vulnerabilities once they are enabled under Settings > Code
+# security. GitHub Actions used by the root workflows get weekly updates.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ['*']
+
+  - package-ecosystem: gomod
+    directories:
+      - /src/new-api
+      - /src/new-api/relaykit
+      - /src/new-api/tokenkit
+      - /src/new-api/pluginkit
+      - /src/sub2api/backend
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+
+  - package-ecosystem: bun
+    directory: /src/new-api/web
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+
+  - package-ecosystem: npm
+    directory: /src/sub2api/frontend
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
