@@ -23,7 +23,9 @@ import { useLayout } from '@/context/layout-provider'
 import { useSidebarView } from '@/hooks/use-sidebar-view'
 import { MOTION_TRANSITION, MOTION_VARIANTS } from '@/lib/motion'
 
+import { useAnnounceSiteNavInSidebar } from '../lib/site-nav-in-sidebar'
 import { NavGroup } from './nav-group'
+import { SidebarSiteNav } from './sidebar-site-nav'
 import { SidebarViewHeader } from './sidebar-view-header'
 
 /**
@@ -47,6 +49,7 @@ export function AppSidebar() {
   const { collapsible, variant } = useLayout()
   const { key, view, navGroups } = useSidebarView()
   const shouldReduce = useReducedMotion()
+  useAnnounceSiteNavInSidebar()
 
   return (
     <Sidebar collapsible={collapsible} variant={variant}>
@@ -69,6 +72,7 @@ export function AppSidebar() {
             ))}
           </motion.div>
         </AnimatePresence>
+        <SidebarSiteNav />
       </SidebarContent>
 
       <SidebarRail />

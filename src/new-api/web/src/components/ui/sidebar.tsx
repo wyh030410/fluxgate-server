@@ -207,7 +207,11 @@ function Sidebar({
           data-sidebar='sidebar'
           data-slot='sidebar'
           data-mobile='true'
-          className='bg-sidebar text-sidebar-foreground pointer-events-auto z-60 w-(--sidebar-width) p-0 [&>button]:hidden'
+          className={cn(
+            'bg-sidebar text-sidebar-foreground pointer-events-auto z-60 w-(--sidebar-width) p-0 [&>button]:hidden',
+            // The sheet is the phone menu: give every entry a 44px tap target.
+            '[&_[data-sidebar=menu-button]]:min-h-11 [&_[data-sidebar=menu-sub-button]]:min-h-11'
+          )}
           style={
             {
               '--sidebar-width': SIDEBAR_WIDTH_MOBILE,
