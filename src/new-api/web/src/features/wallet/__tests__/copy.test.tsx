@@ -74,11 +74,11 @@ it('translates billing history statuses and updates them when the language chang
 })
 
 it.each([
-  { priceRatio: 7.3, paid: '584', saved: '146', full: '146' },
-  { priceRatio: 0.000123, paid: '0.0098', saved: '0.0025', full: '0.0025' },
+  { paymentAmount: 7.3, formatted: '7.3' },
+  { paymentAmount: 0.000123, formatted: '0.0001' },
 ])(
-  'translates recharge presets and minimum amount without changing precision at price ratio $priceRatio',
-  async ({ priceRatio, paid, saved, full }) => {
+  'separates preset units from the localized payment quote $paymentAmount',
+  async ({ paymentAmount, formatted }) => {
     render(
       <I18nextProvider i18n={i18n}>
         <RechargeFormCard
@@ -94,8 +94,7 @@ it.each([
           presetAmounts={[{ value: 100, discount: 0.8 }, { value: 20 }]}
           selectedPreset={null}
           topupAmount={1}
-          paymentAmount={priceRatio}
-          priceRatio={priceRatio}
+          paymentAmount={paymentAmount}
           calculating={false}
           paymentLoading={null}
           redemptionCode=''
@@ -108,20 +107,15 @@ it.each([
         />
       </I18nextProvider>
     )
-    expect(screen.getByRole('button', { name: /^100 / })).toHaveTextContent(
-      `优惠 20%支付 ${paid} • 节省 ${saved}`
-    )
-    expect(screen.getByRole('button', { name: /^20 / })).toHaveTextContent(
-      `支付 ${full}`
-    )
+    expect(screen.getByRole('button', { name: '100 优惠 20%' })).toBeVisible()
+    expect(screen.getByRole('button', { name: '20' })).toBeVisible()
+    expect(screen.getByText('预计支付金额')).toBeVisible()
+    expect(screen.getByText(formatted)).toBeVisible()
     expect(screen.getByPlaceholderText('最低 1')).toBeVisible()
     await act(() => i18n.changeLanguage('en'))
-    expect(screen.getByRole('button', { name: /^100 / })).toHaveTextContent(
-      `20% OFFPay ${paid} • Save ${saved}`
-    )
-    expect(screen.getByRole('button', { name: /^20 / })).toHaveTextContent(
-      `Pay ${full}`
-    )
+    expect(screen.getByRole('button', { name: '100 20% OFF' })).toBeVisible()
+    expect(screen.getByText('Payment quote')).toBeVisible()
+    expect(screen.getByText(formatted)).toBeVisible()
     expect(screen.getByPlaceholderText('Minimum 1')).toBeVisible()
   }
 )

@@ -24,6 +24,7 @@ import { Dialog } from '@/components/dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { useQuotaDisplayUnit } from '@/hooks/use-system-config'
 import {
   formatQuota,
   parseQuotaFromDollars,
@@ -50,6 +51,7 @@ export function TransferDialog({
   transferring,
 }: TransferDialogProps) {
   const { t } = useTranslation()
+  const unit = useQuotaDisplayUnit()
   const currencyConfig = useSystemConfigStore((state) => state.config.currency)
   const minimumQuota = Math.ceil(
     currencyConfig.quotaPerUnit > 0
@@ -126,7 +128,7 @@ export function TransferDialog({
             htmlFor='transfer-amount'
             className='text-muted-foreground text-xs font-medium tracking-wider uppercase'
           >
-            {t('Transfer Amount')}
+            {t('Transfer amount ({{unit}})', { unit })}
           </Label>
           <Input
             id='transfer-amount'

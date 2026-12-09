@@ -77,9 +77,10 @@ export function CreemConfirmDialog({
           <span className='font-medium'>{product.name}</span>
         </div>
         <div className='flex items-center justify-between'>
-          <span className='text-muted-foreground'>{t('Price')}</span>
+          <span className='text-muted-foreground'>{t('Listed price')}</span>
           <span className='text-primary font-medium'>
-            {formatCreemPrice(product.price, product.currency)}
+            {formatCreemPrice(product.price, product.currency)}{' '}
+            {product.currency}
           </span>
         </div>
         <div className='flex items-center justify-between'>

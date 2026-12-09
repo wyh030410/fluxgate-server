@@ -18,6 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useCallback } from 'react'
+import { useTranslation } from 'react-i18next'
 
 import { DEFAULT_LOGO } from '@/lib/constants'
 import { applyFaviconToDom } from '@/lib/dom-utils'
@@ -112,5 +113,22 @@ export function useSystemConfig(options: UseSystemConfigOptions = {}) {
     ...config,
     loading,
     logoLoaded: config.logo === loadedLogoUrl && !!loadedLogoUrl,
+  }
+}
+
+/** Unit used to display account quota, independent of checkout currency. */
+export function useQuotaDisplayUnit() {
+  const { t } = useTranslation()
+  const currency = useSystemConfigStore((state) => state.config.currency)
+
+  switch (currency.quotaDisplayType) {
+    case 'CNY':
+      return t('Chinese yuan (CNY)')
+    case 'CUSTOM':
+      return currency.customCurrencySymbol
+    case 'TOKENS':
+      return t('Raw quota units')
+    case 'USD':
+      return t('US dollars (USD)')
   }
 }

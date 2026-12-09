@@ -26,16 +26,19 @@ import {
   Loading03Icon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
+import { useTranslation } from 'react-i18next'
 import { Toaster as Sonner, type ToasterProps } from 'sonner'
 
 import { useTheme } from '@/context/theme-provider'
 
 const Toaster = (props: ToasterProps) => {
   const { resolvedTheme } = useTheme()
+  const { t } = useTranslation()
 
   return (
     <Sonner
       theme={resolvedTheme}
+      containerAriaLabel={t('Notifications')}
       className='toaster group'
       icons={{
         success: (
@@ -102,6 +105,7 @@ const Toaster = (props: ToasterProps) => {
         } as React.CSSProperties
       }
       {...props}
+      toastOptions={{ closeButtonAriaLabel: t('Close'), ...props.toastOptions }}
     />
   )
 }

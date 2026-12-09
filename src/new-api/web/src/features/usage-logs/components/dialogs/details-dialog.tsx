@@ -371,6 +371,11 @@ function BillingBreakdown(props: {
 
   return (
     <DetailSection label={t('Billing Details')}>
+      {!isTieredExpr && !isPerCall && other.model_ratio != null && (
+        <p className='text-muted-foreground text-xs'>
+          {t('Token prices are per million tokens.')}
+        </p>
+      )}
       {rows.map((row) => (
         <DetailRow key={row.label} label={row.label} value={row.value} mono />
       ))}
@@ -807,7 +812,7 @@ export function DetailsDialog(props: DetailsDialogProps) {
                         )}
                       >
                         {' '}
-                        (FRT: {formatUseTime(other.frt / 1000)})
+                        ({t('First token')} {formatUseTime(other.frt / 1000)})
                       </span>
                     )}
                 </span>
