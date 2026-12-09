@@ -34,24 +34,6 @@ export type PlaygroundParameterControl = {
 
 export const PLAYGROUND_PARAMETER_CONTROLS = [
   {
-    key: 'temperature',
-    labelKey: 'Temperature',
-    descriptionKey: 'Controls randomness and creativity',
-    valueType: 'slider',
-    min: 0.1,
-    max: 1,
-    step: 0.1,
-  },
-  {
-    key: 'top_p',
-    labelKey: 'Top P',
-    descriptionKey: 'Limits token selection to a probability mass',
-    valueType: 'slider',
-    min: 0.1,
-    max: 1,
-    step: 0.1,
-  },
-  {
     key: 'frequency_penalty',
     labelKey: 'Frequency Penalty',
     descriptionKey: 'Reduces repeated wording',

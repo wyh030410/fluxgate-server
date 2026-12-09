@@ -70,8 +70,6 @@ export interface ChatCompletionRequest {
   group?: string
   messages: ChatCompletionMessage[]
   stream: boolean
-  temperature?: number
-  top_p?: number
   max_tokens?: number
   frequency_penalty?: number
   presence_penalty?: number
@@ -121,8 +119,6 @@ export interface ChatCompletionResponse {
 export interface PlaygroundConfig {
   model: string
   group: string
-  temperature: number
-  top_p: number
   max_tokens: number
   frequency_penalty: number
   presence_penalty: number
@@ -131,8 +127,6 @@ export interface PlaygroundConfig {
 }
 
 export interface ParameterEnabled {
-  temperature: boolean
-  top_p: boolean
   max_tokens: boolean
   frequency_penalty: boolean
   presence_penalty: boolean

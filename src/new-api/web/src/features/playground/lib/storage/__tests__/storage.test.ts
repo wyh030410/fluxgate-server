@@ -54,7 +54,7 @@ test('switching accounts isolates config, messages and parameter toggles and pre
   useAuthStore.getState().auth.setUser({ id: 1, username: 'A', role: 1 })
   saveConfig({ model: 'account-a-model' })
   saveMessages(messages)
-  saveParameterEnabled({ temperature: true })
+  saveParameterEnabled({ max_tokens: true })
 
   useAuthStore.getState().auth.reset()
   useAuthStore.getState().auth.setUser({ id: 2, username: 'B', role: 1 })
@@ -63,20 +63,54 @@ test('switching accounts isolates config, messages and parameter toggles and pre
   expect(loadParameterEnabled()).toEqual({})
   saveConfig({ model: 'account-b-model' })
   saveMessages([])
-  saveParameterEnabled({ temperature: false })
+  saveParameterEnabled({ max_tokens: false })
 
   useAuthStore.getState().auth.setUser({ id: 1, username: 'A', role: 1 })
   expect(loadConfig()).toEqual({ model: 'account-a-model' })
   expect(loadMessages()).toEqual(messages)
-  expect(loadParameterEnabled()).toEqual({ temperature: true })
+  expect(loadParameterEnabled()).toEqual({ max_tokens: true })
 
   clearPlaygroundData()
   expect(loadMessages()).toBeNull()
   useAuthStore.getState().auth.setUser({ id: 2, username: 'B', role: 1 })
   expect(loadConfig()).toEqual({ model: 'account-b-model' })
   expect(loadMessages()).toEqual([])
-  expect(loadParameterEnabled()).toEqual({ temperature: false })
+  expect(loadParameterEnabled()).toEqual({ max_tokens: false })
 })
+
+test.each([false, true])(
+  'old account settings discard sampling fields and preserve the remaining options (envelope: %s)',
+  (wrapped) => {
+    useAuthStore.getState().auth.setUser({ id: 1, username: 'A', role: 1 })
+    const legacyConfig = {
+      model: 'qa-model',
+      temperature: 0.4,
+      top_p: 0.8,
+      max_tokens: 321,
+      stream: false,
+    }
+    const legacyToggles = { temperature: true, top_p: true, max_tokens: true }
+    localStorage.setItem(
+      `${STORAGE_KEYS.CONFIG}:1`,
+      JSON.stringify(
+        wrapped ? { version: 1, data: legacyConfig } : legacyConfig
+      )
+    )
+    localStorage.setItem(
+      `${STORAGE_KEYS.PARAMETER_ENABLED}:1`,
+      JSON.stringify(
+        wrapped ? { version: 1, data: legacyToggles } : legacyToggles
+      )
+    )
+
+    expect(loadConfig()).toEqual({
+      model: 'qa-model',
+      max_tokens: 321,
+      stream: false,
+    })
+    expect(loadParameterEnabled()).toEqual({ max_tokens: true })
+  }
+)
 
 test('legacy global data is removed instead of assigned to the first signed-in account', () => {
   localStorage.setItem(
@@ -101,7 +135,7 @@ test('legacy global data is removed instead of assigned to the first signed-in a
 test('storage calls without a signed-in user do not persist shared data', () => {
   saveConfig({ model: 'signed-out-model' })
   saveMessages(messages)
-  saveParameterEnabled({ temperature: true })
+  saveParameterEnabled({ max_tokens: true })
   expect(loadConfig()).toEqual({})
   expect(loadMessages()).toBeNull()
   expect(loadParameterEnabled()).toEqual({})
