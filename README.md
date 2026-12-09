@@ -12,7 +12,7 @@ This repository contains the source code and deployment configuration for `fluxg
 | `deploy/new-api/` | Docker Compose configuration for `/home/ubuntu/new-api/`. |
 | `deploy/sub2api/` | Docker Compose configuration for `/home/ubuntu/sub2api/`. Use the base file and the override together. |
 | `deploy/nginx/` | Site configuration for `/etc/nginx/sites-enabled/fluxgate` and the snippet at `/etc/nginx/snippets/fluxgate-public.conf`. |
-| `docs/` | Operations checklist and `DESKTOP-LOGIN.md`, the Fluxgate Agent desktop login contract implemented in `src/new-api` (endpoints, configuration, deployment). |
+| `docs/` | Operations checklist, `RELEASE.md` (release and rollback runbook) with the `release-log.md` template, and `DESKTOP-LOGIN.md`, the Fluxgate Agent desktop login contract implemented in `src/new-api` (endpoints, configuration, deployment). |
 | `tools/desktop-login-e2e/` | End-to-end test that drives a locally built new-api with the Fluxgate Agent client code. |
 | `tools/contract-check/` | Checks that `docs/DESKTOP-LOGIN.md` lists every desktop route and error reason in `src/new-api`, and optionally reports drift against a `fluxgate_agent` checkout. |
 | `tools/site-check/` | Syntax, JSON and local-asset checks for `web/`. |
@@ -61,6 +61,8 @@ ssh fluxgate 'sudo install -m 644 /tmp/fluxgate-docs.html /var/www/fluxgate/docs
 After changing the Nginx configuration, run `nginx -t` on the server. Reload Nginx only after the check passes.
 
 ### Update an application
+
+Record every production change and know how to undo it before you start: see [docs/RELEASE.md](docs/RELEASE.md) for recording versions, post-release checks, rollback and the release log.
 
 Both applications default to the image digests recorded when this repository was created. To deploy backend or built-in frontend changes, build an image using the upstream Dockerfile in the corresponding `src/` directory. Set `NEW_API_IMAGE` or `SUB2API_IMAGE` to the new image, then run `docker compose config -q` in the corresponding project directory on the server before deploying.
 
