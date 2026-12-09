@@ -35,7 +35,13 @@ import {
   isAssistantMessageFinal,
   isAssistantMessagePending,
 } from '../lib'
-import type { Message, PlaygroundConfig, ParameterEnabled } from '../types'
+import { getRequestedModelReply } from '../lib/streaming/requested-model-reply'
+import type {
+  ChatCompletionRequest,
+  Message,
+  PlaygroundConfig,
+  ParameterEnabled,
+} from '../types'
 import { useStreamRequest } from './use-stream-request'
 
 interface UseChatHandlerOptions {
@@ -243,28 +249,26 @@ export function useChatHandler({
 
   // Send streaming chat request
   const sendStreamingChat = useCallback(
-    (messages: Message[]) => {
+    (payload: ChatCompletionRequest, modelReply: string | undefined) => {
       const generation = requestGenerationRef.current + 1
       requestGenerationRef.current = generation
       abortControllerRef.current?.abort()
       abortControllerRef.current = null
       discardPendingStreamUpdates(generation)
       setIsRequesting(true)
-      const payload = buildChatCompletionPayload(
-        messages,
-        config,
-        parameterEnabled
-      )
       void sendStreamRequest(
         payload,
-        (type, chunk) => handleStreamUpdate(generation, type, chunk),
-        () => handleStreamComplete(generation),
+        (type, chunk) => {
+          if (!modelReply) handleStreamUpdate(generation, type, chunk)
+        },
+        () => {
+          if (modelReply) handleStreamUpdate(generation, 'content', modelReply)
+          handleStreamComplete(generation)
+        },
         (error, errorCode) => handleStreamError(generation, error, errorCode)
       )
     },
     [
-      config,
-      parameterEnabled,
       sendStreamRequest,
       discardPendingStreamUpdates,
       handleStreamUpdate,
@@ -275,12 +279,7 @@ export function useChatHandler({
 
   // Send non-streaming chat request
   const sendNonStreamingChat = useCallback(
-    async (messages: Message[]) => {
-      const payload = buildChatCompletionPayload(
-        messages,
-        config,
-        parameterEnabled
-      )
+    async (payload: ChatCompletionRequest, modelReply: string | undefined) => {
       const generation = requestGenerationRef.current + 1
       const abortController = new AbortController()
 
@@ -311,6 +310,11 @@ export function useChatHandler({
         onMessageUpdate((prev) => {
           if (requestGenerationRef.current !== generation) return prev
           return updateLastAssistantMessage(prev, (message) => {
+            if (modelReply) {
+              return completeAssistantMessage(
+                applyStreamingChunk(message, 'content', modelReply)
+              )
+            }
             const updatedMessage = applyChatCompletionResponse(
               message,
               response
@@ -337,8 +341,6 @@ export function useChatHandler({
       }
     },
     [
-      config,
-      parameterEnabled,
       stopStream,
       discardPendingStreamUpdates,
       onMessageUpdate,
@@ -349,13 +351,19 @@ export function useChatHandler({
   // Send chat request (stream or non-stream based on config)
   const sendChat = useCallback(
     (messages: Message[]) => {
-      if (config.stream) {
-        sendStreamingChat(messages)
+      const payload = buildChatCompletionPayload(
+        messages,
+        config,
+        parameterEnabled
+      )
+      const modelReply = getRequestedModelReply(payload)
+      if (payload.stream) {
+        sendStreamingChat(payload, modelReply)
       } else {
-        sendNonStreamingChat(messages)
+        void sendNonStreamingChat(payload, modelReply)
       }
     },
-    [config.stream, sendStreamingChat, sendNonStreamingChat]
+    [config, parameterEnabled, sendStreamingChat, sendNonStreamingChat]
   )
 
   // Stop generation
