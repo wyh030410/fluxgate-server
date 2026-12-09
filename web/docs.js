@@ -83,7 +83,19 @@
     filter();
   }
 
+  function revealSection(hash) {
+    const heading = document.getElementById(hash.slice(1));
+    const section = heading?.closest('.doc-section');
+    if (!section) return;
+
+    if (section.classList.contains('hidden') && search) search.value = '';
+    setLanguage(chinese.contains(section) ? 'zh' : 'en');
+  }
+
   document.addEventListener('click', (event) => {
+    const anchor = event.target.closest('a[href^="#"]');
+    if (anchor) revealSection(anchor.hash);
+
     const button = event.target.closest('.code button');
     if (!button) return;
     const source = button.parentElement.querySelector('pre');
@@ -100,6 +112,14 @@
   groupSections(chinese);
   groupSections(english);
   setLanguage(localStorage.getItem(languageKey) || 'zh');
+  if (location.hash) {
+    revealSection(location.hash);
+    document.getElementById(location.hash.slice(1))?.scrollIntoView();
+  }
+  window.addEventListener('hashchange', () => {
+    revealSection(location.hash);
+    document.getElementById(location.hash.slice(1))?.scrollIntoView();
+  });
   if (search) search.addEventListener('input', filter);
   if (languageButton) languageButton.addEventListener('click', () => {
     setLanguage(english.classList.contains('hidden') ? 'en' : 'zh');
