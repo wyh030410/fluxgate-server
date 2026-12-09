@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Skeleton } from '@/components/ui/skeleton'
@@ -44,7 +44,9 @@ function PanelHeader(props: {
     <div className='flex flex-col gap-1'>
       <div className='text-sm font-semibold'>{props.title}</div>
       {props.description != null && (
-        <div className='text-muted-foreground text-xs'>{props.description}</div>
+        <div className='text-muted-foreground hidden text-xs sm:block'>
+          {props.description}
+        </div>
       )}
     </div>
   )
@@ -91,7 +93,9 @@ export function PanelWrapper(props: PanelWrapperProps) {
           className={cn(
             'text-muted-foreground flex items-center justify-center px-4 text-sm',
             height,
-            props.contentClassName
+            props.contentClassName,
+            // Phones: an empty panel is a one-line note, not a tall blank card.
+            'max-sm:h-auto max-sm:py-5'
           )}
         >
           {resolvedEmptyMessage}

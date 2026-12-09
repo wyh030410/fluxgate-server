@@ -29,8 +29,22 @@ export const INTERFACE_LANGUAGE_OPTIONS = [
 export type InterfaceLanguageCode =
   (typeof INTERFACE_LANGUAGE_OPTIONS)[number]['code']
 
+/**
+ * Fluxgate's console defaults to Simplified Chinese: it is the language used
+ * when nothing was chosen yet and the fallback for missing translations.
+ */
+export const DEFAULT_INTERFACE_LANGUAGE: InterfaceLanguageCode = 'zhCN'
+
+/**
+ * localStorage key holding the language the user picked. It replaced
+ * i18next's default `i18nextLng`, which also cached the browser-detected
+ * language, so values written before Chinese became the default (for example
+ * `en` from an English-locale phone) no longer apply.
+ */
+export const INTERFACE_LANGUAGE_STORAGE_KEY = 'fluxgate:language'
+
 export function normalizeInterfaceLanguage(value?: string | null): string {
-  if (!value) return 'en'
+  if (!value) return DEFAULT_INTERFACE_LANGUAGE
 
   let normalized = value.trim().replaceAll('_', '-').toLowerCase()
   if (
@@ -47,7 +61,7 @@ export function normalizeInterfaceLanguage(value?: string | null): string {
 
   return INTERFACE_LANGUAGE_OPTIONS.some((lang) => lang.code === normalized)
     ? normalized
-    : 'en'
+    : DEFAULT_INTERFACE_LANGUAGE
 }
 
 /**

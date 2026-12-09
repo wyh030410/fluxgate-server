@@ -336,7 +336,11 @@ export function Dashboard() {
               <Tabs value={activeSection} onValueChange={handleSectionChange}>
                 <TabsList className='max-w-full flex-wrap justify-start group-data-horizontal/tabs:h-auto'>
                   {visibleSections.map((section) => (
-                    <TabsTrigger key={section} value={section}>
+                    <TabsTrigger
+                      key={section}
+                      value={section}
+                      className='max-sm:min-h-10 max-sm:px-3'
+                    >
                       {t(SECTION_META[section].titleKey)}
                     </TabsTrigger>
                   ))}
@@ -346,7 +350,7 @@ export function Dashboard() {
               <div />
             )}
             {sectionActions != null && (
-              <div className='flex shrink-0 flex-wrap items-center gap-1.5 sm:gap-2'>
+              <div className='flex shrink-0 flex-wrap items-center gap-1.5 sm:gap-2 max-sm:[&_button]:min-h-11 max-sm:[&_button]:min-w-11'>
                 {sectionActions}
               </div>
             )}

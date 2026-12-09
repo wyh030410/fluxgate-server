@@ -23,7 +23,14 @@ import {
   createRouter,
   RouterProvider,
 } from '@tanstack/react-router'
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
+import {
+  act,
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -117,14 +124,41 @@ describe('overview setup guide', () => {
     ).toEqual(['Overview', 'Usage at a glance'])
     expect(screen.queryByText('Setup guide complete')).not.toBeInTheDocument()
     expect(screen.queryByText('Setup progress: 3/3')).not.toBeInTheDocument()
-    for (const name of ['API Keys', 'Channels', 'Usage Logs', 'Pricing']) {
-      expect(screen.queryByRole('button', { name })).not.toBeInTheDocument()
+    // From md up the sidebar covers navigation, so the only quick actions are
+    // the phone-only navigation (hidden at md and wider).
+    const phoneActions = screen.getByRole('navigation', {
+      name: 'Quick actions',
+    })
+    expect(phoneActions).toHaveClass('md:hidden')
+    for (const name of ['API Keys', 'Usage Logs', 'Model Plaza']) {
+      expect(screen.getAllByRole('button', { name })).toEqual([
+        within(phoneActions).getByRole('button', { name }),
+      ])
     }
     const panel = document.getElementById(
       toggle.getAttribute('aria-controls') ?? ''
     )
     expect(panel).toBeInTheDocument()
     expect(panel).not.toBeVisible()
+  })
+
+  it('gives phone quick actions and the guide toggle a 44px minimum tap target for a regular user', async () => {
+    await renderOverview()
+
+    const toggle = await screen.findByRole('button', { name: 'Setup guide' })
+    expect(toggle).toHaveClass('min-h-11')
+    const phoneActions = screen.getByRole('navigation', {
+      name: 'Quick actions',
+    })
+    const actions = within(phoneActions).getAllByRole('button')
+    expect(actions.map((action) => action.textContent)).toEqual([
+      'API Keys',
+      'Usage Logs',
+      'Model Plaza',
+    ])
+    for (const action of actions) {
+      expect(action).toHaveClass('h-12')
+    }
   })
 
   it('toggles the completed guide with the keyboard and restores focus after hiding it', async () => {
@@ -191,7 +225,17 @@ describe('overview setup guide', () => {
     expect(
       screen.getByText('Setup guide is collapsed. Expand it anytime.')
     ).toBeVisible()
-    expect(screen.getByRole('button', { name: 'API Keys' })).toBeVisible()
+    const phoneActions = screen.getByRole('navigation', {
+      name: 'Quick actions',
+    })
+    const bannerAction = screen
+      .getAllByRole('button', { name: 'API Keys' })
+      .find((button) => !phoneActions.contains(button))
+    expect(bannerAction).toBeVisible()
+    expect(bannerAction).toHaveClass('md:inline-flex')
+    expect(
+      within(phoneActions).getByRole('button', { name: 'API Keys' })
+    ).toBeVisible()
     expect(
       screen.queryByRole('button', { name: 'Setup guide' })
     ).not.toBeInTheDocument()
