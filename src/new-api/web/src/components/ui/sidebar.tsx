@@ -207,7 +207,12 @@ function Sidebar({
           data-sidebar='sidebar'
           data-slot='sidebar'
           data-mobile='true'
-          className='bg-sidebar text-sidebar-foreground pointer-events-auto z-60 w-(--sidebar-width) p-0 [&>button]:hidden'
+          className={cn(
+            'bg-sidebar text-sidebar-foreground pointer-events-auto z-60 w-(--sidebar-width) p-0 [&>button]:hidden',
+            // On phones the sheet is the only menu: 44px tap targets. Same
+            // breakpoint as the Fluxgate header (FLUXGATE_PHONE_QUERY).
+            '[@media(max-width:760px)]:[&_[data-sidebar=menu-button]]:min-h-11 [@media(max-width:760px)]:[&_[data-sidebar=menu-sub-button]]:min-h-11'
+          )}
           style={
             {
               '--sidebar-width': SIDEBAR_WIDTH_MOBILE,
