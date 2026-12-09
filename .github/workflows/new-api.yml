@@ -1,0 +1,100 @@
+name: new-api
+
+# Runs the vendored new-api's own checks from the repository root. The
+# workflows under src/new-api/.github/ are never run by GitHub (only the root
+# .github/workflows/ directory is), so this is where new-api is tested.
+on:
+  pull_request:
+    paths:
+      - 'src/new-api/**'
+      - '.github/workflows/new-api.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'src/new-api/**'
+      - '.github/workflows/new-api.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: new-api-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: new-api backend (vet, build, test)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      GOWORK: 'off'
+    defaults:
+      run:
+        working-directory: src/new-api
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: src/new-api/go.mod
+          cache-dependency-path: |
+            src/new-api/go.sum
+            src/new-api/relaykit/go.sum
+            src/new-api/tokenkit/go.sum
+            src/new-api/pluginkit/go.sum
+
+      # main.go embeds web/dist; the backend checks do not need a real build.
+      - name: Create frontend embed placeholder
+        run: mkdir -p web/dist && touch web/dist/index.html
+
+      - name: gofmt (changed Go files only)
+        if: github.event_name == 'pull_request'
+        working-directory: .
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          files=$(git diff --name-only --diff-filter=AM "$BASE_SHA" HEAD -- 'src/new-api/*.go' || true)
+          [ -z "$files" ] && { echo "no changed Go files"; exit 0; }
+          bad=$(echo "$files" | xargs gofmt -l)
+          if [ -n "$bad" ]; then echo "::error::run gofmt -w on:"; echo "$bad"; exit 1; fi
+
+      - name: go vet (root, relaykit, tokenkit, pluginkit)
+        run: |
+          go vet ./...
+          for m in relaykit tokenkit pluginkit; do (cd "$m" && go vet ./...); done
+
+      - name: go build
+        run: |
+          go build ./...
+          for m in relaykit tokenkit pluginkit; do (cd "$m" && go build ./...); done
+
+      - name: Desktop login contract tests
+        run: go test -count=1 ./router/ -run 'Desktop|AccessTokenRouteRules'
+
+      - name: go test (all modules)
+        run: make test
+
+  frontend:
+    name: new-api web (typecheck, test)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: src/new-api/web
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: '1.4.4'
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Typecheck
+        run: bun check -b
+
+      - name: Test
+        run: bun run test
