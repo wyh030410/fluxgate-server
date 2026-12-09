@@ -14,6 +14,33 @@ This repository contains the source code and deployment configuration for `fluxg
 | `deploy/nginx/` | Site configuration for `/etc/nginx/sites-enabled/fluxgate` and the snippet at `/etc/nginx/snippets/fluxgate-public.conf`. |
 | `docs/` | Operations checklist and `DESKTOP-LOGIN.md`, the Fluxgate Agent desktop login contract implemented in `src/new-api` (endpoints, configuration, deployment). |
 | `tools/desktop-login-e2e/` | End-to-end test that drives a locally built new-api with the Fluxgate Agent client code. |
+| `tools/contract-check/` | Checks that `docs/DESKTOP-LOGIN.md` lists every desktop route and error reason in `src/new-api`, and optionally reports drift against a `fluxgate_agent` checkout. |
+| `tools/site-check/` | Syntax, JSON and local-asset checks for `web/`. |
+| `tools/deploy-check/` | `docker compose config` and `nginx -t` for `deploy/`, without a server. |
+| `.github/workflows/` | CI. The workflows under `src/*/.github/` are upstream copies; GitHub does not run them. |
+
+## Checks and CI
+
+GitHub Actions runs these on every pull request and on pushes to `main`:
+
+| Workflow | Runs when | What it checks |
+| --- | --- | --- |
+| `repo checks` | always | `node --test 'tools/**/*.test.mjs'` (desktop contract, `web/`), `tools/deploy-check/check.sh`, actionlint |
+| `new-api` | `src/new-api/**` changes | gofmt on changed files, `go vet`, `go build`, desktop login tests, `make test`; web `bun check -b` and `bun run test` |
+| `security` | always; weekly | gitleaks on the new commits; govulncheck on both Go modules (weekly or manual) |
+
+Run the same checks locally from the repository root:
+
+```sh
+node --test 'tools/**/*.test.mjs'          # Node 22+; no install step
+sh tools/deploy-check/check.sh             # needs Docker
+(cd src/new-api && mkdir -p web/dist && touch web/dist/index.html && go vet ./... && make test)
+(cd src/new-api/web && bun install --frozen-lockfile && bun check -b && bun run test)
+```
+
+When you add or change a desktop route or error reason in `src/new-api`, update the Endpoints table or the reason list in `docs/DESKTOP-LOGIN.md` in the same pull request; the contract check fails otherwise. To compare with the client, set `FLUXGATE_AGENT_DIR=<fluxgate_agent checkout>` when running the Node tests.
+
+`src/sub2api` is unmodified upstream code and has no CI job here; add one when Fluxgate starts changing it.
 
 ## Maintenance
 
