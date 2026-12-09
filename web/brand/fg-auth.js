@@ -8,7 +8,7 @@
   window.__fgAuthLoaded = true;
 
   var D = document, root = D.documentElement;
-  var CACHE_KEY = 'fg-auth-profile', POPPED_KEY = 'fg-login-popped';
+  var CACHE_KEY = 'fg-auth-profile';
   var LOCK_NAME = 'new-api:auth-refresh', COUNTDOWN = 5000;
   var isHome = !!D.querySelector('meta[name="fluxgate-page"][content="static-home"]');
   var isStaticPage = location.pathname === '/' || location.pathname === '/models.html' || location.pathname === '/docs.html';
@@ -871,20 +871,7 @@
   D.addEventListener('fg-nav-ready', initHeader);
   /* Cookies have no change event; keep a disappeared session hint from leaving a stale profile visible. */
   setInterval(syncSessionHint, 15000);
-  if (isHome) {
-    onReady(function () {
-      var popped = false;
-      try { popped = sessionStorage.getItem(POPPED_KEY) === '1'; } catch (e) { popped = true; }
-      if (popped || hasSession()) return;
-      whenGateGone(function () {
-        setTimeout(function () {
-          if (hasSession() || S.open || S.pending) return;
-          try { sessionStorage.setItem(POPPED_KEY, '1'); } catch (e) {}
-          show({});
-        }, 600);
-      });
-    });
-  } else if (labelFor(location.pathname) && !hasSession()) {
+  if (!isHome && labelFor(location.pathname) && !hasSession()) {
     openGate(location.pathname + location.search + location.hash);
   }
 })();
