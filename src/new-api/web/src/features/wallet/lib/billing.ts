@@ -62,7 +62,9 @@ export const PAYMENT_METHOD_NAMES: Record<string, string> = {
   stripe: 'Stripe',
   alipay: 'Alipay',
   wxpay: 'WeChat Pay',
+  creem: 'Creem',
   waffo: 'Waffo',
+  waffo_pancake: 'Waffo Pancake',
 }
 
 /**
@@ -74,6 +76,23 @@ export function getPaymentMethodName(
 ): string {
   const name = PAYMENT_METHOD_NAMES[method] || method
   return t ? t(name) : name
+}
+
+// Translate known gateway labels without rewriting merchant-defined names.
+export function translatePaymentMethodName(
+  name: string,
+  t: (key: string) => string
+): string {
+  switch (name) {
+    case 'Alipay':
+      return t('Alipay')
+    case 'WeChat Pay':
+      return t('WeChat Pay')
+    case 'Waffo (Global Payment)':
+      return t('Waffo (Global Payment)')
+    default:
+      return name
+  }
 }
 
 /**

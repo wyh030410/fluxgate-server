@@ -174,12 +174,18 @@ function buildCurlCommand(args: {
   endpoint: string
   apiKey: string
   model: string
+  prompt: string
 }): string {
+  const payload = JSON.stringify({
+    model: args.model,
+    messages: [{ role: 'user', content: args.prompt }],
+  })
+  const shellPayload = payload.replaceAll("'", "'\\''")
   return [
     `curl ${args.endpoint} \\`,
     '  -H "Content-Type: application/json" \\',
     `  -H "Authorization: Bearer ${args.apiKey}" \\`,
-    `  -d '{"model":"${args.model}","messages":[{"role":"user","content":"Say hello in one sentence."}]}'`,
+    `  -d '${shellPayload}'`,
   ].join('\n')
 }
 
@@ -290,6 +296,7 @@ function RequestPreview(props: {
     endpoint: props.example.endpoint,
     apiKey: props.example.displayKey,
     model: props.example.model,
+    prompt: t('Say hello in one sentence.'),
   })
   const previewLines = previewCurl.split('\n')
   const handleCopyRequest = async () => {
@@ -308,6 +315,7 @@ function RequestPreview(props: {
         endpoint: props.example.endpoint,
         apiKey: `sk-${key}`,
         model: props.example.model,
+        prompt: t('Say hello in one sentence.'),
       })
       const copied = await copyToClipboard(realCurl)
       if (copied) {

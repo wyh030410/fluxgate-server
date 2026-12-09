@@ -67,7 +67,8 @@ export function CreemProductsSection({
               {t('Quota')}: {formatNumber(product.quota)}
             </div>
             <div className='text-primary text-lg font-semibold'>
-              {formatCreemPrice(product.price, product.currency)}
+              {formatCreemPrice(product.price, product.currency)}{' '}
+              {product.currency}
             </div>
           </CardContent>
         </Card>
