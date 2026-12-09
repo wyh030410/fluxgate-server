@@ -13,7 +13,7 @@
 <style>
 :root{--ink:var(--fg-text);--deep:var(--fg-code);--teal:var(--fg-accent);--soft:var(--fg-muted);--line:var(--fg-line);--serif:"Noto Serif SC","Source Han Serif SC","Songti SC",Georgia,serif;--mono:"JetBrains Mono",ui-monospace,Consolas,monospace}
 *{box-sizing:border-box}
-html{scroll-behavior:smooth;scroll-padding-top:72px}
+html{scroll-padding-top:72px}
 body{margin:0;background:var(--fg-bg);color:var(--ink);font:16px/1.7 Inter,"PingFang SC","Microsoft YaHei",sans-serif}
 a{color:inherit}
 :focus-visible{outline:2px solid var(--teal);outline-offset:2px}
@@ -26,7 +26,9 @@ a{color:inherit}
 nav.toc{position:sticky;top:72px;align-self:start;font-size:15px}
 nav.toc a{display:block;padding:5px 0 5px 14px;border-left:2px solid var(--line);color:var(--soft);text-decoration:none}
 nav.toc a:hover,nav.toc a.on{color:var(--ink);border-left-color:var(--teal)}
-main{max-width:46em}
+main{max-width:46em;min-width:0;overflow-wrap:anywhere}
+summary{cursor:pointer;margin-bottom:12px}
+@media (min-width:821px){.doc-section h2{scroll-margin-top:40px}}
 h1{font:600 40px/1.2 var(--serif);margin:0 0 12px}
 .lede{font-size:18px;color:var(--soft);margin:0 0 8px}
 h2{font:600 26px/1.25 var(--serif);margin:72px 0 12px}
@@ -51,7 +53,7 @@ td:first-child{white-space:nowrap;font-family:var(--mono);font-size:14px}
 <div id="fg-nav"></div>
 <div class="page">
 <nav class="toc" aria-label="&#26412;&#39029;&#30446;&#24405;">
-  <a href="#start">&#24320;&#22987;&#20351;&#29992;</a><a href="#first">&#21457;&#31532;&#19968;&#20010;&#35831;&#27714;</a><a href="#sdk">&#29992; SDK &#35843;&#29992;</a><a href="#claude">Claude Code</a><a href="#memory">保存项目记忆</a><a href="#stream">&#27969;&#24335;&#36755;&#20986;</a><a href="#models">&#21487;&#29992;&#27169;&#22411;</a><a href="#billing">&#35745;&#36153;&#21644;&#29992;&#37327;</a><a href="#errors">&#24120;&#35265;&#38169;&#35823;</a>
+  <a href="#start">零基础 API 快速入门</a><a href="#first">&#21457;&#31532;&#19968;&#20010;&#35831;&#27714;</a><a href="#models">&#21487;&#29992;&#27169;&#22411;</a><a href="#billing">&#35745;&#36153;&#21644;&#29992;&#37327;</a><a href="#errors">&#24120;&#35265;&#38169;&#35823;</a><a href="#sdk">&#29992; SDK &#35843;&#29992;</a><a href="#claude">Claude Code</a><a href="#memory">保存项目记忆</a><a href="#stream">&#27969;&#24335;&#36755;&#20986;</a>
 </nav>
 <main>
 <div class="docs-toolbar"><input id="search" class="doc-search" type="search" placeholder="搜索文档 / Search" aria-label="搜索文档"><button id="lang" class="lang" type="button">EN</button></div>
@@ -59,23 +61,83 @@ td:first-child{white-space:nowrap;font-family:var(--mono);font-size:14px}
 <h1>&#25991;&#26723;</h1>
 <p class="lede">Fluxgate 提供 OpenAI 与 Anthropic 兼容接口。创建个人 API Key 后，即可在 SDK、常见客户端或 Claude Code 中使用。</p>
 
-<h2 id="start">&#24320;&#22987;&#20351;&#29992;</h2>
+<p><a href="#start">第一次用 API？从零基础快速入门开始</a></p>
+
+<h2 id="start">零基础 API 快速入门</h2>
+<p>把 API 想成外卖下单。服务地址是店铺地址，模型是你点的那道菜，API 密钥像一张和你账户绑定的付款卡。你把问题写进订单发过去，服务就把模型的回答送回来。谁拿到你的密钥，谁就可能用你的账户产生费用。</p>
+
+<h3>1. 登录，进入控制台</h3>
 <ol>
-  <li><a href="/sign-up">&#27880;&#20876;&#36134;&#21495;</a>&#24182;&#30331;&#24405;&#12290;</li>
-  <li>&#36827;&#20837;<a href="/keys">&#20196;&#29260;&#39029;</a>&#65292;&#26032;&#24314;&#19968;&#20010; API &#23494;&#38053;&#12290;&#23494;&#38053;&#20197; <code>sk-</code> &#24320;&#22836;&#65292;&#21482;&#22312;&#20320;&#30340;&#26381;&#21153;&#31471;&#20351;&#29992;&#65292;&#19981;&#35201;&#20889;&#36827;&#32593;&#39029;&#25110;&#20844;&#24320;&#30340;&#20195;&#30721;&#20179;&#24211;&#12290;</li>
-  <li>&#25226;&#25509;&#21475;&#22320;&#22336;&#35774;&#20026; <code>https://fluxgate.tech/v1</code>&#65292;&#25226;&#23494;&#38053;&#25442;&#25104;&#21018;&#21019;&#24314;&#30340;&#37027;&#20010;&#12290;</li>
+  <li>没有账号就先<a href="/sign-up">注册</a>，已有账号就直接<a href="/login">登录</a>。</li>
+  <li>登录后打开<a href="/dashboard">控制台</a>。如果只想先看看模型怎样回答，可以打开<a href="/playground">操练场</a>，选模型，写一句话并发送。操练场使用当前的登录会话，可能产生用量。要验证自己的 API 密钥，请继续下面的步骤。</li>
 </ol>
 
-<h2 id="first">&#21457;&#31532;&#19968;&#20010;&#35831;&#27714;</h2>
-<p>&#25226; <code>sk-&#20320;&#30340;&#23494;&#38053;</code> &#25442;&#25104;&#20320;&#30340;&#23494;&#38053;&#65292;&#25226; <code>&#27169;&#22411;&#21517;&#31216;</code> &#25442;&#25104;&#25511;&#21046;&#21488;&#37324;&#26174;&#31034;&#30340;&#27169;&#22411;&#21517;&#12290;</p>
-<div class="code"><b>curl</b><button type="button" data-ok="&#24050;&#22797;&#21046;">&#22797;&#21046;</button><pre>curl https://fluxgate.tech/v1/chat/completions \
-  -H "Authorization: Bearer sk-&#20320;&#30340;&#23494;&#38053;" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "model": "&#27169;&#22411;&#21517;&#31216;",
-    "messages": [{"role": "user", "content": "&#20320;&#22909;"}]
-  }'</pre></div>
-<p>&#22238;&#22797;&#22312;&#36820;&#22238;&#32467;&#26524;&#30340; <code>choices[0].message.content</code> &#37324;&#12290;</p>
+<h3>2. 创建密钥，复制服务地址</h3>
+<ol>
+  <li>打开<a href="/keys">令牌</a>，点「创建 API 密钥」。起一个方便在日志里认出来的名字，比如「第一次 API 测试」。检查所选分组、额度和模型限制，然后保存。</li>
+  <li>在新密钥那一行的操作菜单里点「复制密钥」。保留开头的 <code>sk-</code>，把完整密钥存进自己的密码管理器。避免把密钥贴进聊天、网页表单、截图或代码仓库。如果泄露，在令牌页禁用或删除旧密钥，重新创建一个。</li>
+  <li>还在令牌页，点「API 地址」，用对应行的复制按钮复制实际服务地址。去掉末尾的斜线。如果已经以 <code>/v1</code> 结尾，直接用作下面的 <code>BASE_URL</code>。否则在末尾加一次 <code>/v1</code>。</li>
+</ol>
+
+<h2 id="first">发第一个请求</h2>
+<p>Fluxgate 的文档页没有发送请求的按钮，站内操练场也没有填写自建密钥的入口。用自己的密钥发请求，推荐在自己的电脑上用 <a href="https://www.usebruno.com/downloads">Bruno 桌面版</a>。下面只需点按钮、填几项，无需写程序。示例里的 <code>BASE_URL</code> 和 <code>MODEL_ID</code> 都要换成你自己的值。</p>
+
+<h3>3. 用同一把密钥查模型</h3>
+<ol>
+  <li>安装并打开 Bruno，点标签栏的「+」新建临时请求，选 HTTP。请求方法选 <code>GET</code>，地址填 <code>BASE_URL/models</code>，其中 <code>BASE_URL</code> 换成上一步整理好的地址。</li>
+  <li>打开「Auth」，选「Bearer」，在 Token 框贴入完整密钥。工具会自动加上 <code>Bearer</code>。密钥只填在这个本地请求里，操作完关闭临时标签，别保存或导出带密钥的请求。</li>
+  <li>点「Send」。返回的 <code>data</code> 是这把密钥能看到的列表。选一个同时在<a href="/models.html">模型广场</a>支持对话的模型，原样复制其 <code>id</code>，包括大小写和符号。如果列表为空或找不到对话模型，先核对令牌分组、模型限制和账户权限。</li>
+</ol>
+
+<h3>4. 发一句短消息</h3>
+<ol>
+  <li>继续用同一个请求标签，保留 Auth 设置，把方法改成 <code>POST</code>，地址改成 <code>BASE_URL/chat/completions</code>。</li>
+  <li>打开「Body」，选择「JSON」，粘贴下面的内容，把 <code>MODEL_ID</code> 换成刚复制的 <code>id</code>，保留外面的双引号。JSON 请求使用 <code>Content-Type: application/json</code>，可在 Headers（请求头）里核对。</li>
+  <li>点一次「Send」，等右侧返回结果。</li>
+</ol>
+<div class="code"><b>JSON</b><button type="button" data-ok="已复制">复制</button><pre>{
+  "model": "MODEL_ID",
+  "messages": [
+    {
+      "role": "user",
+      "content": "请回复一句你好"
+    }
+  ]
+}</pre></div>
+
+<h3>5. 看懂结果</h3>
+<p>看到 <code>200 OK</code> 后，在返回的 JSON 里展开 <code>choices</code> 的第一项，再展开 <code>message</code>，<code>content</code> 就是回复文字。写成一行就是 <code>choices[0].message.content</code>。如果返回了 <code>usage</code>，其中的 <code>prompt_tokens</code> 和 <code>completion_tokens</code> 分别是输入和输出的用量，单位是 token（模型处理文字的小单位）。实际扣费请看<a href="#billing">计费和用量</a>。有报错时先看<a href="#errors">常见错误</a>。</p>
+
+<details>
+  <summary>备选：用终端发送（macOS / Linux 的 Bash 或 Zsh）</summary>
+  <p>打开终端，先执行下面整行。出现提示后粘贴密钥并按回车。输入时不会回显。</p>
+  <div class="code"><b>终端</b><button type="button" data-ok="已复制">复制</button><pre>printf "请输入 API 密钥："; read -rs FLUXGATE_API_KEY; printf "\n"</pre></div>
+  <p>替换 <code>BASE_URL</code> 后执行下面的命令，从 <code>data</code> 里选择可用的对话模型并复制它的 <code>id</code>。</p>
+  <div class="code"><b>终端</b><button type="button" data-ok="已复制">复制</button><pre>printf 'Authorization: Bearer %s\n' "$FLUXGATE_API_KEY" |
+  curl -sS -i -H @- "BASE_URL/models"</pre></div>
+  <p>再替换下方的 <code>BASE_URL</code> 和 <code>MODEL_ID</code>，执行整段。第一行响应显示请求状态，下面的 JSON 里可查看回复。用完关闭终端，或运行 <code>unset FLUXGATE_API_KEY</code> 清掉这次输入的密钥。</p>
+  <div class="code"><b>终端</b><button type="button" data-ok="已复制">复制</button><pre>printf 'Authorization: Bearer %s\n' "$FLUXGATE_API_KEY" |
+  curl -sS -i -H @- "BASE_URL/chat/completions" \
+    -H "Content-Type: application/json" \
+    -d '{"model":"MODEL_ID","messages":[{"role":"user","content":"请回复一句你好"}]}'</pre></div>
+</details>
+
+<h2 id="models">可用模型</h2>
+<p>在<a href="/models.html">模型广场</a>查看模型和标价。要确认自己的密钥可以选哪些模型，按<a href="#first">第 3 步</a>发送 <code>GET /v1/models</code>，使用返回列表里的 <code>id</code>。</p>
+
+<h2 id="billing">计费和用量</h2>
+<p>发请求前，在<a href="/models.html">模型广场</a>查看对应模型和分组的当前标价。输入和输出可分别计费，有些模型也区分缓存。请求后打开控制台的<a href="/usage-logs">使用日志</a>，按发送时间、模型和令牌名称找那条记录，查看输入输出用量和实际扣费。账户余额可以在<a href="/wallet">钱包</a>查看。</p>
+
+<h2 id="errors">常见错误</h2>
+<p>先看 HTTP 状态码（工具显示的三位数字），再读返回里的 <code>error.message</code>（如果有）。</p>
+<ul>
+  <li><b>400</b>：核对 Body 选的是 JSON，且 <code>model</code>、<code>messages</code> 和双引号都在。</li>
+  <li><b>401</b>：确认密钥完整、未过期或禁用，开头的 <code>sk-</code> 还在，Auth 类型是 Bearer。</li>
+  <li><b>403</b>：按错误信息检查账号余额、密钥额度、分组、模型限制和 IP 限制。</li>
+  <li><b>404 或返回网页</b>：核对复制的 API 地址，以及 <code>/v1</code> 是否只出现一次。发对话用 <code>POST /v1/chat/completions</code>，查模型用 <code>GET /v1/models</code>。</li>
+  <li><b>429</b>：请求过于频繁，等一会儿再发一次。</li>
+  <li><b>5xx 或超时</b>：先去使用日志确认有没有记录，再过一会儿试一次。反复失败时，将请求时间、模型和脱敏后的错误信息发给站点管理员。</li>
+</ul>
 
 <h2 id="sdk">&#29992; SDK &#35843;&#29992;</h2>
 <p>&#30452;&#25509;&#20351;&#29992; OpenAI &#23448;&#26041; SDK&#65292;&#21021;&#22987;&#21270;&#26102;&#25351;&#23450;&#25509;&#21475;&#22320;&#22336;&#12290;</p>
@@ -163,25 +225,6 @@ for chunk in stream:
     if chunk.choices and chunk.choices[0].delta.content:
         print(chunk.choices[0].delta.content, end="")</pre></div>
 
-<h2 id="models">&#21487;&#29992;&#27169;&#22411;</h2>
-<p>&#30446;&#21069;&#21482;&#25552;&#20379; Claude &#31995;&#21015;&#27169;&#22411;&#65292;&#20854;&#20182;&#21378;&#21830;&#26242;&#26410;&#24320;&#36890;&#12290;&#20320;&#30340;&#23494;&#38053;&#33021;&#35843;&#29992;&#21738;&#20123;&#27169;&#22411;&#65292;&#29992;&#19979;&#38754;&#30340;&#35831;&#27714;&#26597;&#30475;&#65292;&#36820;&#22238;&#30340; <code>id</code> &#23601;&#26159;&#35831;&#27714;&#37324;&#35201;&#22635;&#30340;&#27169;&#22411;&#21517;&#12290;</p>
-<div class="code"><b>curl</b><button type="button" data-ok="&#24050;&#22797;&#21046;">&#22797;&#21046;</button><pre>curl https://fluxgate.tech/v1/models \
-  -H "Authorization: Bearer sk-&#20320;&#30340;&#23494;&#38053;"</pre></div>
-
-<h2 id="billing">&#35745;&#36153;&#21644;&#29992;&#37327;</h2>
-<p>&#25353;&#23454;&#38469;&#29992;&#37327;&#25187;&#36153;&#65292;&#27809;&#26377;&#26376;&#36153;&#12290;&#36755;&#20837;&#21644;&#36755;&#20986;&#20998;&#21035;&#35745;&#20215;&#65292;&#21333;&#20215;&#20197;&#25511;&#21046;&#21488;&#26174;&#31034;&#30340;&#20026;&#20934;&#12290;&#27599;&#27425;&#35843;&#29992;&#29992;&#20102;&#21738;&#20010;&#27169;&#22411;&#12289;&#22810;&#23569; tokens&#12289;&#25187;&#20102;&#22810;&#23569;&#39069;&#24230;&#65292;&#37117;&#21487;&#20197;&#22312;&#25511;&#21046;&#21488;&#30340;&#26085;&#24535;&#39029;&#26597;&#21040;&#12290;</p>
-
-<h2 id="errors">&#24120;&#35265;&#38169;&#35823;</h2>
-<table>
-  <tr><th>&#29366;&#24577;&#30721;</th><th>&#21407;&#22240;</th><th>&#24590;&#20040;&#22788;&#29702;</th></tr>
-  <tr><td>401</td><td>&#23494;&#38053;&#26080;&#25928;&#12289;&#24050;&#21024;&#38500;&#25110;&#24050;&#36807;&#26399;&#12290;</td><td>&#26816;&#26597;&#35831;&#27714;&#22836;&#26159;&#19981;&#26159; <code>Authorization: Bearer sk-...</code>&#65292;&#25110;&#22312;&#25511;&#21046;&#21488;&#26032;&#24314;&#19968;&#20010;&#23494;&#38053;&#12290;</td></tr>
-  <tr><td>403</td><td>&#23494;&#38053;&#39069;&#24230;&#29992;&#23436;&#65292;&#25110;&#27809;&#26377;&#26435;&#38480;&#35843;&#29992;&#36825;&#20010;&#27169;&#22411;&#12290;</td><td>&#22312;&#25511;&#21046;&#21488;&#26597;&#30475;&#23494;&#38053;&#30340;&#39069;&#24230;&#21644;&#21487;&#29992;&#27169;&#22411;&#12290;</td></tr>
-  <tr><td>404</td><td>&#22320;&#22336;&#20889;&#38169;&#20102;&#12290;</td><td>&#25509;&#21475;&#22320;&#22336;&#24212;&#20197; <code>/v1</code> &#32467;&#23614;&#65292;&#20363;&#22914; <code>/v1/chat/completions</code>&#12290;</td></tr>
-  <tr><td>429</td><td>&#35831;&#27714;&#22826;&#39057;&#32321;&#12290;</td><td>&#38477;&#20302;&#24182;&#21457;&#65292;&#31245;&#31561;&#20877;&#35797;&#12290;</td></tr>
-  <tr><td>5xx</td><td>&#27169;&#22411;&#26242;&#26102;&#19981;&#21487;&#29992;&#12290;</td><td>&#31245;&#21518;&#37325;&#35797;&#65307;&#25345;&#32493;&#20986;&#29616;&#35831;&#32852;&#31995;&#31449;&#28857;&#31649;&#29702;&#21592;&#12290;</td></tr>
-</table>
-<p>&#38169;&#35823;&#30340;&#20855;&#20307;&#35828;&#26126;&#22312;&#36820;&#22238;&#32467;&#26524;&#30340; <code>error.message</code> &#37324;&#12290;</p>
-
 <h2 id="codex">Codex CLI</h2>
 <p>Codex CLI 可使用 OpenAI 兼容接口。请在自己的终端会话中设置地址和个人 API Key；不要把密钥写进仓库、截图或共享的 shell 配置。</p>
 <div class="code"><b>PowerShell</b><button type="button" data-ok="已复制">复制</button><pre>$env:OPENAI_BASE_URL = "https://YOUR-DOMAIN/v1"
@@ -200,6 +243,7 @@ gemini</pre></div>
 </div>
 <div id="en-doc" class="doc-language hidden">
 <h1>Documentation</h1>
+<p><a href="#start" lang="zh-CN">零基础 API 快速入门（中文）</a></p>
 <p class="lede">Fluxgate provides OpenAI- and Anthropic-compatible APIs. Create a personal API key, then use it with an SDK, a desktop client, or a coding CLI.</p>
 
 <h2 id="en-start">Get started</h2><ol><li><a href="/sign-up">Create an account</a> and sign in.</li><li>Open <a href="/keys">API keys</a> and create an API key. Keys begin with <code>sk-</code>; use them only on a trusted machine or server.</li><li>Use <code>https://YOUR-DOMAIN/v1</code> as the OpenAI-compatible base URL and replace <code>sk-xxxx</code> with your own key.</li></ol>
@@ -239,6 +283,6 @@ for chunk in stream:
 </main>
 </div>
 <script src="/theme.js"></script>
-<script src="/docs.js"></script>
+<script src="/docs.js?v=2"></script>
 </body>
 </html>
