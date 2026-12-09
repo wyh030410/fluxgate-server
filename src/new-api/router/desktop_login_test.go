@@ -12,11 +12,13 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/assert"
@@ -577,4 +579,88 @@ func TestDesktopCatalogAndOverview(t *testing.T) {
 	assert.Equal(t, "USD", resp.data()["balance"].(map[string]any)["currency"])
 	assert.Equal(t, http.StatusUnauthorized, env.do(http.MethodGet, "/api/v1/desktop/studio/catalog", "", nil).Status)
 	assert.Equal(t, http.StatusOK, env.do(http.MethodGet, "/api/v1/settings/public", "", nil).Status)
+}
+
+func TestDesktopUsage(t *testing.T) {
+	env := newDesktopTestEnv(t)
+	require.NoError(t, model.LOG_DB.AutoMigrate(&model.Log{}))
+	user := env.createUser(401, 5000)
+	other := env.createUser(402, 5000)
+	access, _ := env.login(user.Id)
+	otherAccess, _ := env.login(other.Id)
+
+	now := time.Now().Unix()
+	quota := int(common.QuotaPerUnit)
+	const studioName = "Fluxgate Agent (studio_claude)"
+	require.NoError(t, model.LOG_DB.Create(&[]model.Log{
+		{UserId: user.Id, Type: model.LogTypeConsume, CreatedAt: now - 40*24*3600,
+			ModelName: "old", Quota: 8 * quota},
+		{UserId: user.Id, Type: model.LogTypeConsume, CreatedAt: now - 36*3600,
+			TokenName: studioName, ModelName: "claude", Quota: quota, PromptTokens: 11, CompletionTokens: 3},
+		{UserId: user.Id, Type: model.LogTypeConsume, CreatedAt: now,
+			ModelName: "claude", Quota: 2 * quota, PromptTokens: 13, CompletionTokens: 4,
+			Other: `{"billing_source":"subscription","admin_info":{"example":"internal"}}`},
+		{UserId: user.Id, Type: model.LogTypeTopup, CreatedAt: now, Quota: 9 * quota},
+		{UserId: other.Id, Type: model.LogTypeConsume, CreatedAt: now, ModelName: "private", Quota: 10 * quota},
+	}).Error)
+
+	const prefix = "/api/v1/desktop/usage/"
+	me := env.do(http.MethodGet, "/api/v1/desktop/me", access, nil)
+	require.Equal(t, http.StatusOK, me.Status, me.Raw)
+	signedIn := env.do(http.MethodGet, prefix+"summary", access, nil)
+	require.Equal(t, http.StatusOK, signedIn.Status, signedIn.Raw)
+	for _, endpoint := range []string{"summary", "trend", "models", "logs"} {
+		response := env.do(http.MethodGet, prefix+endpoint, "", nil)
+		require.Equal(t, http.StatusUnauthorized, response.Status, response.Raw)
+		assert.Equal(t, "DESKTOP_TOKEN_MISSING", response.Body["reason"])
+	}
+	call := func(path string) desktopTestResponse {
+		response := env.do(http.MethodGet, prefix+path, access, nil)
+		require.Equal(t, http.StatusOK, response.Status, response.Raw)
+		assert.Equal(t, true, response.Body["success"])
+		assert.Equal(t, "no-store", response.Header.Get("Cache-Control"))
+		return response
+	}
+	summary := call("summary?range=7d").data()
+	assert.Equal(t, float64(2), summary["requests"])
+	assert.Equal(t, float64(24), summary["input_tokens"])
+	assert.Equal(t, float64(7), summary["output_tokens"])
+	assert.InDelta(t, operation_setting.USDExchangeRate, summary["balance_cost"], 0.000001)
+	assert.InDelta(t, 3*operation_setting.USDExchangeRate, summary["cost"], 0.000001)
+
+	trend := call("trend?range=7d").Body["data"].([]any)
+	require.Len(t, trend, 2)
+	assert.Less(t, trend[0].(map[string]any)["date"].(string), trend[1].(map[string]any)["date"].(string))
+	assert.Equal(t, float64(0), trend[1].(map[string]any)["balance_cost"])
+
+	models := call("models?range=30d").Body["data"].([]any)
+	require.Len(t, models, 1)
+	assert.Equal(t, "claude", models[0].(map[string]any)["model"])
+	assert.Equal(t, float64(2), models[0].(map[string]any)["requests"])
+
+	logs := call("logs?page=1&page_size=1")
+	first := logs.data()["items"].([]any)
+	require.Len(t, first, 1)
+	assert.Equal(t, float64(3), logs.data()["total"])
+	assert.Equal(t, float64(1), first[0].(map[string]any)["billing_type"])
+	assert.Equal(t, service.DesktopRFC3339(now), first[0].(map[string]any)["created_at"])
+	assert.NotContains(t, logs.Raw, "admin_info")
+	assert.NotContains(t, logs.Raw, "private")
+
+	studio := call("logs?client_kind=studio").data()["items"].([]any)
+	require.Len(t, studio, 1)
+	assert.Equal(t, "studio", studio[0].(map[string]any)["client_kind"])
+	assert.Equal(t, float64(11), studio[0].(map[string]any)["input_tokens"])
+	empty := call("logs?client_kind=studio&page=2&page_size=1")
+	assert.Equal(t, []any{}, empty.data()["items"])
+
+	isolated := env.do(http.MethodGet, prefix+"models", otherAccess, nil)
+	require.Equal(t, http.StatusOK, isolated.Status, isolated.Raw)
+	require.Len(t, isolated.Body["data"], 1)
+	assert.Equal(t, "private", isolated.Body["data"].([]any)[0].(map[string]any)["model"])
+
+	for _, path := range []string{"summary?range=year", "trend?range=today", "models?range=week", "logs?page_size=101", "logs?page=10000001", "logs?client_kind=unknown"} {
+		response := env.do(http.MethodGet, prefix+path, access, nil)
+		assert.Equal(t, http.StatusBadRequest, response.Status, "%s: %s", path, response.Raw)
+	}
 }

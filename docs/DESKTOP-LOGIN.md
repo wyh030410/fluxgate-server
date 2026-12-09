@@ -42,6 +42,10 @@ On success, every endpoint answers `{"success":true,"message":"","data":{…}}`.
 | `POST /api/v1/desktop/keys/ensure` | desktop bearer | `{client_kind: "studio_claude"}` returns `{key:"sk-…", key_id, client_kind}`. Any other `client_kind` returns `400 DESKTOP_CLIENT_KIND_UNSUPPORTED`. |
 | `GET /api/v1/desktop/studio/catalog` | desktop bearer | Catalog document, reduced to Claude entries; see configuration below. |
 | `GET /api/v1/desktop/studio/overview` | desktop bearer | `{as_of, balance:{available, currency, quota}}` |
+| `GET /api/v1/desktop/usage/summary` | desktop bearer | Usage totals for the requested range. |
+| `GET /api/v1/desktop/usage/trend` | desktop bearer | Array of daily usage totals, oldest first. |
+| `GET /api/v1/desktop/usage/models` | desktop bearer | Array of per-model usage totals. |
+| `GET /api/v1/desktop/usage/logs` | desktop bearer | Paginated consumption log, newest first. |
 | `POST /api/v1/desktop/workbench/keys` | desktop bearer | Issues a short-lived workbench key. See the workbench keys section. |
 | `POST /api/v1/desktop/workbench/keys/renew` | desktop bearer | `{key_id}` returns `{key_id, expires_at, renew_after}` |
 | `POST /api/v1/desktop/workbench/keys/revoke` | workbench key **or** desktop bearer | `{key_id, reason}`. A workbench key can revoke only itself. |
@@ -139,12 +143,31 @@ If no catalog is configured, the server answers `{"enabled":false,"platform_text
 
 **Image and video entries.** Platform media would need `studio` keys, which the gateway no longer issues, so the server always serves `image` and `video` as empty lists. (The client's platform media also needs a `/studio/v1/media/tasks` API that new-api does not have.)
 
+## Account usage
+
+All four routes read the signed-in user's recorded consumption logs. Summary and
+models accept `range=today|7d|30d|month`; trend accepts `range=7d|30d`. The default
+is `7d`. Ranges are calendar days in UTC+08:00 and include today; `month` starts
+on the first day of the current month.
+
+Summary returns `{requests,input_tokens,output_tokens,cost,balance_cost}` in
+`data`. Trend adds `date` (`YYYY-MM-DD`) to each day's totals, and models adds
+`model` to each model's totals. Costs use recorded quota converted to CNY at the
+configured rate. `balance_cost` excludes subscription-funded requests.
+
+Logs accept `page` (default 1), `page_size` (default 50, maximum 100), and an
+optional `client_kind=studio` (`studio_claude` is also accepted). This filter
+matches the desktop Claude token name saved in the log. `data` is
+`{items,total}`; each item includes `id`, RFC 3339 `created_at`, `model`,
+`input_tokens`, `output_tokens`, `cost`, `client_kind` (`studio` or `other`),
+and `billing_type` (1 for subscription, 0 otherwise). Invalid ranges and
+pagination return `400 DESKTOP_REQUEST_INVALID`.
+
 ## Not implemented
 
 The client also calls the following routes:
 - `GET /api/v1/desktop/subscriptions`
 - `GET|PUT /api/v1/desktop/billing/fallback`
-- `GET /api/v1/desktop/usage/{summary,trend,models,logs}`
 
 The spec sources do not define their response shapes. They fall through to new-api's API 404, and the client shows an error message for those panels. The same applies to the `/studio/v1/media/tasks` media API.
 
