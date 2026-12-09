@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/gin-gonic/gin"
@@ -346,7 +347,8 @@ func TestDesktopRefreshRotationAndRevocation(t *testing.T) {
 
 func TestDesktopKeysEnsure(t *testing.T) {
 	env := newDesktopTestEnv(t)
-	user := env.createUser(103, 1000)
+	// The key limiter is process-wide; a fresh user id keeps -count=N runs apart.
+	user := env.createUser(int(desktopRateLimitUserSeq.Add(1)), 1000)
 	access, _ := env.login(user.Id)
 	ensure := func(kind string) desktopTestResponse {
 		return env.do(http.MethodPost, "/api/v1/desktop/keys/ensure", access, map[string]any{"client_kind": kind})
@@ -403,7 +405,7 @@ func TestDesktopKeysEnsure(t *testing.T) {
 // in desktop_keys and must not interfere with the studio_claude key.
 func TestDesktopKeysEnsureIgnoresRemovedKinds(t *testing.T) {
 	env := newDesktopTestEnv(t)
-	user := env.createUser(107, 1000)
+	user := env.createUser(int(desktopRateLimitUserSeq.Add(1)), 1000)
 	access, _ := env.login(user.Id)
 	var session model.DesktopSession
 	require.NoError(t, env.db.Where("user_id = ?", user.Id).First(&session).Error)
@@ -439,16 +441,80 @@ func TestDesktopKeysEnsureRateLimit(t *testing.T) {
 	assert.Equal(t, "60", resp.Header.Get("Retry-After"))
 }
 
+// desktopAnonymousPost sends an unauthenticated POST from clientIP (honored
+// through X-Forwarded-For by the test engine's default trusted proxies).
+func (e *desktopTestEnv) desktopAnonymousPost(target, clientIP string, body []byte) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodPost, target, bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Forwarded-For", clientIP)
+	rec := httptest.NewRecorder()
+	e.engine.ServeHTTP(rec, req)
+	return rec
+}
+
+func TestDesktopTokenRateLimitHasItsOwnBucket(t *testing.T) {
+	env := newDesktopTestEnv(t)
+	previousNum := common.CriticalRateLimitNum
+	t.Cleanup(func() { common.CriticalRateLimitNum = previousNum })
+	common.CriticalRateLimitEnable = true
+	common.CriticalRateLimitNum = 2
+	env.engine = gin.New()
+	SetApiRouter(env.engine)
+
+	// The in-memory limiter is process-wide; a fresh address keeps -count=N runs apart.
+	clientIP := fmt.Sprintf("198.51.100.%d", desktopRateLimitUserSeq.Add(1)%250+1)
+	refreshBody := []byte(`{"grant_type":"refresh_token","client_id":"fluxgate-agent","refresh_token":"fgd_rt_unknown"}`)
+
+	// Use up the shared critical bucket (web console refresh) from this address.
+	for range 2 {
+		rec := env.desktopAnonymousPost("/api/user/auth/refresh", clientIP, nil)
+		require.NotEqual(t, http.StatusTooManyRequests, rec.Code)
+	}
+	require.Equal(t, http.StatusTooManyRequests, env.desktopAnonymousPost("/api/user/auth/refresh", clientIP, nil).Code)
+
+	// The desktop token endpoint still answers, from its own bucket.
+	for range 2 {
+		rec := env.desktopAnonymousPost("/api/v1/desktop/token", clientIP, refreshBody)
+		require.Equal(t, http.StatusUnauthorized, rec.Code, rec.Body.String())
+		assert.Contains(t, rec.Body.String(), "DESKTOP_SESSION_REVOKED")
+	}
+	// The workbench revoke endpoint shares the desktop bucket, which is now spent.
+	rec := env.desktopAnonymousPost("/api/v1/desktop/workbench/keys/revoke", clientIP, []byte(`{"key_id":"1"}`))
+	assert.Equal(t, http.StatusTooManyRequests, rec.Code)
+	assert.Equal(t, fmt.Sprint(common.CriticalRateLimitDuration), rec.Header().Get("Retry-After"))
+	assert.Equal(t, http.StatusTooManyRequests, env.desktopAnonymousPost("/api/v1/desktop/token", clientIP, refreshBody).Code)
+}
+
+func TestDesktopAnonymousRoutesCapRequestBody(t *testing.T) {
+	env := newDesktopTestEnv(t)
+	previousLimit := constant.AnonymousRequestBodyLimitKB
+	t.Cleanup(func() { constant.AnonymousRequestBodyLimitKB = previousLimit })
+	constant.AnonymousRequestBodyLimitKB = 1
+
+	oversized := []byte(`{"grant_type":"refresh_token","client_id":"fluxgate-agent","refresh_token":"fgd_rt_` + strings.Repeat("a", 2048) + `"}`)
+	for _, target := range []string{"/api/v1/desktop/token", "/api/v1/desktop/workbench/keys/revoke"} {
+		rec := env.desktopAnonymousPost(target, "203.0.113.7", oversized)
+		assert.Equal(t, http.StatusRequestEntityTooLarge, rec.Code, target)
+	}
+
+	// A normal-sized request still reaches the handler and gets its usual answer.
+	verifier, challenge := desktopPKCE("w")
+	user := env.createUser(108, 1000)
+	resp := env.exchange(env.approve(user.Id, challenge), verifier)
+	require.Equal(t, http.StatusOK, resp.Status, resp.Raw)
+	assert.NotEmpty(t, resp.data()["access_token"])
+}
+
 func TestDesktopWorkbenchKeys(t *testing.T) {
 	env := newDesktopTestEnv(t)
-	user := env.createUser(105, 1000)
+	user := env.createUser(int(desktopRateLimitUserSeq.Add(1)), 1000)
 	access, _ := env.login(user.Id)
 	issueBody := map[string]any{"purpose": "model_gateway", "audience": "fluxgate-gateway:workbench", "install_id": strings.Repeat("c", 32), "client": "fluxgate-agent-workbench", "ttl_seconds": 43200}
 
 	resp := env.do(http.MethodPost, "/api/v1/desktop/workbench/keys", access, issueBody)
 	require.Equal(t, http.StatusOK, resp.Status, resp.Raw)
 	grant := resp.data()
-	assert.Equal(t, float64(105), grant["user_id"])
+	assert.Equal(t, float64(user.Id), grant["user_id"])
 	assert.Equal(t, "model_gateway", grant["purpose"])
 	assert.Equal(t, "fluxgate-gateway:workbench", grant["audience"])
 	for _, field := range []string{"key", "key_id", "expires_at", "renew_after", "issued_at"} {

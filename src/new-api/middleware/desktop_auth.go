@@ -66,6 +66,18 @@ func DesktopKeyRateLimit() gin.HandlerFunc {
 	return userRateLimitFactory(service.DesktopKeyEnsureLimit(), service.DesktopKeyEnsureWindow(), "DK")
 }
 
+// DesktopTokenRateLimit limits the anonymous desktop token and workbench
+// revoke endpoints per client IP with the critical limits
+// (CRITICAL_RATE_LIMIT_ENABLE), in a bucket of their own: hourly desktop token
+// refreshes must not be starved by web console logins and refreshes from the
+// same address, and the reverse.
+func DesktopTokenRateLimit() gin.HandlerFunc {
+	if !common.CriticalRateLimitEnable {
+		return defNext
+	}
+	return rateLimitFactory(common.CriticalRateLimitNum, common.CriticalRateLimitDuration, "DT")
+}
+
 func DesktopSessionFromContext(c *gin.Context) (*model.DesktopSession, *model.UserBase) {
 	session, _ := c.Get(DesktopSessionContextKey)
 	user, _ := c.Get(DesktopUserContextKey)

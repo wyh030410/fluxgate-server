@@ -23,12 +23,15 @@ func SetDesktopPageRouter(router *gin.Engine) {
 func setDesktopApiRoutes(apiRouter *gin.RouterGroup) {
 	apiRouter.GET("/v1/settings/public", middleware.DisableCache(), controller.DesktopPublicSettings)
 
+	// The token and workbench revoke routes take requests before any
+	// authentication, so their bodies are capped like other anonymous routes.
+	anonymousBodyLimit := middleware.AnonymousRequestBodyLimit()
 	desktop := apiRouter.Group("/v1/desktop")
 	desktop.Use(middleware.DisableCache())
 	{
 		desktop.POST("/authorize", middleware.UserAuth(), middleware.CriticalRateLimit(), controller.DesktopAuthorizeDecide)
-		desktop.POST("/token", middleware.CriticalRateLimit(), controller.DesktopToken)
-		desktop.POST("/workbench/keys/revoke", middleware.CriticalRateLimit(), controller.DesktopWorkbenchRevoke)
+		desktop.POST("/token", middleware.DesktopTokenRateLimit(), anonymousBodyLimit, controller.DesktopToken)
+		desktop.POST("/workbench/keys/revoke", middleware.DesktopTokenRateLimit(), anonymousBodyLimit, controller.DesktopWorkbenchRevoke)
 
 		session := desktop.Group("")
 		session.Use(middleware.DesktopSessionAuth())
