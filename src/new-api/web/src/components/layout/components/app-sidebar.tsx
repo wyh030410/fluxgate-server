@@ -25,7 +25,7 @@ import { MOTION_TRANSITION, MOTION_VARIANTS } from '@/lib/motion'
 
 import { useAnnounceSiteNavInSidebar } from '../lib/site-nav-in-sidebar'
 import { NavGroup } from './nav-group'
-import { SidebarSiteNav } from './sidebar-site-nav'
+import { SidebarDownloadEntry, SidebarSiteNav } from './sidebar-site-nav'
 import { SidebarViewHeader } from './sidebar-view-header'
 
 /**
@@ -53,6 +53,7 @@ export function AppSidebar() {
 
   return (
     <Sidebar collapsible={collapsible} variant={variant}>
+      <SidebarDownloadEntry />
       {view && <SidebarViewHeader view={view} />}
 
       <SidebarContent className='py-2'>

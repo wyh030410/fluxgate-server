@@ -68,10 +68,8 @@ test("the console's phone breakpoint matches fg-nav.js", () => {
   const spa = readFileSync(path.join(REPO, "src/new-api/web/src/components/layout/lib/site-nav-in-sidebar.ts"), "utf8");
   const spaQuery = /FLUXGATE_PHONE_QUERY\s*=\s*'\(max-width:\s*(\d+)px\)'/.exec(spa);
   assert.ok(spaQuery, "FLUXGATE_PHONE_QUERY not found");
-  const sidebar = readFileSync(path.join(REPO, "src/new-api/web/src/components/ui/sidebar.tsx"), "utf8");
   const nav = readFileSync(path.join(WEB, "brand/fg-nav.js"), "utf8");
   const found = {
-    "ui/sidebar.tsx tap targets": [...sidebar.matchAll(/\[@media\(max-width:(\d+)px\)\]/g)].map((m) => m[1]),
     "fg-nav.js CSS": [...nav.matchAll(/@media\s*\(max-width:\s*(\d+)px\)\s*\{\s*\.fg-nav(?:-inner|-spa)/g)].map((m) => m[1]),
     "fg-nav.js matchMedia": [...nav.matchAll(/matchMedia\(\s*["'`]\(max-width:\s*(\d+)px\)["'`]\s*\)/g)].map((m) => m[1]),
   };
@@ -80,17 +78,50 @@ test("the console's phone breakpoint matches fg-nav.js", () => {
   assert.deepEqual([...widths], [spaQuery[1]]);
 });
 
-test("every reference to /brand/fg-nav.js uses the same ?v=", () => {
-  const sources = [
-    ...files.filter((f) => f.endsWith(".html")),
-    path.join(REPO, "deploy/nginx/fluxgate"),
-  ];
-  const versions = new Map();
+test("the 761-767px band between the phone header and the docked sidebar has one layout", () => {
+  // Between fg-nav.js's phone breakpoint and the width where the SPA docks its
+  // sidebar, the header shows its desktop links while the sidebar is a drawer.
+  // The drawer's 44px tap targets must cover every width the drawer exists at,
+  // and fg-nav.js's in-between rule for the drawer button must span exactly
+  // that band, so no width falls between two layouts.
+  const spa = readFileSync(path.join(REPO, "src/new-api/web/src/components/layout/lib/site-nav-in-sidebar.ts"), "utf8");
+  const phone = Number(/FLUXGATE_PHONE_QUERY\s*=\s*'\(max-width:\s*(\d+)px\)'/.exec(spa)[1]);
+  const mobile = readFileSync(path.join(REPO, "src/new-api/web/src/hooks/use-mobile.ts"), "utf8");
+  const docked = Number(/MOBILE_BREAKPOINT\s*=\s*(\d+)/.exec(mobile)[1]);
+  const sidebar = readFileSync(path.join(REPO, "src/new-api/web/src/components/ui/sidebar.tsx"), "utf8");
+  assert.match(sidebar, /'\[&_\[data-sidebar=menu-button\]\]:min-h-11 \[&_\[data-sidebar=menu-sub-button\]\]:min-h-11'/,
+    "the mobile sheet's 44px rule must apply at every width the sheet renders (no media query)");
+  const nav = readFileSync(path.join(WEB, "brand/fg-nav.js"), "utf8");
+  const band = [...nav.matchAll(/@media\s*\(min-width:\s*(\d+)px\)\s*and\s*\(max-width:\s*(\d+)px\)\s*\{\s*\.fg-nav-spa\.has-sidebar \.fg-nav-side\{[^}]*height:44px/g)];
+  assert.equal(band.length, 1, "fg-nav.js 44px drawer-button rule for the in-between band not found");
+  assert.deepEqual([Number(band[0][1]), Number(band[0][2])], [phone + 1, docked - 1]);
+});
+
+test("every reference to /brand/fg-nav.js carries the same ?v=", () => {
+  // /brand/ is cached for a day, so every page that loads fg-nav.js (the static
+  // pages in web/ and the nginx sub_filter that injects it into the SPA) must
+  // bump ?v= together. Scan every tracked HTML / nginx / template file rather
+  // than a fixed list, so a new reference cannot slip in without a version.
+  const tracked = spawnSync("git", ["ls-files", "-z"], { cwd: REPO, encoding: "utf8" });
+  assert.equal(tracked.status, 0, tracked.stderr);
+  const sources = tracked.stdout
+    .split("\0")
+    .filter((f) => f && !f.includes("node_modules/"))
+    .filter((f) => /\.(html?|conf|tmpl|template)$/i.test(f) || f.startsWith("deploy/nginx/"));
+  const refs = [];
   for (const f of sources) {
-    for (const [, v] of readFileSync(f, "utf8").matchAll(/\/brand\/fg-nav\.js\?v=(\w+)/g)) {
-      versions.set(`${path.relative(REPO, f)}#${versions.size}`, v);
-    }
+    const text = readFileSync(path.join(REPO, f), "utf8");
+    text.split("\n").forEach((line, i) => {
+      for (const m of line.matchAll(/\/brand\/fg-nav\.js(\?[^"'\s>]*)?/g)) {
+        const v = /^\?(?:.*&)?v=([\w.-]+)/.exec(m[1] || "");
+        refs.push({ where: `${f}:${i + 1}`, version: v ? v[1] : null });
+      }
+    });
   }
-  assert.ok(versions.size >= 3, "expected nginx and the static pages to load fg-nav.js");
-  assert.deepEqual(new Set(versions.values()).size, 1, JSON.stringify(Object.fromEntries(versions)));
+  assert.ok(refs.some((r) => r.where.startsWith("deploy/nginx/")), "expected deploy/nginx to inject fg-nav.js");
+  assert.ok(refs.some((r) => r.where.startsWith("web/")), "expected the static pages in web/ to load fg-nav.js");
+  const unversioned = refs.filter((r) => !r.version).map((r) => r.where);
+  assert.deepEqual(unversioned, [], "fg-nav.js references without ?v=");
+  const versions = new Set(refs.map((r) => r.version));
+  assert.equal(versions.size, 1, `fg-nav.js references disagree on ?v=: ${JSON.stringify(refs)}`);
 });
