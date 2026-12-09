@@ -209,8 +209,9 @@ function Sidebar({
           data-mobile='true'
           className={cn(
             'bg-sidebar text-sidebar-foreground pointer-events-auto z-60 w-(--sidebar-width) p-0 [&>button]:hidden',
-            // The sheet is the phone menu: give every entry a 44px tap target.
-            '[&_[data-sidebar=menu-button]]:min-h-11 [&_[data-sidebar=menu-sub-button]]:min-h-11'
+            // On phones the sheet is the only menu: 44px tap targets. Same
+            // breakpoint as the Fluxgate header (FLUXGATE_PHONE_QUERY).
+            '[@media(max-width:760px)]:[&_[data-sidebar=menu-button]]:min-h-11 [@media(max-width:760px)]:[&_[data-sidebar=menu-sub-button]]:min-h-11'
           )}
           style={
             {

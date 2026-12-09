@@ -27,6 +27,14 @@ import { useEffect } from 'react'
 export const SITE_NAV_IN_SIDEBAR_ATTR = 'data-fg-site-nav-in-sidebar'
 
 /**
+ * Phone breakpoint shared with `web/brand/fg-nav.js`, which switches from the
+ * inline site links to its phone layout at `max-width: 760px`. The sidebar's
+ * site group and 44px tap targets use the same query so every width has
+ * exactly one set of site links. `tools/site-check` keeps the two in sync.
+ */
+export const FLUXGATE_PHONE_QUERY = '(max-width: 760px)'
+
+/**
  * Sets {@link SITE_NAV_IN_SIDEBAR_ATTR} while the console sidebar is mounted.
  * Call it from the always-mounted sidebar shell: on phones the sheet content
  * (and `SidebarSiteNav`) only mounts once the menu is opened.

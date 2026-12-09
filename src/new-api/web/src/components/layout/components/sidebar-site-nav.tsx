@@ -25,20 +25,24 @@ import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
-  useSidebar,
 } from '@/components/ui/sidebar'
+import { useMediaQuery } from '@/hooks/use-media-query'
+
+import { FLUXGATE_PHONE_QUERY } from '../lib/site-nav-in-sidebar'
 
 /**
  * Fluxgate site links shown in the mobile sidebar sheet, so phones get one
- * menu with both the site navigation and the console sections. Desktop keeps
- * the site links in the header bar and renders nothing here. The sidebar shell
+ * menu with both the site navigation and the console sections. Wider screens
+ * keep the site links in the header bar and render nothing here. The sidebar shell
  * pairs it with `useAnnounceSiteNavInSidebar`.
  */
 export function SidebarSiteNav() {
   const { t } = useTranslation()
-  const { isMobile } = useSidebar()
+  // Not `useSidebar().isMobile` (< 768px): between 761px and 767px the header
+  // still shows its inline site links, so the drawer must not repeat them.
+  const isPhone = useMediaQuery(FLUXGATE_PHONE_QUERY)
 
-  if (!isMobile) return null
+  if (!isPhone) return null
 
   // The static Fluxgate pages served next to the console. They are separate
   // documents, so they are plain links (full page loads), not router links.

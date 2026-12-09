@@ -18,7 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { render, renderHook, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
   Sidebar,
@@ -42,10 +42,19 @@ const SITE_LINKS = [
 
 const originalWidth = window.innerWidth
 
+// jsdom has no layout, so evaluate `max-width` queries against the width the
+// test sets. That drives both the sidebar's < 768px sheet switch (innerWidth)
+// and the 760px Fluxgate phone query (matchMedia).
 function setViewportWidth(width: number) {
   Object.defineProperty(window, 'innerWidth', {
     configurable: true,
     value: width,
+  })
+  const matchMedia = window.matchMedia
+  vi.spyOn(window, 'matchMedia').mockImplementation((query: string) => {
+    const maxWidth = /max-width:\s*(\d+)px/.exec(query)
+    if (!maxWidth) return matchMedia(query)
+    return { ...matchMedia(query), matches: width <= Number(maxWidth[1]) }
   })
 }
 
@@ -85,12 +94,47 @@ describe('SidebarSiteNav', () => {
     }
   })
 
-  it('renders no site links on desktop, where the header bar shows them', () => {
-    setViewportWidth(1440)
+  it('shows the site links in the drawer at 760px, the header phone breakpoint', async () => {
+    setViewportWidth(760)
     renderSidebar()
 
-    expect(screen.queryByRole('link', { name: 'Docs' })).not.toBeInTheDocument()
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Toggle Sidebar' })
+    )
+
+    const menu = await screen.findByRole('dialog')
+    expect(within(menu).getByRole('link', { name: 'Docs' })).toBeVisible()
   })
+
+  it.each([761, 767])(
+    'keeps the drawer free of site links at %ipx, where the header still shows them inline',
+    async (width) => {
+      setViewportWidth(width)
+      renderSidebar()
+
+      await userEvent.click(
+        screen.getByRole('button', { name: 'Toggle Sidebar' })
+      )
+
+      const menu = await screen.findByRole('dialog')
+      expect(
+        within(menu).queryByRole('link', { name: 'Docs' })
+      ).not.toBeInTheDocument()
+    }
+  )
+
+  it.each([768, 1440])(
+    'renders no site links at %ipx, where the sidebar is docked and the header shows them',
+    (width) => {
+      setViewportWidth(width)
+      renderSidebar()
+
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+      expect(
+        screen.queryByRole('link', { name: 'Docs' })
+      ).not.toBeInTheDocument()
+    }
+  )
 
   it('marks <body> while the sidebar shell is mounted so the injected header hides its own phone menu', () => {
     const hook = renderHook(() => useAnnounceSiteNavInSidebar())

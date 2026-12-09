@@ -58,3 +58,39 @@ test("local assets referenced by web/*.html exist in web/", () => {
   }
   assert.deepEqual(missing, []);
 });
+
+const REPO = path.resolve(WEB, "..");
+
+test("the console's phone breakpoint matches fg-nav.js", () => {
+  // On phones the console drawer carries the site links and fg-nav.js hides its
+  // own phone menu; both must switch at the same width or a band of widths gets
+  // two sets of site links (or none).
+  const spa = readFileSync(path.join(REPO, "src/new-api/web/src/components/layout/lib/site-nav-in-sidebar.ts"), "utf8");
+  const spaQuery = /FLUXGATE_PHONE_QUERY\s*=\s*'\(max-width:\s*(\d+)px\)'/.exec(spa);
+  assert.ok(spaQuery, "FLUXGATE_PHONE_QUERY not found");
+  const sidebar = readFileSync(path.join(REPO, "src/new-api/web/src/components/ui/sidebar.tsx"), "utf8");
+  const nav = readFileSync(path.join(WEB, "brand/fg-nav.js"), "utf8");
+  const found = {
+    "ui/sidebar.tsx tap targets": [...sidebar.matchAll(/\[@media\(max-width:(\d+)px\)\]/g)].map((m) => m[1]),
+    "fg-nav.js CSS": [...nav.matchAll(/@media\s*\(max-width:\s*(\d+)px\)\s*\{\s*\.fg-nav(?:-inner|-spa)/g)].map((m) => m[1]),
+    "fg-nav.js matchMedia": [...nav.matchAll(/matchMedia\(\s*["'`]\(max-width:\s*(\d+)px\)["'`]\s*\)/g)].map((m) => m[1]),
+  };
+  for (const [where, list] of Object.entries(found)) assert.ok(list.length, `no phone breakpoint found in ${where}`);
+  const widths = new Set([spaQuery[1], ...Object.values(found).flat()]);
+  assert.deepEqual([...widths], [spaQuery[1]]);
+});
+
+test("every reference to /brand/fg-nav.js uses the same ?v=", () => {
+  const sources = [
+    ...files.filter((f) => f.endsWith(".html")),
+    path.join(REPO, "deploy/nginx/fluxgate"),
+  ];
+  const versions = new Map();
+  for (const f of sources) {
+    for (const [, v] of readFileSync(f, "utf8").matchAll(/\/brand\/fg-nav\.js\?v=(\w+)/g)) {
+      versions.set(`${path.relative(REPO, f)}#${versions.size}`, v);
+    }
+  }
+  assert.ok(versions.size >= 3, "expected nginx and the static pages to load fg-nav.js");
+  assert.deepEqual(new Set(versions.values()).size, 1, JSON.stringify(Object.fromEntries(versions)));
+});
