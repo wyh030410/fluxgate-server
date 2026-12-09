@@ -293,6 +293,21 @@ html.fg-anim .fg-reveal.is-in{opacity:1;transform:none}
   .fg-reveal{opacity:1!important;transform:none!important}
   .btn:hover,.feat:hover,#deck2 .cardx:hover,.app:hover{transform:none}
 }
+.claude{text-align:left;overflow:visible}
+.claude .wrap{overflow-wrap:anywhere}
+.claude h3{margin:24px 0 8px}
+.claude p{max-width:72ch;margin:6px 0;padding:0;color:var(--fg-muted)}
+.claude-examples,.claude-scores{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin:20px 0;padding:0}
+.claude-scores{list-style:none}
+.claude-examples article,.claude-scores li{padding:18px;border:1px solid var(--fg-line-strong);border-radius:12px;background:var(--fg-surface)}
+.claude-examples h3{margin-top:0}
+.claude-examples strong,.claude-score{color:var(--fg-text)}
+.claude-score{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 12px}
+.claude-score b{font-variant-numeric:tabular-nums}
+.claude a{display:inline-flex;align-items:center;min-height:44px;color:var(--fg-text);text-decoration:underline;text-underline-offset:4px}
+.claude a+a{margin-inline-start:12px}
+.claude a:focus-visible{outline:2px solid currentColor;outline-offset:3px}
+@media(max-width:720px){.claude-examples,.claude-scores{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -359,20 +374,59 @@ html.fg-anim .fg-reveal.is-in{opacity:1;transform:none}
   </div>
 </section>
 
-<section class="claude" id="claude">
-  <h2>Claude &#27169;&#22411;&#23450;&#20215;</h2>
-  <p>&#21345;&#29255;&#19978;&#26159;&#36755;&#20837; / &#36755;&#20986;&#20215;&#26684;&#65292;&#21333;&#20301;&#20026;&#27599;&#30334;&#19975; tokens&#12290;&#26412;&#31449;&#25353;&#23448;&#26041;&#20215; $1 = &#165;2 &#35745;&#36153;&#65292;&#25353;&#24403;&#21069;&#27719;&#29575;&#32422;&#20026;&#23448;&#26041;&#20215;&#30340; 3 &#25240;&#12290;</p>
-  <div class="deck" id="deck2" tabindex="0" aria-label="Claude &#21508;&#27169;&#22411;&#30340;&#23448;&#26041;&#20215;&#26684;">
-    <article class="cardx" data-hue="34" data-seed="31"><small>Anthropic</small><img class="company-logo" src="https://www.anthropic.com/favicon.ico" alt="Anthropic"><div><b>Haiku 5.5</b><span>&#26368;&#24555;&#65292;&#36866;&#21512;&#22823;&#25209;&#37327;&#30340;&#31616;&#21333;&#20219;&#21153;&#12290;</span><em><s>&#23448;&#26041;&#20215; $0.10 / $0.50</s><u>&#26412;&#31449;&#20215; &#165;0.20 / &#165;1</u><s>&#36229; 10 &#19975; tokens&#65306;&#165;1 / &#165;5</s></em></div></article>
-    <article class="cardx" data-hue="28" data-seed="47"><small>Anthropic</small><img class="company-logo" src="https://www.anthropic.com/favicon.ico" alt="Anthropic"><div><b>Sonnet 5.5</b><span>&#36895;&#24230;&#21644;&#33021;&#21147;&#27604;&#36739;&#22343;&#34913;&#65292;&#26085;&#24120;&#20351;&#29992;&#12290;</span><em><s>&#23448;&#26041;&#20215; $2 / $10</s><u>&#26412;&#31449;&#20215; &#165;4 / &#165;20</u></em></div></article>
-    <article class="cardx" data-hue="22" data-seed="63"><small>Anthropic</small><img class="company-logo" src="https://www.anthropic.com/favicon.ico" alt="Anthropic"><div><b>Opus 5.5</b><span>&#22797;&#26434;&#25512;&#29702;&#21644;&#38271;&#20219;&#21153;&#12290;</span><em><s>&#23448;&#26041;&#20215; $4 / $20</s><u>&#26412;&#31449;&#20215; &#165;8 / &#165;40</u></em></div></article>
-    <article class="cardx" data-hue="18" data-seed="79"><small>Anthropic</small><img class="company-logo" src="https://www.anthropic.com/favicon.ico" alt="Anthropic"><div><b>Fable 5.2</b><span>&#30446;&#21069;&#26368;&#24378;&#30340;&#19968;&#26723;&#12290;</span><em><s>&#23448;&#26041;&#20215; $8 / $40</s><u>&#26412;&#31449;&#20215; &#165;16 / &#165;80</u></em></div></article>
-    <article class="cardx" data-hue="14" data-seed="95"><small>Anthropic</small><img class="company-logo" src="https://www.anthropic.com/favicon.ico" alt="Anthropic"><div><b>Fable 5.1</b><span>&#19978;&#19968;&#29256; Fable&#12290;</span><em><s>&#23448;&#26041;&#20215; $10 / $50</s><u>&#26412;&#31449;&#20215; &#165;20 / &#165;100</u></em></div></article>
-    <article class="cardx" data-hue="10" data-seed="112"><small>Anthropic</small><img class="company-logo" src="https://www.anthropic.com/favicon.ico" alt="Anthropic"><div><b>Fable 5</b><span>&#26356;&#26089;&#30340; Fable&#12290;</span><em><s>&#23448;&#26041;&#20215; $10 / $50</s><u>&#26412;&#31449;&#20215; &#165;20 / &#165;100</u></em></div></article>
-    <article class="cardx" data-hue="26" data-seed="128"><small>Anthropic</small><img class="company-logo" src="https://www.anthropic.com/favicon.ico" alt="Anthropic"><div><b>Opus 5</b><span>&#19978;&#19968;&#20195; Opus&#12290;</span><em><s>&#23448;&#26041;&#20215; $5 / $25</s><u>&#26412;&#31449;&#20215; &#165;10 / &#165;50</u></em></div></article>
+<section class="claude" id="claude" aria-labelledby="claude-title">
+  <div class="wrap">
+    <h2 id="claude-title">用 Claude 做什么</h2>
+    <div class="claude-examples">
+      <article>
+        <h3>读长文档</h3>
+        <p><strong>给它</strong> 一份项目交付说明和几条想确认的问题。</p>
+        <p><strong>请它整理</strong> 交付项、截止时间和对应原文小节，标出文档里没写清的地方。</p>
+      </article>
+      <article>
+        <h3>改代码</h3>
+        <p><strong>给它</strong> 一段 CSV 导入函数、带空行的输入和报错。</p>
+        <p><strong>请它写出</strong> 一份修复建议和覆盖空行的回归测试草稿。</p>
+      </article>
+      <article>
+        <h3>拆解复杂问题</h3>
+        <p><strong>给它</strong> 两周上线期限、团队人手和三项功能的依赖。</p>
+        <p><strong>请它列出</strong> 可先交付的范围、任务顺序和需要确认的风险。</p>
+      </article>
+    </div>
+    <h3 id="claude-benchmark">第三方模型测评</h3>
+    <p>Artificial Analysis Intelligence Index v5.0.2 综合了九项评测。下列指数分取自同一榜单，均使用 Max 推理档位及 Default Fallback 设置，分数越高代表在该套测试中的综合表现越强。</p>
+    <p>动态榜单核对于 <time datetime="2026-12-09">2026 年 12 月 9 日</time>。以下发布日期来自 Anthropic。</p>
+    <ul class="claude-scores" aria-labelledby="claude-benchmark">
+      <li>
+        <div class="claude-score"><strong>Claude Fable 5.2</strong><b>65 分</b></div>
+        <p>Max · Default Fallback</p>
+        <p>发布于 <time datetime="2026-11-09">2026 年 11 月 9 日</time></p>
+        <a href="https://artificialanalysis.ai/models/claude-fable-5-2" aria-label="Claude Fable 5.2 测评数据">测评数据</a>
+        <a href="https://www.anthropic.com/claude-fable-and-mythos-5-2" aria-label="Claude Fable 5.2 官方发布">官方发布</a>
+      </li>
+      <li>
+        <div class="claude-score"><strong>Claude Opus 5.5</strong><b>59 分</b></div>
+        <p>Max · Default Fallback</p>
+        <p>发布于 <time datetime="2026-09-22">2026 年 9 月 22 日</time></p>
+        <a href="https://artificialanalysis.ai/models/claude-opus-5-5" aria-label="Claude Opus 5.5 测评数据">测评数据</a>
+        <a href="https://www.anthropic.com/claude-opus-5-5" aria-label="Claude Opus 5.5 官方发布">官方发布</a>
+      </li>
+      <li>
+        <div class="claude-score"><strong>Claude Sonnet 5.5</strong><b>55 分</b></div>
+        <p>Max · Default Fallback</p>
+        <p>发布于 <time datetime="2026-09-28">2026 年 9 月 28 日</time></p>
+        <a href="https://artificialanalysis.ai/models/claude-sonnet-5-5" aria-label="Claude Sonnet 5.5 测评数据">测评数据</a>
+        <a href="https://www.anthropic.com/claude-sonnet-5-5" aria-label="Claude Sonnet 5.5 官方发布">官方发布</a>
+      </li>
+    </ul>
+    <p class="claude-links">
+      <a href="https://artificialanalysis.ai/leaderboards/models">完整榜单</a>
+      <a href="https://artificialanalysis.ai/methodology/intelligence-benchmarking">测评方法</a>
+      <a href="https://platform.claude.com/docs/en/models/overview">Anthropic 模型目录</a>
+    </p>
+    <p>分数反映第三方测试环境下的表现。Fluxgate 模型与价格请查看 <a href="/models.html">模型广场</a>，实际可选型号以登录后为准。</p>
   </div>
-  <div class="dots" id="dots2" aria-hidden="true"></div>
-  <p class="note">&#26412;&#31449;&#20215;&#25353;&#23448;&#26041;&#20215; $1 = &#165;2 &#25442;&#31639;&#65292;&#23454;&#38469;&#25187;&#36153;&#20197;&#25511;&#21046;&#21488;&#35760;&#24405;&#20026;&#20934;&#12290;</p>
 </section>
 
 <section class="start dev" id="dev">
@@ -406,7 +460,7 @@ html.fg-anim .fg-reveal.is-in{opacity:1;transform:none}
   <div class="wrap">
     <h2>常见问题</h2>
     <details open><summary>我的对话数据安全吗？</summary><p>请求会经过 Fluxgate 转发到上游模型服务。请不要在对话里提交密码、密钥等敏感信息。如果对客户端对话记录的存储方式有疑问，可以通过公告或支持渠道联系我们。</p></details>
-    <details><summary>怎么计费？</summary><p>按实际使用的 token 计费，单位是每百万 tokens，输入和输出价格不同。支持缓存的模型，缓存读取和缓存写入单独计价。具体价格见上方 Claude 模型定价，实际扣费以控制台记录为准。</p></details>
+    <details><summary>怎么计费？</summary><p>按实际使用的 token 计费，单位是每百万 tokens，输入和输出价格不同。支持缓存的模型，缓存读取和缓存写入单独计价。具体价格见<a href="/models.html">模型广场</a>，实际扣费以控制台记录为准。</p></details>
     <details><summary>服务稳定吗？</summary><p>我们会持续维护服务，但上游模型服务也可能出现波动或调整，因此无法保证任何时候都不中断。遇到问题可以通过公告或支持渠道联系我们。</p></details>
     <details><summary>客户端支持哪些系统？</summary><p>Windows 版（Windows 10/11 64 位）已经上线，可以直接<a href="/download/Fluxgate-Setup-latest-x64.exe" download>下载 Windows 版</a>。macOS 版即将推出。还没有账号的话，先<a href="/sign-up">注册账号</a>，安装后用同一个账号登录。</p></details>
   </div>
@@ -548,8 +602,8 @@ html.fg-anim .fg-reveal.is-in{opacity:1;transform:none}
   var root=document.documentElement, motion=root.classList.contains('fg-anim');
 
   if(motion&&'IntersectionObserver' in window){
-    var sel='.steps h2,.features h2,.faq h2,.claude>h2,.claude>p,.dev .eyebrow,.dev h2,.dev-lede,.dev-more,'+
-            '.steps-list>li,.feat-grid>.feat,#deck2>.cardx,.dev ol>li,.req,.faq details';
+    var sel='.steps h2,.features h2,.faq h2,.dev .eyebrow,.dev h2,.dev-lede,.dev-more,'+
+            '.steps-list>li,.feat-grid>.feat,.dev ol>li,.req,.faq details';
     var io=new IntersectionObserver(function(entries){
       var k=0;
       entries.forEach(function(en){
