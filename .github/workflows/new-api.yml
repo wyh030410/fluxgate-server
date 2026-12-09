@@ -76,10 +76,10 @@ jobs:
       - name: go test (all modules)
         run: make test
 
-  frontend:
-    name: new-api web (typecheck, test)
+  frontend-typecheck:
+    name: new-api web typecheck
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 10
     defaults:
       run:
         working-directory: src/new-api/web
@@ -96,5 +96,30 @@ jobs:
       - name: Typecheck
         run: bun check -b
 
+  # The full vitest suite (~240 files, ~2,900 tests) takes over 15 minutes in
+  # one job on a standard runner, so it is split into shards.
+  frontend-test:
+    name: new-api web test (${{ matrix.shard }}/4)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    defaults:
+      run:
+        working-directory: src/new-api/web
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: '1.4.4'
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
       - name: Test
-        run: bun run test
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: bun run test --shard="$SHARD/4"

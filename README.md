@@ -26,7 +26,7 @@ GitHub Actions runs these on every pull request and on pushes to `main`:
 | Workflow | Runs when | What it checks |
 | --- | --- | --- |
 | `repo checks` | always | `node --test 'tools/**/*.test.mjs'` (desktop contract, `web/`), `tools/deploy-check/check.sh`, actionlint |
-| `new-api` | `src/new-api/**` changes | gofmt on changed files, `go vet`, `go build`, desktop login tests, `make test`; web `bun check -b` and `bun run test` |
+| `new-api` | `src/new-api/**` changes | gofmt on changed files, `go vet`, `go build`, desktop login tests, `make test`; web `bun check -b` and `bun run test` (4 shards) |
 | `security` | always; weekly | gitleaks on the new commits; govulncheck on both Go modules (weekly or manual) |
 
 Run the same checks locally from the repository root:
