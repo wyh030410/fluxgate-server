@@ -23,6 +23,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   Sidebar,
   SidebarContent,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
   SidebarProvider,
   SidebarTrigger,
 } from '@/components/ui/sidebar'
@@ -31,7 +34,7 @@ import {
   SITE_NAV_IN_SIDEBAR_ATTR,
   useAnnounceSiteNavInSidebar,
 } from '../../lib/site-nav-in-sidebar'
-import { SidebarSiteNav } from '../sidebar-site-nav'
+import { SidebarDownloadEntry, SidebarSiteNav } from '../sidebar-site-nav'
 
 const SITE_LINKS = [
   ['Site home', '/'],
@@ -58,17 +61,31 @@ function setViewportWidth(width: number) {
   })
 }
 
+// Same order as AppSidebar: pinned download entry, console items, site group.
 function renderSidebar() {
   return render(
     <SidebarProvider>
       <SidebarTrigger />
       <Sidebar>
+        <SidebarDownloadEntry />
         <SidebarContent>
+          <SidebarMenu>
+            <SidebarMenuItem>
+              <SidebarMenuButton render={<a href='/keys' />}>
+                API Keys
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          </SidebarMenu>
           <SidebarSiteNav />
         </SidebarContent>
       </Sidebar>
     </SidebarProvider>
   )
+}
+
+async function openMenu() {
+  await userEvent.click(screen.getByRole('button', { name: 'Toggle Sidebar' }))
+  return screen.findByRole('dialog')
 }
 
 afterEach(() => {
@@ -81,11 +98,7 @@ describe('SidebarSiteNav', () => {
     setViewportWidth(390)
     renderSidebar()
 
-    await userEvent.click(
-      screen.getByRole('button', { name: 'Toggle Sidebar' })
-    )
-
-    const menu = await screen.findByRole('dialog')
+    const menu = await openMenu()
     for (const [name, href] of SITE_LINKS) {
       expect(within(menu).getByRole('link', { name })).toHaveAttribute(
         'href',
@@ -94,16 +107,30 @@ describe('SidebarSiteNav', () => {
     }
   })
 
+  it('pins the download entry above the console items so it is visible as soon as the phone menu opens', async () => {
+    setViewportWidth(390)
+    renderSidebar()
+
+    const menu = await openMenu()
+    const links = within(menu).getAllByRole('link')
+    expect(links[0]).toHaveAccessibleName('Download client')
+    expect(links[0]).toHaveAttribute('href', '/#download')
+    expect(links[0].closest('[data-sidebar=header]')).not.toBeNull()
+    // Exactly one download link: it moved out of the site group, not copied.
+    expect(
+      within(menu).getAllByRole('link', { name: 'Download client' })
+    ).toHaveLength(1)
+  })
+
   it('shows the site links in the drawer at 760px, the header phone breakpoint', async () => {
     setViewportWidth(760)
     renderSidebar()
 
-    await userEvent.click(
-      screen.getByRole('button', { name: 'Toggle Sidebar' })
-    )
-
-    const menu = await screen.findByRole('dialog')
+    const menu = await openMenu()
     expect(within(menu).getByRole('link', { name: 'Docs' })).toBeVisible()
+    expect(
+      within(menu).getByRole('link', { name: 'Download client' })
+    ).toBeVisible()
   })
 
   it.each([761, 767])(
@@ -112,14 +139,32 @@ describe('SidebarSiteNav', () => {
       setViewportWidth(width)
       renderSidebar()
 
-      await userEvent.click(
-        screen.getByRole('button', { name: 'Toggle Sidebar' })
-      )
-
-      const menu = await screen.findByRole('dialog')
+      const menu = await openMenu()
       expect(
         within(menu).queryByRole('link', { name: 'Docs' })
       ).not.toBeInTheDocument()
+      expect(
+        within(menu).queryByRole('link', { name: 'Download client' })
+      ).not.toBeInTheDocument()
+    }
+  )
+
+  it.each([390, 761, 764, 767])(
+    'gives every drawer item a 44px tap target at %ipx',
+    async (width) => {
+      setViewportWidth(width)
+      renderSidebar()
+
+      const menu = await openMenu()
+      // jsdom has no layout: assert the sheet carries the unconditional
+      // min-h-11 rule for its menu buttons (no phone-only media query).
+      expect(menu.className).toContain(
+        '[&_[data-sidebar=menu-button]]:min-h-11'
+      )
+      expect(menu.className).not.toMatch(/@media\(max-width:\d+px\)/)
+      expect(
+        within(menu).getByRole('link', { name: 'API Keys' })
+      ).toHaveAttribute('data-sidebar', 'menu-button')
     }
   )
 
@@ -132,6 +177,9 @@ describe('SidebarSiteNav', () => {
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
       expect(
         screen.queryByRole('link', { name: 'Docs' })
+      ).not.toBeInTheDocument()
+      expect(
+        screen.queryByRole('link', { name: 'Download client' })
       ).not.toBeInTheDocument()
     }
   )

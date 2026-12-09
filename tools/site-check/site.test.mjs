@@ -68,16 +68,33 @@ test("the console's phone breakpoint matches fg-nav.js", () => {
   const spa = readFileSync(path.join(REPO, "src/new-api/web/src/components/layout/lib/site-nav-in-sidebar.ts"), "utf8");
   const spaQuery = /FLUXGATE_PHONE_QUERY\s*=\s*'\(max-width:\s*(\d+)px\)'/.exec(spa);
   assert.ok(spaQuery, "FLUXGATE_PHONE_QUERY not found");
-  const sidebar = readFileSync(path.join(REPO, "src/new-api/web/src/components/ui/sidebar.tsx"), "utf8");
   const nav = readFileSync(path.join(WEB, "brand/fg-nav.js"), "utf8");
   const found = {
-    "ui/sidebar.tsx tap targets": [...sidebar.matchAll(/\[@media\(max-width:(\d+)px\)\]/g)].map((m) => m[1]),
     "fg-nav.js CSS": [...nav.matchAll(/@media\s*\(max-width:\s*(\d+)px\)\s*\{\s*\.fg-nav(?:-inner|-spa)/g)].map((m) => m[1]),
     "fg-nav.js matchMedia": [...nav.matchAll(/matchMedia\(\s*["'`]\(max-width:\s*(\d+)px\)["'`]\s*\)/g)].map((m) => m[1]),
   };
   for (const [where, list] of Object.entries(found)) assert.ok(list.length, `no phone breakpoint found in ${where}`);
   const widths = new Set([spaQuery[1], ...Object.values(found).flat()]);
   assert.deepEqual([...widths], [spaQuery[1]]);
+});
+
+test("the 761-767px band between the phone header and the docked sidebar has one layout", () => {
+  // Between fg-nav.js's phone breakpoint and the width where the SPA docks its
+  // sidebar, the header shows its desktop links while the sidebar is a drawer.
+  // The drawer's 44px tap targets must cover every width the drawer exists at,
+  // and fg-nav.js's in-between rule for the drawer button must span exactly
+  // that band, so no width falls between two layouts.
+  const spa = readFileSync(path.join(REPO, "src/new-api/web/src/components/layout/lib/site-nav-in-sidebar.ts"), "utf8");
+  const phone = Number(/FLUXGATE_PHONE_QUERY\s*=\s*'\(max-width:\s*(\d+)px\)'/.exec(spa)[1]);
+  const mobile = readFileSync(path.join(REPO, "src/new-api/web/src/hooks/use-mobile.ts"), "utf8");
+  const docked = Number(/MOBILE_BREAKPOINT\s*=\s*(\d+)/.exec(mobile)[1]);
+  const sidebar = readFileSync(path.join(REPO, "src/new-api/web/src/components/ui/sidebar.tsx"), "utf8");
+  assert.match(sidebar, /'\[&_\[data-sidebar=menu-button\]\]:min-h-11 \[&_\[data-sidebar=menu-sub-button\]\]:min-h-11'/,
+    "the mobile sheet's 44px rule must apply at every width the sheet renders (no media query)");
+  const nav = readFileSync(path.join(WEB, "brand/fg-nav.js"), "utf8");
+  const band = [...nav.matchAll(/@media\s*\(min-width:\s*(\d+)px\)\s*and\s*\(max-width:\s*(\d+)px\)\s*\{\s*\.fg-nav-spa\.has-sidebar \.fg-nav-side\{[^}]*height:44px/g)];
+  assert.equal(band.length, 1, "fg-nav.js 44px drawer-button rule for the in-between band not found");
+  assert.deepEqual([Number(band[0][1]), Number(band[0][2])], [phone + 1, docked - 1]);
 });
 
 test("every reference to /brand/fg-nav.js uses the same ?v=", () => {
