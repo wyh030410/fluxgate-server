@@ -15,7 +15,7 @@ Code: `controller/desktop.go`, `service/desktop_auth.go`, `middleware/desktop_au
 2. The page script calls `POST /api/user/auth/refresh`, the same call the web console makes on load, using the HttpOnly refresh cookie.
    - **Signed out:** the script goes to `/login?redirect=<consent URL>`. `/login` renders the normal sign-in page; `/sign-in` stays unchanged. After a successful login, the SPA does a full-page navigation back to `/oauth/desktop/authorize…`.
    - **Signed in:** the page shows the account and device, plus *Allow* and *Deny* buttons.
-3. *Allow* or *Deny* calls `POST /api/v1/desktop/authorize` with `Authorization: Bearer <web access token>` and the request parameters plus `decision`. This route needs a browser login session; personal access tokens are rejected. It answers `{data:{redirect_url}}`, which is one of:
+3. *Allow* or *Deny* calls `POST /api/v1/desktop/authorize` with `Authorization: Bearer <web access token>` and the request parameters plus `decision`. This route needs a browser login session; personal access tokens are rejected with `403 AUTH_SESSION_REQUIRED`, and an unknown `client_id` returns `400 DESKTOP_CLIENT_INVALID`. It answers `{data:{redirect_url}}`, which is one of:
    - `…/callback?code=…&state=…`
    - `…?error=access_denied&state=…`
    
@@ -64,6 +64,7 @@ A successful exchange or refresh returns:
   - the user is deleted
   - the user's `auth_version` changes, for example after a password change or an admin "log out everywhere"
 - **Handoff.** `grant_type=handoff` (the client's `FLUXGATE_STUDIO_HANDOFF_CODE`) is not implemented. It returns `400 unsupported_grant_type` with reason `DESKTOP_GRANT_UNSUPPORTED`.
+- **Client and body errors.** An unknown `client_id` returns `400 invalid_client` with reason `DESKTOP_CLIENT_INVALID`. A body that cannot be parsed returns `400 invalid_request` with reason `DESKTOP_REQUEST_INVALID`. An unexpected server failure on any desktop endpoint returns `500 server_error` with reason `DESKTOP_INTERNAL_ERROR`.
 - **Bearer errors.** Desktop-bearer endpoints return 401 with one of these reasons: `DESKTOP_TOKEN_MISSING`, `DESKTOP_TOKEN_INVALID`, `DESKTOP_TOKEN_EXPIRED`, `DESKTOP_SESSION_REVOKED`.
 
 ### Keys
@@ -90,7 +91,8 @@ A successful exchange or refresh returns:
   - `403 WORKBENCH_KEY_REVOKED`: the key was revoked.
   - `410 WORKBENCH_KEY_EXPIRED`: the key had already expired.
   - `404 WORKBENCH_KEY_NOT_FOUND`: no such key for this user.
-- **Revoke.** Deletes the token and records the revocation.
+- **Issue errors.** `400 WORKBENCH_PURPOSE_INVALID`: `purpose` or `audience` is not the value above. `400 WORKBENCH_INSTALL_INVALID`: `install_id` is malformed.
+- **Revoke.** Deletes the token and records the revocation. When the caller authenticates with a workbench key for a different `key_id`, the server returns `403 WORKBENCH_KEY_MISMATCH`.
 
 ## Configuration (environment variables)
 
@@ -193,7 +195,8 @@ The spec sources do not define their response shapes. They fall through to new-a
   - that the client gets exactly one `studio_claude` key and one active Anthropic text config
   - that `keys/ensure` rejects `studio`, `studio_openai` and other kinds with `400 DESKTOP_CLIENT_KIND_UNSUPPORTED`
   - key reuse, refresh rotation, key recovery and logout revocation
-- **Other databases:** set `E2E_SQL_DSN` to run the same test against MySQL or PostgreSQL.
+- **Other databases:** set `E2E_SQL_DSN` to run the same test against MySQL or PostgreSQL.  Without `NEW_API_BIN` and `FLUXGATE_AGENT_DIR` the test is skipped, not failed.
+- **Contract check:** `node --test tools/contract-check/` fails when a route registered in `router/*desktop*.go` is missing from the Endpoints table above (or the table lists a route that is not served), or when a reason code returned by the desktop controller, middleware, service or model files is not mentioned in this document. With `FLUXGATE_AGENT_DIR` set it also prints the client paths and reason codes the server does not provide; `CONTRACT_STRICT_AGENT=1` turns that report into a failure.
 
 ### Security notes
 
