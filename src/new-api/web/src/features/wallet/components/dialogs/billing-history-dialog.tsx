@@ -100,7 +100,7 @@ export function BillingHistoryDialog({
         onOpenChange={onOpenChange}
         title={t('Order History')}
         description={t(
-          'View your topup transaction records and payment history'
+          'Amounts reflect the original order. Check the payment receipt for its currency.'
         )}
         contentClassName='flex max-h-(--dialog-available-height) flex-col max-sm:w-screen max-sm:max-w-none max-sm:rounded-none max-sm:p-4 sm:max-w-4xl'
         contentHeight='auto'
