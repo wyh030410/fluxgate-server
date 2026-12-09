@@ -75,7 +75,7 @@ server {
     location @newapi {
         proxy_pass http://127.0.0.1:3000;
         proxy_set_header Accept-Encoding "";
-        sub_filter '</head>' '<script src="/brand/gate-v2.js?v=3"></script><script src="/brand/fg-nav.js?v=3"></script><script src="/brand/fg-auth.js?v=5"></script></head>';
+        sub_filter '</head>' '<script src="/brand/gate-v2.js?v=3"></script><script src="/brand/fg-nav.js?v=4"></script><script src="/brand/fg-auth.js?v=5"></script></head>';
         sub_filter_once on;
         proxy_http_version 1.1;
         proxy_set_header Host $host;
@@ -92,7 +92,7 @@ server {
     location / {
         proxy_pass http://127.0.0.1:3000;
         proxy_set_header Accept-Encoding "";
-        sub_filter '</head>' '<script src="/brand/gate-v2.js?v=3"></script><script src="/brand/fg-nav.js?v=3"></script><script src="/brand/fg-auth.js?v=5"></script></head>';
+        sub_filter '</head>' '<script src="/brand/gate-v2.js?v=3"></script><script src="/brand/fg-nav.js?v=4"></script><script src="/brand/fg-auth.js?v=5"></script></head>';
         sub_filter_once on;
         proxy_http_version 1.1;
         proxy_set_header Host $host;

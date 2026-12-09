@@ -97,17 +97,31 @@ test("the 761-767px band between the phone header and the docked sidebar has one
   assert.deepEqual([Number(band[0][1]), Number(band[0][2])], [phone + 1, docked - 1]);
 });
 
-test("every reference to /brand/fg-nav.js uses the same ?v=", () => {
-  const sources = [
-    ...files.filter((f) => f.endsWith(".html")),
-    path.join(REPO, "deploy/nginx/fluxgate"),
-  ];
-  const versions = new Map();
+test("every reference to /brand/fg-nav.js carries the same ?v=", () => {
+  // /brand/ is cached for a day, so every page that loads fg-nav.js (the static
+  // pages in web/ and the nginx sub_filter that injects it into the SPA) must
+  // bump ?v= together. Scan every tracked HTML / nginx / template file rather
+  // than a fixed list, so a new reference cannot slip in without a version.
+  const tracked = spawnSync("git", ["ls-files", "-z"], { cwd: REPO, encoding: "utf8" });
+  assert.equal(tracked.status, 0, tracked.stderr);
+  const sources = tracked.stdout
+    .split("\0")
+    .filter((f) => f && !f.includes("node_modules/"))
+    .filter((f) => /\.(html?|conf|tmpl|template)$/i.test(f) || f.startsWith("deploy/nginx/"));
+  const refs = [];
   for (const f of sources) {
-    for (const [, v] of readFileSync(f, "utf8").matchAll(/\/brand\/fg-nav\.js\?v=(\w+)/g)) {
-      versions.set(`${path.relative(REPO, f)}#${versions.size}`, v);
-    }
+    const text = readFileSync(path.join(REPO, f), "utf8");
+    text.split("\n").forEach((line, i) => {
+      for (const m of line.matchAll(/\/brand\/fg-nav\.js(\?[^"'\s>]*)?/g)) {
+        const v = /^\?(?:.*&)?v=([\w.-]+)/.exec(m[1] || "");
+        refs.push({ where: `${f}:${i + 1}`, version: v ? v[1] : null });
+      }
+    });
   }
-  assert.ok(versions.size >= 3, "expected nginx and the static pages to load fg-nav.js");
-  assert.deepEqual(new Set(versions.values()).size, 1, JSON.stringify(Object.fromEntries(versions)));
+  assert.ok(refs.some((r) => r.where.startsWith("deploy/nginx/")), "expected deploy/nginx to inject fg-nav.js");
+  assert.ok(refs.some((r) => r.where.startsWith("web/")), "expected the static pages in web/ to load fg-nav.js");
+  const unversioned = refs.filter((r) => !r.version).map((r) => r.where);
+  assert.deepEqual(unversioned, [], "fg-nav.js references without ?v=");
+  const versions = new Set(refs.map((r) => r.version));
+  assert.equal(versions.size, 1, `fg-nav.js references disagree on ?v=: ${JSON.stringify(refs)}`);
 });
