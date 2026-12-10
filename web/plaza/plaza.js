@@ -173,6 +173,8 @@
         output: t.c ?? 0,
         cache: t.cr ?? null,
         cacheWrite: t.cc ?? null,
+        cacheWrite1h: t.cc1h ?? null,
+        cacheWrite12h: t.cc12h ?? null,
         tiers
       }
     }
@@ -197,7 +199,9 @@
       input: b.input == null ? null : b.input * g,
       output: b.output == null ? null : b.output * g,
       cache: b.cache == null ? null : b.cache * g,
-      cacheWrite: b.cacheWrite == null ? null : b.cacheWrite * g
+      cacheWrite: b.cacheWrite == null ? null : b.cacheWrite * g,
+      cacheWrite1h: b.cacheWrite1h == null ? null : b.cacheWrite1h * g,
+      cacheWrite12h: b.cacheWrite12h == null ? null : b.cacheWrite12h * g
     }
   }
 
@@ -1163,6 +1167,9 @@
         ['输出 / 1M', (x) => ({ v: money(x.p.output), text: x.p.output != null ? this.money(x.p.output) : null }), 'low'],
         ['缓存读取 / 1M', (x) => ({ v: money(x.p.cache), text: x.p.cache != null ? this.money(x.p.cache) : null }), 'low'],
         ['缓存写入 / 1M', (x) => ({ v: money(x.p.cacheWrite), text: x.p.cacheWrite != null ? this.money(x.p.cacheWrite) : null }), 'low'],
+        ...[['缓存写入（1 小时）', 'cacheWrite1h'], ['缓存写入（12 小时）', 'cacheWrite12h']]
+          .filter(([, key]) => items.some((x) => x.p[key] != null))
+          .map(([label, key]) => [label + ' / 1M', (x) => ({ v: x.p[key], text: x.p[key] == null ? null : this.money(x.p[key]) }), 'low']),
         ['按次价格', (x) => ({ v: money(x.p.perCall), text: x.p.perCall != null ? this.money(x.p.perCall) + ' / 次' : null }), 'low'],
         ['比官方', (x) => (x.cmp ? { v: x.cmp.input, text: (x.cmp.input >= 0 ? '省 ' : '贵 ') + pct(Math.abs(x.cmp.input)) } : { text: null }), 'high'],
         ['官方输入价', (x) => ({ text: x.cmp ? '¥' + num(x.cmp.offIn) : null })],
@@ -1731,12 +1738,16 @@
           : `<div><dt>输入</dt><dd>${this.usdMoney(p.input)}<small>/ 1M</small></dd></div>
              <div><dt>输出</dt><dd>${this.usdMoney(p.output)}<small>/ 1M</small></dd></div>
              <div><dt>缓存读取</dt><dd>${this.usdMoney(p.cache)}<small>/ 1M</small></dd></div>
-             <div><dt>缓存写入</dt><dd>${this.usdMoney(p.cacheWrite)}<small>/ 1M</small></dd></div>`
+             <div><dt>${p.cacheWrite1h != null || p.cacheWrite12h != null ? '缓存写入（短时）' : '缓存写入'}</dt><dd>${this.usdMoney(p.cacheWrite)}<small>/ 1M</small></dd></div>
+             ${[['缓存写入（1 小时）', p.cacheWrite1h], ['缓存写入（12 小时）', p.cacheWrite12h]]
+               .filter(([, rate]) => rate != null)
+               .map(([label, rate]) => `<div><dt>${label}</dt><dd>${this.usdMoney(rate)}<small>/ 1M</small></dd></div>`).join('')}`
       const tiers = m.base.tiers && m.base.tiers.length > 1
         ? `<div class="tiers">${m.base.tiers
             .slice(1)
             .map((t) => {
-              const fields = [['入', t.p ?? 0], ['出', t.c ?? 0], ['缓存读', t.cr], ['缓存写', t.cc]]
+              const fields = [['入', t.p ?? 0], ['出', t.c ?? 0], ['缓存读', t.cr], ['缓存写（短时）', t.cc],
+                ['缓存写（1 小时）', t.cc1h], ['缓存写（12 小时）', t.cc12h]]
               const prices = fields.filter(([, rate]) => rate != null)
                 .map(([label, rate]) => `${label} ${this.usdMoney(rate * g)}`).join(' · ')
               return `${esc(t.label)}：${prices} / 1M`

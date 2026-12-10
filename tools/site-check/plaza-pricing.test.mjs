@@ -43,3 +43,20 @@ test('ordinary ratios, fixed requests and simple expressions', () => {
   assert.equal(dynamic('tier("base", fixed(0.04))').perCall, 0.04)
   assert.equal(dynamic('tier("base", 2e-1 * p + p + c * 20)').input, 1.2)
 })
+
+test('model cards show group-scaled USD for every duration and both sides of the boundary', () => {
+  const view = Object.create(widget.prototype)
+  Object.assign(view, { perf: new Map(), compare: () => null })
+  const render = (base, ratio) => view.modelCard({ name: 'fixture', base, minRatio: ratio, channels: [], endpoints: [] }, null)
+  const card = render(dynamic(haiku), 2)
+  assert.match(card, /输入 ≤ 100000 tokens/)
+  for (const price of ['$0.055', '$0.274', '$0.0055', '$0.068']) assert.ok(card.includes(price), price)
+  assert.match(card, /long：入 \$0.274 · 出 \$1.37 · 缓存读 \$0.027 · 缓存写（短时） \$0.342 · 缓存写（1 小时） \$0.342 · 缓存写（12 小时） \$0.342 \/ 1M/)
+  const opusCard = render(dynamic(opus), 1)
+  for (const price of ['$1.096', '$5.479', '$0.055', '$1.37']) assert.ok(opusCard.includes(price), price)
+  const distinct = render(dynamic('tier("test", cc * 2 + cc1h * 3 + cc12h * 4)'), 2)
+  for (const [duration, price] of [['短时', 4], ['1 小时', 6], ['12 小时', 8]]) {
+    assert.ok(distinct.includes(`缓存写入（${duration}）</dt><dd>$${price}<small>/ 1M`))
+  }
+  assert.match(render(dynamic('tier("unknown", other())'), 2), /输入<\/dt><dd>\?/)
+})
