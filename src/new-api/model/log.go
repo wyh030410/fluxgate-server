@@ -347,6 +347,13 @@ type WalletSettlement struct {
 	QuotaPerUSD float64
 }
 
+func (s WalletSettlement) WriteTo(other *LogOther) {
+	if s.QuotaPerUSD > 0 {
+		other.SetPublic("wallet_quota_per_usd", s.QuotaPerUSD)
+		other.SetPublic("wallet_usd", float64(s.Charged)/s.QuotaPerUSD)
+	}
+}
+
 func RecordConsumeLog(c *gin.Context, userId int, params RecordConsumeLogParams) {
 	if raw, ok := c.Get(WalletSettlementKey); ok {
 		settlement, ok := raw.(WalletSettlement)
@@ -354,8 +361,7 @@ func RecordConsumeLog(c *gin.Context, userId int, params RecordConsumeLogParams)
 			if params.Other == nil {
 				params.Other = NewLogOther()
 			}
-			params.Other.SetPublic("wallet_quota_per_usd", settlement.QuotaPerUSD)
-			params.Other.SetPublic("wallet_usd", float64(settlement.Charged)/settlement.QuotaPerUSD)
+			settlement.WriteTo(params.Other)
 		}
 		c.Set(WalletSettlementKey, nil)
 	}
@@ -709,6 +715,67 @@ type Stat struct {
 	Quota int `json:"quota"`
 	Rpm   int `json:"rpm"`
 	Tpm   int `json:"tpm"`
+}
+
+type PersonalUsageStat struct {
+	Stat
+	OfficialUSD     float64 `json:"official_usd"`
+	WalletUSD       float64 `json:"wallet_usd"`
+	OfficialMissing int     `json:"official_missing"`
+	WalletMissing   int     `json:"wallet_missing"`
+}
+
+// PersonalUsageTotals uses the list filters before pagination. Stream just
+// the projection needed for totals without ordering or materializing logs.
+func PersonalUsageTotals(ctx context.Context, userID int, filter LogFilter) (totals PersonalUsageStat, err error) {
+	if filter.Type != LogTypeUnknown && filter.Type != LogTypeConsume && filter.Type != LogTypeRefund {
+		return totals, nil
+	}
+	query, err := filter.apply(LOG_DB.WithContext(ctx).Model(&Log{}).Where("logs.user_id = ?", userID))
+	if err != nil {
+		return totals, err
+	}
+	if filter.Type == LogTypeUnknown {
+		query = query.Where("logs.type IN ?", []int{LogTypeConsume, LogTypeRefund})
+	}
+	rows, err := query.Select("type, created_at, quota, prompt_tokens, completion_tokens, other").Rows()
+	if err != nil {
+		return totals, err
+	}
+	defer rows.Close()
+	recent := common.GetTimestamp() - 60
+	for rows.Next() {
+		var log Log
+		if err := LOG_DB.ScanRows(rows, &log); err != nil {
+			return totals, err
+		}
+		var amounts struct {
+			Official *float64 `json:"official_usd"`
+			Wallet   *float64 `json:"wallet_usd"`
+		}
+		if common.UnmarshalJsonStr(log.Other, &amounts) != nil {
+			amounts.Official, amounts.Wallet = nil, nil
+		}
+		if amounts.Wallet == nil {
+			totals.WalletMissing++
+		} else {
+			totals.WalletUSD += *amounts.Wallet
+		}
+		if log.Type == LogTypeRefund {
+			continue
+		}
+		if amounts.Official == nil {
+			totals.OfficialMissing++
+		} else {
+			totals.OfficialUSD += *amounts.Official
+		}
+		totals.Quota += log.Quota
+		if log.CreatedAt >= recent {
+			totals.Rpm++
+			totals.Tpm += log.PromptTokens + log.CompletionTokens
+		}
+	}
+	return totals, rows.Err()
 }
 
 func SumUsedQuota(logType int, startTimestamp int64, endTimestamp int64, modelName string, username string, tokenName string, channel int, group string) (stat Stat, err error) {

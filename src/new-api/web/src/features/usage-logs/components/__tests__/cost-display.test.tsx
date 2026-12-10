@@ -31,7 +31,7 @@ import {
 
 import { useSystemConfigStore } from '@/stores/system-config-store'
 
-import { LogCostDisplay } from '../log-cost-display'
+import { LogCostDisplay, PersonalLogCostDisplay } from '../log-cost-display'
 
 function renderCost(
   props: React.ComponentProps<typeof LogCostDisplay>
@@ -230,4 +230,15 @@ describe('log cost display', () => {
       screen.getByRole('img', { name: 'Includes tool-call surcharge' })
     ).toHaveAttribute('data-tool-surcharge-indicator', 'true')
   })
+})
+
+test('personal amounts preserve zero and show unknown when a snapshot is missing', () => {
+  const { rerender } = render(
+    <PersonalLogCostDisplay quota={20} other={{ wallet_usd: 0 }} refund={false} />
+  )
+  expect(screen.getByText('Official reference (USD) Unknown')).toBeInTheDocument()
+  expect(screen.getByText('Wallet charge (USD) 0')).toBeInTheDocument()
+  rerender(<PersonalLogCostDisplay quota={20} other={{ wallet_usd: -0.1 }} refund />)
+  expect(screen.queryByText(/Official reference/)).toBeNull()
+  expect(screen.getByText('Wallet charge (USD) -0.1')).toBeInTheDocument()
 })

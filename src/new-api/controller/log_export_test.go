@@ -268,12 +268,13 @@ func TestPersonalUsageTotals(t *testing.T) {
 	} {
 		require.NoError(t, db.Create(&model.Log{UserId: row.user, Group: row.group, CreatedAt: row.at, Type: model.LogTypeConsume, Other: row.other, Quota: 20}).Error)
 	}
+	require.NoError(t, db.Create(&model.Log{UserId: 1, Group: "a", CreatedAt: now, Type: model.LogTypeRefund, Other: `{"wallet_usd":-0.1}`, Quota: 10}).Error)
 	query := fmt.Sprintf("group=a&start_timestamp=%d&end_timestamp=%d&page_size=1&username=another", now-5, now)
 	reply := callLogHandler(t, GetLogsSelfStat, 1, common.RoleCommonUser, query)[0]
 	require.Equal(t, true, reply["success"])
 	data := reply["data"].(map[string]any)
 	require.EqualValues(t, 60, data["quota"])
-	require.EqualValues(t, 0.5, data["wallet_usd"])
+	require.EqualValues(t, 0.4, data["wallet_usd"])
 	require.EqualValues(t, 1.5, data["official_usd"])
 	require.EqualValues(t, 2, data["official_missing"])
 	require.EqualValues(t, 1, data["wallet_missing"])

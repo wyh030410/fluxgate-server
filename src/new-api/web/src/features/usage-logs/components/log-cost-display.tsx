@@ -139,3 +139,18 @@ export function LogCostDisplay(props: LogCostDisplayProps) {
     </TooltipProvider>
   )
 }
+
+export function PersonalLogCostDisplay(props: LogCostDisplayProps & { refund: boolean }) {
+  const { t } = useTranslation()
+  const usd = (amount: number | undefined) =>
+    amount?.toLocaleString(undefined, { maximumFractionDigits: 9 }) ?? t('Unknown')
+  return (
+    <div className='space-y-1 whitespace-nowrap text-xs tabular-nums'>
+      <LogCostDisplay {...props} />
+      {!props.refund && (
+        <div>{t('Official reference (USD)')} {usd(props.other?.official_usd)}</div>
+      )}
+      <div>{t('Wallet charge (USD)')} {usd(props.other?.wallet_usd)}</div>
+    </div>
+  )
+}

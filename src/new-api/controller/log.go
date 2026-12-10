@@ -237,45 +237,10 @@ func GetLogsSelfStat(c *gin.Context) {
 		}
 		filter.StartTimestamp = start
 	}
-	var totals struct {
-		model.Stat
-		Official        float64 `json:"official_usd"`
-		Wallet          float64 `json:"wallet_usd"`
-		OfficialMissing int     `json:"official_missing"`
-		WalletMissing   int     `json:"wallet_missing"`
-	}
-	if filter.Type == 0 || filter.Type == model.LogTypeConsume {
-		filter.Type = model.LogTypeConsume
-		recent := common.GetTimestamp() - 60
-		err := model.StreamUserLogs(c.Request.Context(), c.GetInt("id"), filter, func(log *model.Log) error {
-			var amounts struct {
-				Official *float64 `json:"official_usd"`
-				Wallet   *float64 `json:"wallet_usd"`
-			}
-			if common.UnmarshalJsonStr(log.Other, &amounts) != nil {
-				amounts.Official, amounts.Wallet = nil, nil
-			}
-			if amounts.Official == nil {
-				totals.OfficialMissing++
-			} else {
-				totals.Official += *amounts.Official
-			}
-			if amounts.Wallet == nil {
-				totals.WalletMissing++
-			} else {
-				totals.Wallet += *amounts.Wallet
-			}
-			totals.Quota += log.Quota
-			if log.CreatedAt >= recent {
-				totals.Rpm++
-				totals.Tpm += log.PromptTokens + log.CompletionTokens
-			}
-			return nil
-		})
-		if err != nil {
-			common.ApiError(c, err)
-			return
-		}
+	totals, err := model.PersonalUsageTotals(c.Request.Context(), c.GetInt("id"), filter)
+	if err != nil {
+		common.ApiError(c, err)
+		return
 	}
 	common.ApiSuccess(c, totals)
 }

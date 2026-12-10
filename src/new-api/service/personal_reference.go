@@ -3,6 +3,8 @@ package service
 import (
 	"strings"
 	"time"
+
+	"github.com/QuantumNous/new-api/relaykit/dto"
 )
 
 // Standard synchronous messages pricing, USD per million tokens. Columns are
@@ -19,6 +21,15 @@ var standardClaudeRates = map[string][5]float64{
 	"claude-opus-5":     {5, 25, 0.50, 6.25, 10},
 }
 
+// These models publish a single standard input/output tier and a cache-read
+// rate. The source has no separately priced cache write for these models.
+var standardOpenAIRates = map[string][5]float64{
+	"gpt-4o":       {2.50, 10, 1.25},
+	"gpt-4o-mini":  {0.15, 0.60, 0.075},
+	"gpt-4.1":      {2, 8, 0.50},
+	"gpt-4.1-mini": {0.40, 1.60, 0.10},
+}
+
 type referenceSnapshot struct {
 	Model      string     `json:"model"`
 	Source     string     `json:"source"`
@@ -30,13 +41,36 @@ type referenceSnapshot struct {
 	Amount     float64    `json:"usd"`
 }
 
+// The published rates describe standard synchronous requests. Special speed,
+// residency and service-tier prices require separate provider evidence.
+func standardReferenceRequest(request dto.Request) bool {
+	switch r := request.(type) {
+	case *dto.ClaudeRequest:
+		return len(r.Speed) == 0 && r.ServiceTier == "" && r.InferenceGeo == ""
+	case *dto.GeneralOpenAIRequest:
+		return len(r.ServiceTier) == 0
+	case *dto.OpenAIResponsesRequest:
+		return r.ServiceTier == ""
+	default:
+		return request == nil
+	}
+}
+
 func referenceQuote(model string, s textQuotaSummary) *referenceSnapshot {
 	rates, ok := standardClaudeRates[model]
-	if !ok || !s.hasBillableUsage() || s.ImageTokens != 0 || s.AudioTokens != 0 || len(s.ToolSurchargeItems) != 0 || s.CacheCreationTokens12h != 0 {
+	source := "https://platform.claude.com/docs/en/models/" + strings.TrimPrefix(model, "claude-") + "/overview"
+	if !ok {
+		rates, ok = standardOpenAIRates[model]
+		source = "https://developers.openai.com/api/docs/models/" + model
+		if s.IsClaudeUsageSemantic || cacheWriteTokensTotal(s) != 0 {
+			return nil
+		}
+	}
+	if !ok || s.TotalTokens == 0 && s.CacheTokens == 0 && cacheWriteTokensTotal(s) == 0 || s.ImageTokens != 0 || s.AudioTokens != 0 || len(s.ToolSurchargeItems) != 0 || s.CacheCreationTokens12h != 0 {
 		return nil
 	}
 	writes := s.CacheCreationTokens5m + s.CacheCreationTokens1h
-	if writes != cacheWriteTokensTotal(s) {
+	if (s.CacheCreationTokens != 0 && s.CacheCreationTokens != writes) || writes != cacheWriteTokensTotal(s) {
 		return nil // The duration of at least one write is unknown.
 	}
 	input := s.PromptTokens
@@ -56,5 +90,11 @@ func referenceQuote(model string, s textQuotaSummary) *referenceSnapshot {
 		}
 		amount += float64(tokens) * rates[i]
 	}
-	return &referenceSnapshot{Model: model, Source: "https://platform.claude.com/docs/en/models/" + strings.TrimPrefix(model, "claude-") + "/overview", Version: "2026-12-09.standard.v1", RecordedAt: time.Now().Unix(), Tier: tier, Rates: rates, Usage: usage, Amount: amount / 1000000}
+	return &referenceSnapshot{
+		Model:      model,
+		Source:     source,
+		Version:    "2026-12-09.standard.v1",
+		RecordedAt: time.Now().Unix(), Tier: tier,
+		Rates: rates, Usage: usage, Amount: amount / 1000000,
+	}
 }

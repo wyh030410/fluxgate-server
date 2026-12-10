@@ -286,6 +286,11 @@ func RefundTaskQuota(ctx context.Context, task *model.Task, reason string) bool 
 	// 4. 记录日志
 	other := taskBillingOther(task)
 	other.SetPublic("task_id", task.TaskID)
+	charged := -quota
+	if taskIsSubscription(task) {
+		charged = 0
+	}
+	model.WalletSettlement{Charged: charged, QuotaPerUSD: common.QuotaPerUnit}.WriteTo(other)
 	other.SetPublic("reason", reason)
 	model.RecordTaskBillingLog(model.RecordTaskBillingLogParams{
 		UserId:    task.UserId,
@@ -361,6 +366,11 @@ func RecalculateTaskQuota(ctx context.Context, task *model.Task, actualQuota int
 	}
 	other := taskBillingOther(task)
 	other.SetPublic("task_id", task.TaskID)
+	charged := quotaDelta
+	if taskIsSubscription(task) {
+		charged = 0
+	}
+	model.WalletSettlement{Charged: charged, QuotaPerUSD: common.QuotaPerUnit}.WriteTo(other)
 	other.SetPublic("pre_consumed_quota", preConsumedQuota)
 	other.SetPublic("actual_quota", actualQuota)
 	for _, clamp := range clamps {

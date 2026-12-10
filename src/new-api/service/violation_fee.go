@@ -135,6 +135,11 @@ func ChargeViolationFeeIfNeeded(ctx *gin.Context, relayInfo *relaycommon.RelayIn
 	oai := apiErr.ToOpenAIError(common.UpstreamAddresses(ctx)...)
 
 	other := model.NewLogOther()
+	charged := feeQuota
+	if relayInfo.BillingSource == BillingSourceSubscription {
+		charged = 0
+	}
+	model.WalletSettlement{Charged: charged, QuotaPerUSD: common.QuotaPerUnit}.WriteTo(other)
 	other.MergePublic(map[string]any{
 		"violation_fee":        true,
 		"violation_fee_code":   string(types.ErrorCodeViolationFeeGrokCSAM),

@@ -490,7 +490,7 @@ func PostTextConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, us
 	} else {
 		other = GenerateTextOtherInfo(ctx, relayInfo, summary.ModelRatio, summary.GroupRatio, summary.CompletionRatio, summary.CacheTokens, summary.CacheRatio, summary.ModelPrice, relayInfo.PriceData.GroupRatioInfo.GroupSpecialRatio)
 	}
-	if originUsage != nil && billingUsage != nil && !common.GetContextKeyBool(ctx, constant.ContextKeyLocalCountTokens) &&
+	if originUsage != nil && billingUsage != nil && standardReferenceRequest(relayInfo.Request) && !common.GetContextKeyBool(ctx, constant.ContextKeyLocalCountTokens) &&
 		(originUsage.BillingUsage == nil || !originUsage.BillingUsage.Estimated) && relayInfo.ChannelMeta != nil &&
 		relayInfo.ChannelType != constant.ChannelTypeOpenRouter && !isLegacyClaudeDerivedOpenAIUsage(relayInfo, billingUsage) {
 		upstreamModel := relayInfo.UpstreamModelName

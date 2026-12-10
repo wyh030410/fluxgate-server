@@ -22,3 +22,13 @@ func TestPersonalReference(t *testing.T) {
 	require.Nil(t, referenceQuote("claude-haiku-5-5", s))
 	require.Nil(t, referenceQuote("unverified-alias", s))
 }
+
+func TestPersonalReferenceOpenAI(t *testing.T) {
+	s := textQuotaSummary{PromptTokens: 1000, CacheTokens: 250, CompletionTokens: 50, TotalTokens: 1050}
+	quote := referenceQuote("gpt-4o", s)
+	require.NotNil(t, quote)
+	require.Contains(t, quote.Source, "openai.com")
+	require.Equal(t, (750*2.5+250*1.25+50*10)/1e6, quote.Amount)
+	s.CacheCreationTokens = 10
+	require.Nil(t, referenceQuote("gpt-4o", s))
+}

@@ -25,6 +25,7 @@ import { useQuotaDisplayUnit } from '@/hooks/use-system-config'
 import { formatLogQuota } from '@/lib/format'
 import { requireServerSuccess } from '@/lib/server-error-message'
 import { cn } from '@/lib/utils'
+import { useAuthStore } from '@/stores/auth-store'
 
 import { getLogStats, getUserLogStats } from '../api'
 import { DEFAULT_LOG_STATS } from '../constants'
@@ -52,12 +53,13 @@ function StatBadge(props: {
 export function CommonLogsStats() {
   const { t } = useTranslation()
   const unit = useQuotaDisplayUnit()
+  const userId = useAuthStore((state) => state.auth.user?.id)
   const { isAdminView: isAdmin } = useLogsViewScope()
   const searchParams = route.useSearch()
   const { sensitiveVisible } = useUsageLogsContext()
 
   const { data: stats, isLoading } = useQuery({
-    queryKey: ['usage-logs-stats', isAdmin, searchParams],
+    queryKey: ['usage-logs-stats', isAdmin, userId, searchParams],
     queryFn: async () => {
       const params = buildApiParams({
         page: 1,
