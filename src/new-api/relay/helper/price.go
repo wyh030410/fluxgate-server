@@ -292,6 +292,16 @@ func HasModelBillingConfig(modelName string) bool {
 	return ok && strings.TrimSpace(expr) != ""
 }
 
+// CanBillChatModel follows ModelPriceHelper's choice of billing identity and mode.
+func CanBillChatModel(requestedModel string, acceptUnsetRatio bool) bool {
+	name := resolveBillingModelName(requestedModel)
+	if billing_setting.GetBillingMode(name) == billing_setting.BillingModeTieredExpr {
+		expr, ok := billing_setting.GetBillingExpr(name)
+		return ok && strings.TrimSpace(expr) != ""
+	}
+	return acceptUnsetRatio || HasModelBillingConfig(name)
+}
+
 // HasPriceOrRatioEntry reports whether name has a configured price, ratio, or
 // tiered billing-mode entry after a single wildcard normalization. Self-use
 // fallback does not count as a configured ratio.

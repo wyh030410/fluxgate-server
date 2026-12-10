@@ -396,6 +396,36 @@ func TestGetUserModelsFiltersByRequestedGroup(t *testing.T) {
 	require.Empty(t, decodeUserModelsResponse(t, vipRecorder))
 }
 
+func TestGetUserModelsBillableOnly(t *testing.T) {
+	withSelfUseModeDisabled(t)
+	withTieredBillingConfig(t, map[string]string{
+		"zz-priced": "tiered_expr", "zz-incomplete": "tiered_expr",
+	}, map[string]string{"zz-priced": `tier("base", p * 1 + c * 2)`})
+	db := setupModelListControllerTestDB(t)
+	for _, name := range []string{"zz-priced", "zz-unpriced", "zz-incomplete"} {
+		require.NoError(t, db.Create(&model.Ability{Group: "default", Model: name, ChannelId: 1, Enabled: true}).Error)
+	}
+	for _, tc := range []struct {
+		username string
+		setting  string
+		want     []string
+	}{
+		{"regular", "", []string{"zz-priced"}},
+		{"opted-in", `{"accept_unset_model_ratio_model":true}`, []string{"zz-priced", "zz-unpriced"}},
+	} {
+		t.Run(tc.username, func(t *testing.T) {
+			user := model.User{Username: tc.username, AffCode: tc.username, Group: "default", Setting: tc.setting, Status: common.UserStatusEnabled}
+			require.NoError(t, db.Create(&user).Error)
+			rec := httptest.NewRecorder()
+			ctx, _ := gin.CreateTestContext(rec)
+			ctx.Request = httptest.NewRequest(http.MethodGet, "/api/user/models?group=default&billable_only=true", nil)
+			ctx.Set("id", user.Id)
+			GetUserModels(ctx)
+			require.ElementsMatch(t, tc.want, decodeUserModelsResponse(t, rec))
+		})
+	}
+}
+
 func TestGetUserModelsExpandsAutoGroupsInConfiguredOrder(t *testing.T) {
 	originalAutoGroups := setting.AutoGroups2JsonString()
 	originalUsableGroups := setting.UserUsableGroups2JSONString()
