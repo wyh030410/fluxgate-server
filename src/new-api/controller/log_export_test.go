@@ -259,8 +259,8 @@ func TestPersonalUsageTotals(t *testing.T) {
 		at    int64
 		other string
 	}{
-		{1, "a", now, `{"wallet_usd":0.5,"official_usd":1.5}`},
-		{1, "a", now, `{"wallet_usd":0}`},
+		{1, "a", now, `{"wallet_usd":0.5,"official_usd":1.5,"admin_info":{"usage_billing_path":"upstream"}}`},
+		{1, "a", now, `{"wallet_usd":0,"admin_info":{"usage_billing_path":"local"}}`},
 		{1, "a", now, ""},
 		{2, "a", now, `{"wallet_usd":90}`},
 		{1, "b", now, `{"wallet_usd":80}`},
@@ -273,6 +273,7 @@ func TestPersonalUsageTotals(t *testing.T) {
 	reply := callLogHandler(t, GetLogsSelfStat, 1, common.RoleCommonUser, query)[0]
 	require.Equal(t, true, reply["success"])
 	data := reply["data"].(map[string]any)
+	require.Equal(t, map[string]any{"estimated": float64(1), "upstream": float64(1), "unknown": float64(1)}, data["usage_sources"])
 	require.EqualValues(t, 60, data["quota"])
 	require.EqualValues(t, 0.4, data["wallet_usd"])
 	require.EqualValues(t, 1.5, data["official_usd"])

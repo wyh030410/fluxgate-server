@@ -1,5 +1,13 @@
 {
   "translation": {
+    "Usage source not recorded": "使用量の出所は未記録です",
+    "Gateway token estimate": "ゲートウェイによるトークン推計",
+    "Upstream token usage": "上流から報告されたトークン使用量",
+    "Estimated tokens do not establish an official reference amount.": "推計トークン数から公式参考額は確定できません。",
+    "No official reference amount was recorded.": "公式参考額の記録がありません。",
+    "Settlement evidence": "精算の根拠",
+    "Token usage sources": "トークン使用量の出所",
+    "{{upstream}} upstream, {{estimated}} gateway estimates, {{unknown}} unknown": "上流 {{upstream}} 件、ゲートウェイ推計 {{estimated}} 件、不明 {{unknown}} 件",
     "Official reference (USD)": "公式参考額（USD）",
     "Wallet charge (USD)": "ウォレット引落額（USD）",
     "{{subtotal}} known, {{count}} unknown": "判明分 {{subtotal}}、不明 {{count}} 件",

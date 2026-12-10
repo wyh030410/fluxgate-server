@@ -1,5 +1,13 @@
 {
   "translation": {
+    "Usage source not recorded": "Источник расхода не записан",
+    "Gateway token estimate": "Оценка токенов шлюзом",
+    "Upstream token usage": "Расход токенов по данным поставщика",
+    "Estimated tokens do not establish an official reference amount.": "По оценке токенов нельзя подтвердить официальную справочную сумму.",
+    "No official reference amount was recorded.": "Официальная справочная сумма не записана.",
+    "Settlement evidence": "Основание расчёта",
+    "Token usage sources": "Источники расхода токенов",
+    "{{upstream}} upstream, {{estimated}} gateway estimates, {{unknown}} unknown": "От поставщика: {{upstream}}, оценка шлюза: {{estimated}}, неизвестно: {{unknown}}",
     "Official reference (USD)": "Официальная стоимость (USD)",
     "Wallet charge (USD)": "Списано с кошелька (USD)",
     "{{subtotal}} known, {{count}} unknown": "Известная сумма {{subtotal}}, неизвестно {{count}}",

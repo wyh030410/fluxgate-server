@@ -226,6 +226,28 @@ func normalizeLegacyRejectReason(values map[string]json.RawMessage) bool {
 	return true
 }
 
+// billingUsageSource exposes only the category supported by stored settlement evidence.
+func billingUsageSource(raw json.RawMessage) string {
+	var evidence struct {
+		Path  string `json:"usage_billing_path"`
+		Local bool   `json:"local_count_tokens"`
+	}
+	if len(raw) == 0 || json.Unmarshal(raw, &evidence) != nil {
+		return "unknown"
+	}
+	switch evidence.Path {
+	case "local", "billing-usage-openai-estimated", "billing-usage-anthropic-estimated", "billing-usage-gemini-estimated":
+		return "estimated"
+	case "upstream", "billing-usage-openai", "billing-usage-anthropic", "billing-usage-gemini":
+		return "upstream"
+	case "":
+		if evidence.Local {
+			return "estimated"
+		}
+	}
+	return "unknown"
+}
+
 // formatLogOtherJSON applies the role projection while keeping untouched JSON
 // values as RawMessage. This preserves integers larger than JavaScript's safe
 // range instead of round-tripping them through float64.
@@ -244,6 +266,15 @@ func formatLogOtherJSON(value string, visibility logOtherVisibility) string {
 
 	changed := false
 	if visibility == logOtherVisibilityUser {
+		// Derive this field on read so existing receipts work without a migration.
+		if _, exists := values["billing_usage_source"]; exists {
+			delete(values, "billing_usage_source")
+			changed = true
+		}
+		if source := billingUsageSource(values[logOtherAdminInfoKey]); source != "unknown" {
+			values["billing_usage_source"], _ = json.Marshal(source)
+			changed = true
+		}
 		for _, key := range []string{logOtherAdminInfoKey, logOtherRootInfoKey, logOtherAuditInfoKey} {
 			if _, exists := values[key]; exists {
 				delete(values, key)

@@ -100,15 +100,26 @@ export function CommonLogsStats() {
         const amount = stats[`${key}_usd`]
         const missing = stats[`${key}_missing`]
         const subtotal = amount?.toLocaleString(undefined, { maximumFractionDigits: 9 }) ?? t('Unknown')
+        let display = subtotal
+        if (missing) {
+          display = stats[`${key}_known`] === 0
+            ? t('Unknown')
+            : t('{{subtotal}} known, {{count}} unknown', { subtotal, count: missing })
+        }
         return (
           <StatBadge
             key={key}
             label={key === 'official' ? t('Official reference (USD)') : t('Wallet charge (USD)')}
-            value={sensitiveVisible ? (missing ? t('{{subtotal}} known, {{count}} unknown', { subtotal, count: missing }) : subtotal) : '••••'}
+            value={sensitiveVisible ? display : '••••'}
             accent='bg-sky-500/70'
           />
         )
       })}
+      {!isAdmin && stats?.usage_sources && (
+        <StatBadge label={t('Token usage sources')} value={sensitiveVisible
+          ? t('{{upstream}} upstream, {{estimated}} gateway estimates, {{unknown}} unknown', stats.usage_sources)
+          : '••••'} accent='bg-sky-500/70' />
+      )}
       <StatBadge
         label={t('RPM')}
         value={stats?.rpm || 0}

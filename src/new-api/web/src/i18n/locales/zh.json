@@ -1,5 +1,13 @@
 {
   "translation": {
+    "Usage source not recorded": "用量来源未知（未记录结算依据）",
+    "Gateway token estimate": "用量来源：网关估算 token",
+    "Upstream token usage": "用量来源：上游返回的 token",
+    "Estimated tokens do not establish an official reference amount.": "网关估算的 token 无法确认官方参考金额。",
+    "No official reference amount was recorded.": "此记录缺少可核对的官方参考金额。",
+    "Settlement evidence": "结算依据",
+    "Token usage sources": "消费记录用量来源",
+    "{{upstream}} upstream, {{estimated}} gateway estimates, {{unknown}} unknown": "上游用量 {{upstream}} 笔，网关估算 {{estimated}} 笔，来源未知 {{unknown}} 笔",
     "Official reference (USD)": "官方参考金额（USD）",
     "Wallet charge (USD)": "钱包实扣（USD）",
     "{{subtotal}} known, {{count}} unknown": "已知合计 {{subtotal}}，另有 {{count}} 笔未知",

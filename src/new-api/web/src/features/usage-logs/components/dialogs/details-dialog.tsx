@@ -51,6 +51,7 @@ import {
   LogIn,
   Workflow,
 } from 'lucide-react'
+import { PersonalSettlementFacts } from '../log-cost-display'
 import { useTranslation } from 'react-i18next'
 
 import { Dialog } from '@/components/dialog'
@@ -1235,6 +1236,12 @@ export function DetailsDialog(props: DetailsDialogProps) {
         {/* Token breakdown (for consume/error types with token data) */}
         {isDisplayableType(props.log.type) && other && (
           <TokenBreakdown log={props.log} other={other} />
+        )}
+
+        {!props.isAdmin && (isConsume || isRefund) && (
+          <DetailSection label={t('Settlement evidence')}>
+            <PersonalSettlementFacts other={other ?? null} refund={isRefund} />
+          </DetailSection>
         )}
 
         {/* Billing breakdown (consume type) */}
