@@ -1,5 +1,8 @@
 {
   "translation": {
+    "Official reference (USD)": "Tarif officiel (USD)",
+    "Wallet charge (USD)": "Débit du portefeuille (USD)",
+    "{{subtotal}} known, {{count}} unknown": "Sous-total connu {{subtotal}}, {{count}} inconnus",
     "360": "360",
     "1000": "1000",
     "10000": "10000",

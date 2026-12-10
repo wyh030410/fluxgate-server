@@ -13,6 +13,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 func applyExplicitLogTextFilter(tx *gorm.DB, column string, value string) (*gorm.DB, error) {
@@ -337,7 +338,27 @@ type RecordConsumeLogParams struct {
 	Other            *LogOther         `json:"other"`
 }
 
+const WalletSettlementKey = "wallet_settlement"
+
+type WalletSettlement struct {
+	UserID      int
+	Quota       int
+	Charged     int
+	QuotaPerUSD float64
+}
+
 func RecordConsumeLog(c *gin.Context, userId int, params RecordConsumeLogParams) {
+	if raw, ok := c.Get(WalletSettlementKey); ok {
+		settlement, ok := raw.(WalletSettlement)
+		if ok && settlement.UserID == userId && settlement.Quota == params.Quota {
+			if params.Other == nil {
+				params.Other = NewLogOther()
+			}
+			params.Other.SetPublic("wallet_quota_per_usd", settlement.QuotaPerUSD)
+			params.Other.SetPublic("wallet_usd", float64(settlement.Charged)/settlement.QuotaPerUSD)
+		}
+		c.Set(WalletSettlementKey, nil)
+	}
 	// Request plugin report hooks read what the request settled, whether or
 	// not consume logs are kept.
 	common.SetContextKey(c, constant.ContextKeyConsumeLog, &params)
@@ -522,7 +543,7 @@ func (f LogFilter) apply(tx *gorm.DB) (*gorm.DB, error) {
 		tx = tx.Where("logs.channel_id = ?", f.Channel)
 	}
 	if f.Group != "" {
-		tx = tx.Where("logs."+logGroupCol+" = ?", f.Group)
+		tx = tx.Where(clause.Eq{Column: clause.Column{Table: "logs", Name: "group"}, Value: f.Group})
 	}
 	return tx, nil
 }

@@ -200,6 +200,8 @@ export type RequestPluginAdminStep = {
 }
 
 export interface LogOtherData {
+  wallet_usd?: number
+  official_usd?: number
   admin_info?: {
     request_policy?: PolicyEvent[]
     request_plugins?: RequestPluginAdminStep[]
@@ -371,6 +373,10 @@ export interface LogOtherData {
  * Log statistics data
  */
 export interface LogStatistics {
+  wallet_usd?: number
+  official_usd?: number
+  wallet_missing?: number
+  official_missing?: number
   quota: number
   rpm: number
   tpm: number

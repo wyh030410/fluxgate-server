@@ -1,5 +1,8 @@
 {
   "translation": {
+    "Official reference (USD)": "Official reference (USD)",
+    "Wallet charge (USD)": "Wallet charge (USD)",
+    "{{subtotal}} known, {{count}} unknown": "{{subtotal}} known, {{count}} unknown",
     "360": "360",
     "1000": "1000",
     "10000": "10000",

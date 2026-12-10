@@ -785,6 +785,15 @@ export function useCommonLogsColumns(
 
           const quota = row.getValue('quota') as number
           const other = parseLogOther(log.other)
+          if (!isAdmin && log.type === 2) {
+            return (
+              <div className='space-y-1 whitespace-nowrap text-xs tabular-nums'>
+                <LogCostDisplay quota={quota} other={other} showBillingSource={showBillingSource} />
+                <div>{t('Official reference (USD)')} {other?.official_usd?.toLocaleString(undefined, { maximumFractionDigits: 9 }) ?? t('Unknown')}</div>
+                <div>{t('Wallet charge (USD)')} {other?.wallet_usd?.toLocaleString(undefined, { maximumFractionDigits: 9 }) ?? t('Unknown')}</div>
+              </div>
+            )
+          }
           return (
             <LogCostDisplay
               quota={quota}

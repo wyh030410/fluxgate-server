@@ -75,7 +75,6 @@ export function CommonLogsStats() {
         ? result.data || DEFAULT_LOG_STATS
         : DEFAULT_LOG_STATS
     },
-    placeholderData: (previousData) => previousData,
   })
 
   if (isLoading) {
@@ -95,6 +94,19 @@ export function CommonLogsStats() {
         value={sensitiveVisible ? formatLogQuota(stats?.quota || 0) : '••••'}
         accent='bg-sky-500/70'
       />
+      {!isAdmin && stats && (['official', 'wallet'] as const).map((key) => {
+        const amount = stats[`${key}_usd`]
+        const missing = stats[`${key}_missing`]
+        const subtotal = amount?.toLocaleString(undefined, { maximumFractionDigits: 9 }) ?? t('Unknown')
+        return (
+          <StatBadge
+            key={key}
+            label={key === 'official' ? t('Official reference (USD)') : t('Wallet charge (USD)')}
+            value={sensitiveVisible ? (missing ? t('{{subtotal}} known, {{count}} unknown', { subtotal, count: missing }) : subtotal) : '••••'}
+            accent='bg-sky-500/70'
+          />
+        )
+      })}
       <StatBadge
         label={t('RPM')}
         value={stats?.rpm || 0}

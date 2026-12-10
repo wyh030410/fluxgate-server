@@ -1,5 +1,8 @@
 {
   "translation": {
+    "Official reference (USD)": "官方參考金額（USD）",
+    "Wallet charge (USD)": "錢包實扣（USD）",
+    "{{subtotal}} known, {{count}} unknown": "已知合計 {{subtotal}}，另有 {{count}} 筆未知",
     "360": "360",
     "1000": "1000",
     "10000": "10000",

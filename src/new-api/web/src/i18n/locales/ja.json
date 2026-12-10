@@ -1,5 +1,8 @@
 {
   "translation": {
+    "Official reference (USD)": "公式参考額（USD）",
+    "Wallet charge (USD)": "ウォレット引落額（USD）",
+    "{{subtotal}} known, {{count}} unknown": "判明分 {{subtotal}}、不明 {{count}} 件",
     "360": "360",
     "1000": "1000",
     "10000": "10000",
