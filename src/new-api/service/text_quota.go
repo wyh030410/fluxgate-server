@@ -490,6 +490,18 @@ func PostTextConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, us
 	} else {
 		other = GenerateTextOtherInfo(ctx, relayInfo, summary.ModelRatio, summary.GroupRatio, summary.CompletionRatio, summary.CacheTokens, summary.CacheRatio, summary.ModelPrice, relayInfo.PriceData.GroupRatioInfo.GroupSpecialRatio)
 	}
+	if originUsage != nil && billingUsage != nil && standardReferenceRequest(relayInfo.Request) && !common.GetContextKeyBool(ctx, constant.ContextKeyLocalCountTokens) &&
+		(originUsage.BillingUsage == nil || !originUsage.BillingUsage.Estimated) && relayInfo.ChannelMeta != nil &&
+		relayInfo.ChannelType != constant.ChannelTypeOpenRouter && !isLegacyClaudeDerivedOpenAIUsage(relayInfo, billingUsage) {
+		upstreamModel := relayInfo.UpstreamModelName
+		if obs := relayInfo.ResponseModel; obs != nil && obs.ReturnedModel != "" {
+			upstreamModel = obs.ReturnedModel
+		}
+		if quote := referenceQuote(upstreamModel, summary); quote != nil {
+			other.SetPublic("official_usd", quote.Amount)
+			other.SetPublic("official_reference", quote)
+		}
+	}
 	appendUsageBillingPathForLog(other, common.GetContextKeyBool(ctx, constant.ContextKeyLocalCountTokens), originUsage)
 	if adminRejectReason != "" {
 		other.SetAdmin("reject_reason", adminRejectReason)

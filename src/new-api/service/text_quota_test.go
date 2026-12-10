@@ -257,6 +257,7 @@ func runFixedPriceAccountingCases(t *testing.T, db, logDB *gorm.DB) {
 					assert.NotContains(t, log.Content, "nothing was charged")
 					var other map[string]any
 					require.NoError(t, common.UnmarshalJsonStr(log.Other, &other))
+					assert.Equal(t, float64(tc.want)/common.QuotaPerUnit, other["wallet_usd"])
 					assert.Equal(t, string(tc.unit), other["billing_unit"])
 					if tc.requestedImages > 0 {
 						count := tc.actualImages
@@ -1704,4 +1705,26 @@ func TestPostTextConsumeQuotaLogsMissingUsageAsStructuredContent(t *testing.T) {
 	assert.Equal(t, []any{
 		map[string]any{"key": "Upstream returned no usage, so nothing was charged (possibly an upstream timeout)"},
 	}, other["content_parts"])
+}
+
+func TestPersonalReferenceSettlement(t *testing.T) {
+	truncate(t)
+	const userID, channelID = 64, 64
+	seedUser(t, userID, 1000000)
+	seedChannel(t, channelID)
+	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	ctx.Request = httptest.NewRequest("POST", "/v1/messages", nil)
+	info := &relaycommon.RelayInfo{UserId: userID, IsPlayground: true, OriginModelName: "display-alias", UsingGroup: "discounted", StartTime: time.Now(), RelayFormat: types.RelayFormatClaude,
+		ChannelMeta: &relaycommon.ChannelMeta{ChannelId: channelID, UpstreamModelName: "claude-haiku-5-5"},
+		PriceData:   hosttypes.PriceData{ModelRatio: 1, CompletionRatio: 1, GroupRatioInfo: hosttypes.GroupRatioInfo{GroupRatio: 0.25}}}
+	PostTextConsumeQuota(ctx, info, &dto.Usage{PromptTokens: 1000, CompletionTokens: 10, TotalTokens: 1010, UsageSemantic: "anthropic"}, nil)
+	log := getLastLog(t)
+	require.NotNil(t, log)
+	var other map[string]any
+	require.NoError(t, common.UnmarshalJsonStr(log.Other, &other))
+	require.Equal(t, "discounted", log.Group)
+	deducted := 1000000 - getUserQuota(t, userID)
+	require.Positive(t, deducted)
+	require.Equal(t, float64(deducted)/common.QuotaPerUnit, other["wallet_usd"])
+	require.Equal(t, 0.000105, other["official_usd"])
 }

@@ -74,7 +74,7 @@ import {
 } from '../../lib/utils'
 import type { LogOtherData } from '../../types'
 import { DetailsDialog } from '../dialogs/details-dialog'
-import { LogCostDisplay } from '../log-cost-display'
+import { LogCostDisplay, PersonalLogCostDisplay } from '../log-cost-display'
 import { ModelBadge } from '../model-badge'
 import { RequestPluginLogMarker } from '../request-plugin-record'
 import { TimingMetricsCell, StreamTpsCell } from '../timing-metrics-cell'
@@ -785,6 +785,16 @@ export function useCommonLogsColumns(
 
           const quota = row.getValue('quota') as number
           const other = parseLogOther(log.other)
+          if (!isAdmin && (log.type === 2 || log.type === 6)) {
+            return (
+              <PersonalLogCostDisplay
+                quota={quota}
+                other={other}
+                showBillingSource={showBillingSource}
+                refund={log.type === 6}
+              />
+            )
+          }
           return (
             <LogCostDisplay
               quota={quota}

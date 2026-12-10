@@ -1,5 +1,8 @@
 {
   "translation": {
+    "Official reference (USD)": "Giá tham chiếu chính thức (USD)",
+    "Wallet charge (USD)": "Đã trừ ví (USD)",
+    "{{subtotal}} known, {{count}} unknown": "Tổng đã biết {{subtotal}}, {{count}} chưa biết",
     "360": "360",
     "1000": "1000",
     "10000": "10000",

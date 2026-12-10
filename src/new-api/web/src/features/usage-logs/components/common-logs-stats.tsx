@@ -25,6 +25,7 @@ import { useQuotaDisplayUnit } from '@/hooks/use-system-config'
 import { formatLogQuota } from '@/lib/format'
 import { requireServerSuccess } from '@/lib/server-error-message'
 import { cn } from '@/lib/utils'
+import { useAuthStore } from '@/stores/auth-store'
 
 import { getLogStats, getUserLogStats } from '../api'
 import { DEFAULT_LOG_STATS } from '../constants'
@@ -52,12 +53,13 @@ function StatBadge(props: {
 export function CommonLogsStats() {
   const { t } = useTranslation()
   const unit = useQuotaDisplayUnit()
+  const userId = useAuthStore((state) => state.auth.user?.id)
   const { isAdminView: isAdmin } = useLogsViewScope()
   const searchParams = route.useSearch()
   const { sensitiveVisible } = useUsageLogsContext()
 
   const { data: stats, isLoading } = useQuery({
-    queryKey: ['usage-logs-stats', isAdmin, searchParams],
+    queryKey: ['usage-logs-stats', isAdmin, userId, searchParams],
     queryFn: async () => {
       const params = buildApiParams({
         page: 1,
@@ -75,7 +77,6 @@ export function CommonLogsStats() {
         ? result.data || DEFAULT_LOG_STATS
         : DEFAULT_LOG_STATS
     },
-    placeholderData: (previousData) => previousData,
   })
 
   if (isLoading) {
@@ -95,6 +96,19 @@ export function CommonLogsStats() {
         value={sensitiveVisible ? formatLogQuota(stats?.quota || 0) : '••••'}
         accent='bg-sky-500/70'
       />
+      {!isAdmin && stats && (['official', 'wallet'] as const).map((key) => {
+        const amount = stats[`${key}_usd`]
+        const missing = stats[`${key}_missing`]
+        const subtotal = amount?.toLocaleString(undefined, { maximumFractionDigits: 9 }) ?? t('Unknown')
+        return (
+          <StatBadge
+            key={key}
+            label={key === 'official' ? t('Official reference (USD)') : t('Wallet charge (USD)')}
+            value={sensitiveVisible ? (missing ? t('{{subtotal}} known, {{count}} unknown', { subtotal, count: missing }) : subtotal) : '••••'}
+            accent='bg-sky-500/70'
+          />
+        )
+      })}
       <StatBadge
         label={t('RPM')}
         value={stats?.rpm || 0}
