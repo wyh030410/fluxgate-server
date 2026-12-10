@@ -9,7 +9,7 @@
 
   var D = document, root = D.documentElement;
   var CACHE_KEY = 'fg-auth-profile';
-  var LOCK_NAME = 'new-api:auth-refresh', COUNTDOWN = 5000;
+  var LOCK_NAME = 'new-api:auth-refresh';
   var isHome = !!D.querySelector('meta[name="fluxgate-page"][content="static-home"]');
   var isStaticPage = location.pathname === '/' || location.pathname === '/models.html' || location.pathname === '/docs.html';
 
@@ -40,7 +40,7 @@
     if (v.length > 1 && v.charAt(0) === '"' && v.charAt(v.length - 1) === '"') v = v.slice(1, -1);
     try {
       var u = new URL(v, location.origin);
-      if (u.origin !== location.origin) return null;
+      if (u.origin !== location.origin || u.pathname.startsWith('//')) return null;
       return u.pathname + u.search + u.hash;
     } catch (e) { return null; }
   }
@@ -234,11 +234,6 @@
     '.fga-notice{margin:10px 0 22px;padding:12px 14px;border-radius:14px;background:var(--fga-notice);border:1px solid var(--fga-notice-line)}',
     '.fga-notice b{display:block;font-size:14.5px;font-weight:600;color:var(--fga-text)}',
     '.fga-notice .fga-ntext{display:block;margin-top:2px;font-size:13.5px;color:var(--fga-muted)}',
-    '.fga-count{margin-top:10px;font-size:12.5px;color:var(--fga-caption);font-variant-numeric:tabular-nums}',
-    '.fga-bar{height:3px;margin-top:6px;border-radius:3px;background:var(--fga-line);overflow:hidden}',
-    '.fga-bar i{display:block;height:100%;border-radius:3px;background:var(--fga-accent);transform-origin:left center;animation:fga-shrink 5s linear forwards}',
-    '.fga-notice.is-paused .fga-count{display:none}',
-    '@keyframes fga-shrink{from{transform:scaleX(1)}to{transform:scaleX(0)}}',
     '.fga-title{margin:0;text-align:center;font:600 26px/1.3 "Noto Serif SC","Songti SC",Georgia,serif;letter-spacing:-.01em;color:var(--fga-text)}',
     '.fga-sub{margin:6px 0 24px;text-align:center;color:var(--fga-muted);font-size:14.5px}',
     '.fga-google{width:100%;height:46px;display:flex;align-items:center;justify-content:center;gap:10px;padding:0 16px;border:1px solid var(--fga-field-line);border-radius:12px;background:var(--fga-field);color:var(--fga-text);',
@@ -334,7 +329,7 @@
   /* ---------- modal ---------- */
   var S = {
     el: null, open: false, pending: false, queued: null, opts: null, prevFocus: null,
-    timer: 0, end: 0, paused: false, busy: false, refs: null, scrollPad: ''
+    busy: false, refs: null, scrollPad: ''
   };
 
   function build() {
@@ -347,7 +342,6 @@
           '<div class="fga-body">' +
             '<div class="fga-notice" hidden>' +
               '<b>请登录后查看</b><span class="fga-ntext" aria-live="polite"></span>' +
-              '<div class="fga-count"><span class="fga-ctext" role="timer" aria-live="off"></span><div class="fga-bar" aria-hidden="true"><i></i></div></div>' +
             '</div>' +
             '<h2 class="fga-title" id="fga-title">欢迎回来</h2>' +
             '<p class="fga-sub" id="fga-sub">登录 Fluxgate 账号继续</p>' +
@@ -374,7 +368,7 @@
     var q = function (s) { return r.querySelector(s); };
     S.refs = {
       wrap: q('.fga-wrap'), card: q('.fga-card'), x: q('.fga-x'), notice: q('.fga-notice'), ntext: q('.fga-ntext'),
-      ctext: q('.fga-ctext'), bar: q('.fga-bar i'), google: q('.fga-google'), gnote: q('.fga-gnote'),
+      google: q('.fga-google'), gnote: q('.fga-gnote'),
       form: q('.fga-form'), user: q('#fga-user'), pass: q('#fga-pass'), eye: q('.fga-eye'), err: q('.fga-err'),
       submit: q('.fga-form .fga-submit'), btext: q('.fga-btext'), alt: q('.fga-alt'), altLink: q('.fga-alt a'), div: q('.fga-div')
     };
@@ -394,10 +388,6 @@
       R.pass.focus();
     });
 
-    /* Typing or clicking in the form pauses the gate countdown (5 s is too short for a password). */
-    R.form.addEventListener('input', pauseCount);
-    R.form.addEventListener('keydown', function (e) { if (e.key !== 'Tab' && e.key !== 'Escape' && e.key !== 'Shift') pauseCount(); });
-    R.form.addEventListener('pointerdown', pauseCount);
     R.form.addEventListener('input', function () {
       R.user.removeAttribute('aria-invalid'); R.pass.removeAttribute('aria-invalid');
     });
@@ -490,9 +480,7 @@
     if (S.opts.gate) {
       R.notice.hidden = false;
       R.ntext.textContent = '登录后即可访问「' + S.opts.label + '」';
-      startCount();
     } else {
-      stopCount();
       R.notice.hidden = true;
     }
     var t = S.opts.target || defaultTarget();
@@ -513,35 +501,9 @@
     if (needFull && D.activeElement === R.user) { try { R.card.focus({ preventScroll: true }); } catch (e) {} }
   }
 
-  /* ---------- countdown ---------- */
-  function startCount() {
-    stopCount();
-    var R = S.refs;
-    S.paused = false;
-    S.end = Date.now() + COUNTDOWN;
-    R.notice.classList.remove('is-paused');
-    R.bar.style.animation = 'none'; void R.bar.offsetWidth; R.bar.style.animation = '';
-    tick();
-    S.timer = setInterval(tick, 200);
-  }
-  function stopCount() { if (S.timer) { clearInterval(S.timer); S.timer = 0; } }
-  function tick() {
-    var left = Math.max(0, Math.ceil((S.end - Date.now()) / 1000));
-    S.refs.ctext.textContent = left + ' 秒后返回首页';
-    if (Date.now() >= S.end) { stopCount(); if (!S.loggedIn) leave(); }
-  }
-  function pauseCount() {
-    if (!S.opts || !S.opts.gate || S.paused || !S.timer) return;
-    stopCount();
-    S.paused = true;
-    S.refs.notice.classList.add('is-paused');
-    S.refs.ntext.textContent = '已暂停自动返回，登录后将进入「' + S.opts.label + '」';
-  }
-
   /* Gate exit: back to the static home (or just close when already there). */
   function leave() {
     if (isHome) { close(); return; }
-    stopCount();
     location.assign('/');
   }
   function dismiss() {
@@ -551,7 +513,6 @@
   function close() {
     if (!S.open) return;
     S.open = false;
-    stopCount();
     D.removeEventListener('focusin', onFocusIn, true);
     var node = S.el;
     node.classList.remove('is-open');
@@ -588,7 +549,6 @@
     e.preventDefault();
     if (S.busy) return;
     var R = S.refs, u = R.user.value.trim(), p = R.pass.value;
-    pauseCount();
     if (!u) { R.user.setAttribute('aria-invalid', 'true'); showError('请输入用户名或邮箱'); R.user.focus(); return; }
     if (!p) { R.pass.setAttribute('aria-invalid', 'true'); showError('请输入密码'); R.pass.focus(); return; }
     hideError();
@@ -615,8 +575,6 @@
   }
 
   function onLoggedIn(user) {
-    S.loggedIn = true;
-    stopCount();
     writeCache(user);
     var t = S.opts && S.opts.target;
     if (t) { location.assign(t); return; }
@@ -627,7 +585,6 @@
   function googleLogin() {
     var R = S.refs;
     if (R.google.getAttribute('aria-disabled') === 'true' || S.gBusy) return;
-    pauseCount();
     var st = S.status || {};
     S.gBusy = true;
     R.google.setAttribute('aria-busy', 'true');
@@ -819,7 +776,7 @@
     if (tg && tg !== '_self' && tg !== '_top') return;
     var u;
     try { u = new URL(a.href, location.href); } catch (err) { return; }
-    if (u.origin !== location.origin) return;
+    if (u.origin !== location.origin || u.pathname.startsWith('//')) return;
     if (isLoginPath(u.pathname)) {
       stop(e);
       show({ target: parseTarget(u.searchParams.get('redirect')) || defaultTarget() });

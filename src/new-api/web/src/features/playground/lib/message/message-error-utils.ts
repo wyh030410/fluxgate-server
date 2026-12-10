@@ -28,7 +28,7 @@ export const FALLBACK_ERROR_CONTENT = 'An unknown error occurred'
 
 type MessageErrorState = {
   content: string
-  kind: 'generic' | 'model-price'
+  kind: 'generic' | 'model-price' | 'balance'
   showSettingsLink: boolean
 }
 
@@ -50,6 +50,20 @@ export function getMessageErrorState(
 
   const content = getMessageContent(message) || FALLBACK_ERROR_CONTENT
   const isModelPriceError = message.errorCode === MODEL_PRICE_ERROR_CODE
+
+  if (message.errorCode === 'insufficient_user_quota') {
+    // The same code also covers subscription limits. Only wallet errors carry
+    // the remaining amount from the gateway's localized billing message.
+    const remaining = content.match(
+      /(?:剩余额度[：:]|剩餘額度[：:]|remaining quota:|pre-consume for this request:)\s*([^,，\s(]+)/i
+    )?.[1]
+    if (remaining) {
+      const amount = remaining
+        .replace('＄', '$')
+        .replace(/(\.\d{2}\d*?)0+$/, '$1')
+      return { kind: 'balance', content: amount, showSettingsLink: false }
+    }
+  }
 
   return {
     content,

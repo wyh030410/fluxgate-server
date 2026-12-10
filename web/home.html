@@ -58,7 +58,6 @@ a{color:inherit}
 .wrap{max-width:1120px;margin:0 auto;padding:0 28px}
 
 .hero{background:var(--page);color:var(--ink);padding:64px 0 72px;text-align:center;overflow:hidden}
-#download{scroll-margin-top:56px}
 h1{font:600 clamp(40px,6vw,80px)/1.15 var(--serif);margin:0 0 16px;letter-spacing:-.015em}
 .lede{font-size:18px;line-height:1.8;color:var(--soft);margin:0 auto;max-width:34em;padding:0 24px}
 
@@ -155,7 +154,7 @@ pre b{color:var(--teal);font-weight:600}
 .hero2 .actions{justify-content:flex-start;gap:10px;margin-top:0}
 .hero2 .actions .btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:10px 16px;text-align:center}
 .hero2 .actions .btn:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
-#download{scroll-margin-top:56px}
+#download{scroll-margin-top:96px}
 .btn[disabled]{opacity:.55;cursor:not-allowed}
 .btn .soon-tag{margin-left:8px;border-color:currentColor;vertical-align:1px}
 .os-line{margin:14px 0 0;font-size:13.5px;color:var(--fg-muted)}
@@ -320,9 +319,15 @@ html.fg-anim .fg-reveal.is-in{opacity:1;transform:none}
       <div class="actions">
         <a class="btn main" href="/models.html">查看模型与价格</a>
         <a class="btn plain" href="/docs.html">查看接入文档</a>
-        <a class="btn plain" href="/download/Fluxgate-Setup-latest-x64.exe" download>下载 Windows 版</a>
+        <a class="btn plain" href="/download/Fluxgate-Setup-0.6.3-r3-x64.exe" download>下载 Windows 版</a>
       </div>
-      <p class="os-line">Windows 10/11 64 位 · v0.6.3 · 123 MB　·　macOS 版 <span class="soon-tag">即将推出</span></p>
+      <p class="os-line"><strong>Windows 0.6.3 r3</strong> 图片/视频创作功能已下线，历史素材仍可查看和打开。已安装 r1 或 r2 的用户可下载新版覆盖安装，原有会话和素材会保留。仅在使用 Git 工作树和 PR 功能时需要安装 Git for Windows。</p>
+      <details class="os-line"><summary>校验 Windows 安装包（258,413,809 字节）</summary>
+        <p>在下载目录打开 PowerShell，运行 <code>Get-FileHash .\Fluxgate-Setup-0.6.3-r3-x64.exe -Algorithm SHA256</code>。结果应与下方 SHA256 及<a href="/download/SHA256SUMS.txt">官方校验清单</a>一致。</p>
+        <code style="overflow-wrap:anywhere">E5123A9A9AB57867D350F560BA3BC8CCDC0BCE715A86FF97F8A0F4D1CABD1524</code>
+        <p>此安装包未签名。Windows SmartScreen 可能提示“Windows 已保护你的电脑”或显示未知发布者。请先核对下载来源和校验值，如有差异请取消运行。</p>
+      </details>
+      <p class="os-line">Windows 10/11 64 位　·　macOS 版 <span class="soon-tag">即将推出</span></p>
       <p class="prelaunch guest-only">还没有账号？<a href="/sign-up">注册 Fluxgate 账号</a></p>
     </div>
 
@@ -355,7 +360,7 @@ html.fg-anim .fg-reveal.is-in{opacity:1;transform:none}
   <div class="wrap">
     <h2>三步上手</h2>
     <ol class="steps-list">
-      <li><h3>下载客户端</h3><p><a href="/download/Fluxgate-Setup-latest-x64.exe" download>下载 Windows 版</a>（v0.6.3，123 MB），macOS 版即将推出。安装时如果 Windows 提示“已保护你的电脑”，点“更多信息”，再点“仍要运行”。</p></li>
+      <li><h3>下载客户端</h3><p><a href="/download/Fluxgate-Setup-0.6.3-r3-x64.exe" download>下载 Windows 版</a>（0.6.3 r3）。macOS 版即将推出。</p></li>
       <li><h3>登录账号</h3><p>用你在 Fluxgate 注册的账号登录，不用创建或填写 API Key。</p></li>
       <li><h3>开始对话</h3><p>选择 Claude 模型，直接开始对话。</p></li>
     </ol>
@@ -367,9 +372,9 @@ html.fg-anim .fg-reveal.is-in{opacity:1;transform:none}
     <h2>客户端能做什么</h2>
     <div class="feat-grid">
       <article class="feat"><h3>免配置</h3><p>不用填写 API Key 和 Base URL，登录账号就能用。</p><span class="tag">Windows 版已上线</span></article>
-      <article class="feat"><h3>余额和用量随时可见</h3><p>在客户端里查看账户余额和用量，用了多少一目了然。</p><span class="tag">Windows 版已上线</span></article>
+      <article class="feat"><h3>账户余额</h3><p>在客户端里查看账户余额。</p><span class="tag">Windows 版已上线</span></article>
       <article class="feat"><h3>对话记录</h3><p>保留你的对话，方便接着上次的内容继续。</p><span class="tag">Windows 版已上线</span></article>
-      <article class="feat"><h3>Windows 已支持，macOS 即将推出</h3><p>现在可以下载 Windows 版。macOS 版推出后，使用同一个账号和余额。</p><span class="tag">macOS 版即将推出</span></article>
+      <article class="feat"><h3>Windows 已支持，macOS 即将推出</h3><p>macOS 版推出后，使用同一个账号和余额。</p><span class="tag">macOS 版即将推出</span></article>
     </div>
   </div>
 </section>
@@ -462,14 +467,14 @@ html.fg-anim .fg-reveal.is-in{opacity:1;transform:none}
     <details open><summary>我的对话数据安全吗？</summary><p>请求会经过 Fluxgate 转发到上游模型服务。请不要在对话里提交密码、密钥等敏感信息。如果对客户端对话记录的存储方式有疑问，可以通过公告或支持渠道联系我们。</p></details>
     <details><summary>怎么计费？</summary><p>按实际使用的 token 计费，单位是每百万 tokens，输入和输出价格不同。支持缓存的模型，缓存读取和缓存写入单独计价。具体价格见<a href="/models.html">模型广场</a>，实际扣费以控制台记录为准。</p></details>
     <details><summary>服务稳定吗？</summary><p>我们会持续维护服务，但上游模型服务也可能出现波动或调整，因此无法保证任何时候都不中断。遇到问题可以通过公告或支持渠道联系我们。</p></details>
-    <details><summary>客户端支持哪些系统？</summary><p>Windows 版（Windows 10/11 64 位）已经上线，可以直接<a href="/download/Fluxgate-Setup-latest-x64.exe" download>下载 Windows 版</a>。macOS 版即将推出。还没有账号的话，先<a href="/sign-up">注册账号</a>，安装后用同一个账号登录。</p></details>
+    <details><summary>客户端支持哪些系统？</summary><p>Windows 版支持 Windows 10/11 64 位。可直接<a href="/download/Fluxgate-Setup-0.6.3-r3-x64.exe" download>下载 Windows 版</a>（0.6.3 r3）。macOS 版即将推出。还没有账号的话，先<a href="/sign-up">注册账号</a>，安装后用同一个账号登录。</p></details>
   </div>
 </section>
 
 
 <script src="/theme.js"></script>
 <script src="/brand/fg-nav.js?v=5" defer></script>
-<script src="/brand/fg-auth.js?v=6" defer></script>
+<script src="/brand/fg-auth.js?v=7" defer></script>
 <script>
 /* Card landscapes adapted from new-api-model-plaza (MIT License),
    https://github.com/TransAPI-eng/new-api-model-plaza */
