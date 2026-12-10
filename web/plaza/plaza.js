@@ -112,35 +112,48 @@
    * 系数都是「美元额度 / 1M tokens」，fixed 是每次调用。
    */
   function parseExpr(expr) {
-    if (!expr) return null
-    const tiers = []
-    let pos = 0
-    while ((pos = expr.indexOf('tier(', pos)) !== -1) {
-      const head = /^tier\(\s*"([^"]*)"\s*,/.exec(expr.slice(pos))
-      if (!head) break
-      let i = pos + head[0].length
-      let depth = 1
-      const start = i
-      for (; i < expr.length && depth; i++) {
-        if (expr[i] === '(') depth++
-        else if (expr[i] === ')') depth--
-      }
-      const body = expr.slice(start, i - 1)
-      const t = { label: head[1], ok: true }
-      for (const raw of body.split('+')) {
-        const term = raw.trim()
-        let m
-        if ((m = /^([a-z]\w*)\s*\*\s*([\d.]+(?:e-?\d+)?)$/i.exec(term))) t[m[1]] = +m[2]
-        else if ((m = /^([\d.]+(?:e-?\d+)?)\s*\*\s*([a-z]\w*)$/i.exec(term))) t[m[2]] = +m[1]
-        else if ((m = /^fixed\(\s*([\d.]+)\s*\)$/.exec(term))) t.fixed = +m[1]
-        else t.ok = false
-      }
-      tiers.push(t)
-      pos = i
+    if (typeof expr !== 'string') return null
+    const condition = /^\s*len\s*<=\s*(\d+)\s*\?/.exec(expr)
+    const parts = condition ? expr.slice(condition[0].length).split(/\s*:\s*(?=tier\s*\()/) : [expr]
+    if (parts.length !== (condition ? 2 : 1)) return null
+    const tiers = parts.map(parseTier)
+    if (tiers.some((t) => !t)) return null
+    if (condition) {
+      if (!Number.isSafeInteger(+condition[1]) || tiers.some((t) => t.fixed != null)) return null
+      tiers[0].maxLen = +condition[1]
     }
-    const cond = /^\s*len\s*<=\s*(\d+)\s*\?/.exec(expr)
-    if (cond && tiers[0]) tiers[0].maxLen = +cond[1]
-    return tiers.length && tiers[0].ok ? tiers : null
+    return tiers
+  }
+
+  function parseTier(source) {
+    const call = /^\s*tier\s*\(\s*"([^"\\]*)"\s*,\s*(.*?)\s*\)\s*$/s.exec(source)
+    if (!call) return null
+    const tier = { label: call[1], ok: true }
+    let body = call[2]
+    const number = /(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/.source
+    const fixed = new RegExp('^fixed\\(\\s*(' + number + ')\\s*\\)$').exec(body)
+    if (fixed) return Number.isFinite(+fixed[1]) ? { ...tier, fixed: +fixed[1] } : null
+    // The gateway can factor the currency conversion out of the whole sum.
+    const converted = new RegExp('^\\((.*)\\)\\s*/\\s*(' + number + ')$', 's').exec(body)
+    const divisor = converted ? +converted[2] : 1
+    if (!Number.isFinite(divisor) || divisor <= 0) return null
+    if (converted) body = converted[1]
+    const token = '(?:cc12h|cc1h|cc|cr|c|p)'
+    const variables = '(?:' + token + '|\\(\\s*' + token + '(?:\\s*\\+\\s*' + token + ')*\\s*\\))'
+    const term = new RegExp('\\s*(?:(' + number + ')\\s*\\*\\s*(' + variables + ')|(' + variables +
+      ')(?:\\s*\\*\\s*(' + number + '))?)\\s*(\\+|$)', 'y')
+    while (term.lastIndex < body.length) {
+      const match = term.exec(body)
+      if (!match) return null
+      const names = (match[2] || match[3]).match(/[a-z]\w*/g)
+      const coefficient = Number(match[1] ?? match[4] ?? 1) / divisor
+      for (const name of names) {
+        tier[name] = (tier[name] ?? 0) + coefficient
+        if (!Number.isFinite(tier[name])) return null
+      }
+      if (!match[5]) return tier
+    }
+    return null
   }
 
   // 每个模型的基础价（美元额度，未乘分组倍率）
@@ -148,6 +161,9 @@
 
   function basePrice(m) {
     const tiers = m.billing_mode === 'tiered_expr' ? parseExpr(m.billing_expr) : null
+    if (m.billing_mode === 'tiered_expr' && !tiers) {
+      return { dynamic: true, input: null, output: null, cache: null, cacheWrite: null }
+    }
     if (tiers) {
       const t = tiers[0]
       if (t.fixed != null && t.p == null) return { dynamic: true, perCall: t.fixed, tiers }
@@ -157,6 +173,8 @@
         output: t.c ?? 0,
         cache: t.cr ?? null,
         cacheWrite: t.cc ?? null,
+        cacheWrite1h: t.cc1h ?? null,
+        cacheWrite12h: t.cc12h ?? null,
         tiers
       }
     }
@@ -181,7 +199,9 @@
       input: b.input == null ? null : b.input * g,
       output: b.output == null ? null : b.output * g,
       cache: b.cache == null ? null : b.cache * g,
-      cacheWrite: b.cacheWrite == null ? null : b.cacheWrite * g
+      cacheWrite: b.cacheWrite == null ? null : b.cacheWrite * g,
+      cacheWrite1h: b.cacheWrite1h == null ? null : b.cacheWrite1h * g,
+      cacheWrite12h: b.cacheWrite12h == null ? null : b.cacheWrite12h * g
     }
   }
 
@@ -1147,6 +1167,9 @@
         ['输出 / 1M', (x) => ({ v: money(x.p.output), text: x.p.output != null ? this.money(x.p.output) : null }), 'low'],
         ['缓存读取 / 1M', (x) => ({ v: money(x.p.cache), text: x.p.cache != null ? this.money(x.p.cache) : null }), 'low'],
         ['缓存写入 / 1M', (x) => ({ v: money(x.p.cacheWrite), text: x.p.cacheWrite != null ? this.money(x.p.cacheWrite) : null }), 'low'],
+        ...[['缓存写入（1 小时）', 'cacheWrite1h'], ['缓存写入（12 小时）', 'cacheWrite12h']]
+          .filter(([, key]) => items.some((x) => x.p[key] != null))
+          .map(([label, key]) => [label + ' / 1M', (x) => ({ v: x.p[key], text: x.p[key] == null ? null : this.money(x.p[key]) }), 'low']),
         ['按次价格', (x) => ({ v: money(x.p.perCall), text: x.p.perCall != null ? this.money(x.p.perCall) + ' / 次' : null }), 'low'],
         ['比官方', (x) => (x.cmp ? { v: x.cmp.input, text: (x.cmp.input >= 0 ? '省 ' : '贵 ') + pct(Math.abs(x.cmp.input)) } : { text: null }), 'high'],
         ['官方输入价', (x) => ({ text: x.cmp ? '¥' + num(x.cmp.offIn) : null })],
@@ -1325,7 +1348,7 @@
     /** 和官方比：返回 { input, output, offIn, offOut, realIn, realOut }，算不了返回 null */
     compare(m, g) {
       const p = scale(m.base, g)
-      if (p.perCall != null || !this.topup || !this.fx) return null
+      if (p.input == null || p.output == null || !this.topup || !this.fx) return null
       const off = officialFor(this.official && this.official.models, m.name)
       if (!off || !off.input) return null
       const realIn = p.input * this.topup
@@ -1715,12 +1738,21 @@
           : `<div><dt>输入</dt><dd>${this.usdMoney(p.input)}<small>/ 1M</small></dd></div>
              <div><dt>输出</dt><dd>${this.usdMoney(p.output)}<small>/ 1M</small></dd></div>
              <div><dt>缓存读取</dt><dd>${this.usdMoney(p.cache)}<small>/ 1M</small></dd></div>
-             <div><dt>缓存写入</dt><dd>${this.usdMoney(p.cacheWrite)}<small>/ 1M</small></dd></div>`
+             <div><dt>${p.cacheWrite1h != null || p.cacheWrite12h != null ? '缓存写入（短时）' : '缓存写入'}</dt><dd>${this.usdMoney(p.cacheWrite)}<small>/ 1M</small></dd></div>
+             ${[['缓存写入（1 小时）', p.cacheWrite1h], ['缓存写入（12 小时）', p.cacheWrite12h]]
+               .filter(([, rate]) => rate != null)
+               .map(([label, rate]) => `<div><dt>${label}</dt><dd>${this.usdMoney(rate)}<small>/ 1M</small></dd></div>`).join('')}`
       const tiers = m.base.tiers && m.base.tiers.length > 1
         ? `<div class="tiers">${m.base.tiers
             .slice(1)
-            .map((t) => `${esc(t.label)}：入 ${this.money((t.p ?? 0) * g)} · 出 ${this.money((t.c ?? 0) * g)}`)
-            .join('<br>')}${m.base.tiers[0].maxLen ? `（≤${Math.round(m.base.tiers[0].maxLen / 1000)}K 用上方价格）` : ''}</div>`
+            .map((t) => {
+              const fields = [['入', t.p ?? 0], ['出', t.c ?? 0], ['缓存读', t.cr], ['缓存写（短时）', t.cc],
+                ['缓存写（1 小时）', t.cc1h], ['缓存写（12 小时）', t.cc12h]]
+              const prices = fields.filter(([, rate]) => rate != null)
+                .map(([label, rate]) => `${label} ${this.usdMoney(rate * g)}`).join(' · ')
+              return `${esc(t.label)}：${prices} / 1M`
+            })
+            .join('<br>')}（输入 ≤ ${m.base.tiers[0].maxLen} tokens 用上方价格）</div>`
         : ''
       const off = cmp
         ? `<div class="off"><s>¥${num(cmp.offIn)}</s> → ¥${num(cmp.realIn)} / 1M 输入${cmp.off.output ? ` · 输出 <s>¥${num(cmp.offOut)}</s> → ¥${num(cmp.realOut)}` : ''}</div>`
