@@ -242,3 +242,20 @@ func TestLogFormattingPreservesLargeIntegerLexemes(t *testing.T) {
 		assert.Equal(t, unprivileged, adminLogs[0].Other)
 	})
 }
+
+func TestPersonalUsageSourceProjection(t *testing.T) {
+	for _, tc := range []struct{ path, want string }{
+		{"local", "estimated"}, {"upstream", "upstream"}, {"billing-usage-openai-estimated", "estimated"}, {"billing-usage-anthropic", "upstream"}, {"unrecognized", ""},
+	} {
+		raw := common.MapToJsonStr(map[string]any{"admin_info": map[string]any{"usage_billing_path": tc.path, "secret": "private"}, "billing_usage_source": "spoofed", "root_info": map[string]any{"secret": "private"}})
+		projected := formatLogOtherJSON(raw, logOtherVisibilityUser)
+		values, err := common.StrToMap(projected)
+		require.NoError(t, err)
+		require.NotContains(t, projected, "private")
+		if tc.want == "" {
+			require.Empty(t, values)
+		} else {
+			require.Equal(t, map[string]any{"billing_usage_source": tc.want}, values)
+		}
+	}
+}

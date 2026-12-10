@@ -47,6 +47,7 @@ const messageStatusSchema = z.enum([
   'streaming',
   'complete',
   'error',
+  'stopped',
 ])
 
 const messageVersionSchema = z.object({
@@ -81,6 +82,7 @@ const messageSchema = z.object({
   isReasoningComplete: z.boolean().optional(),
   isContentComplete: z.boolean().optional(),
   status: messageStatusSchema.optional(),
+  partialReplyError: z.string().optional(),
   errorCode: z.string().nullable().optional(),
 })
 

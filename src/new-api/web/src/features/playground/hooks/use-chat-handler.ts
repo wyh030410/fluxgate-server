@@ -22,7 +22,7 @@ import { useTranslation } from 'react-i18next'
 import { handleServerError } from '@/lib/handle-server-error'
 
 import { sendChatCompletion } from '../api'
-import { ERROR_MESSAGES } from '../constants'
+import { MESSAGE_STATUS, ERROR_MESSAGES } from '../constants'
 import {
   applyStreamingChunk,
   buildChatCompletionPayload,
@@ -381,7 +381,10 @@ export function useChatHandler({
       if (requestGenerationRef.current !== idleGeneration) return prev
       return updateLastAssistantMessage(prev, (message) =>
         isAssistantMessagePending(message)
-          ? completeAssistantMessage(message)
+          ? {
+              ...completeAssistantMessage(message),
+              status: MESSAGE_STATUS.STOPPED,
+            }
           : message
       )
     })

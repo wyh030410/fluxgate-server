@@ -64,8 +64,11 @@ export function parseStreamErrorDetails(data?: string): StreamErrorDetails {
   }
 }
 
-export function parseStreamMessageUpdates(data: string): StreamMessageUpdate[] {
-  const chunk = JSON.parse(data) as ChatCompletionChunk
+export function parseStreamMessageUpdates(
+  data: string | ChatCompletionChunk
+): StreamMessageUpdate[] {
+  const chunk: ChatCompletionChunk =
+    typeof data === 'string' ? JSON.parse(data) : data
   const delta = chunk.choices?.[0]?.delta
 
   if (!delta) {
@@ -109,5 +112,7 @@ export function getStreamReadyStateError(
     return `HTTP ${status}: ${ERROR_MESSAGES.CONNECTION_CLOSED}`
   }
 
-  return null
+  return isStreamClosedReadyState(eventReadyState)
+    ? ERROR_MESSAGES.CONNECTION_CLOSED
+    : null
 }

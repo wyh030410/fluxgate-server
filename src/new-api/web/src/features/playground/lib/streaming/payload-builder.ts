@@ -16,6 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { MESSAGE_STATUS } from '../../constants'
 import type {
   ChatCompletionRequest,
   Message,
@@ -34,6 +35,12 @@ export function buildChatCompletionPayload(
 ): ChatCompletionRequest {
   // Filter and format valid messages
   const processedMessages = messages
+    .filter(
+      (message) =>
+        message.from !== 'assistant' ||
+        message.status === undefined ||
+        message.status === MESSAGE_STATUS.COMPLETE
+    )
     .filter(isValidMessage)
     .map(formatMessageForAPI)
 

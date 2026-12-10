@@ -1,5 +1,13 @@
 {
   "translation": {
+    "Usage source not recorded": "Không ghi nhận nguồn số liệu",
+    "Gateway token estimate": "Số token do cổng ước tính",
+    "Upstream token usage": "Số token do nhà cung cấp báo cáo",
+    "Estimated tokens do not establish an official reference amount.": "Không thể xác nhận số tiền tham chiếu chính thức từ số token ước tính.",
+    "No official reference amount was recorded.": "Không ghi nhận số tiền tham chiếu chính thức.",
+    "Settlement evidence": "Căn cứ quyết toán",
+    "Token usage sources": "Nguồn số liệu token",
+    "{{upstream}} upstream, {{estimated}} gateway estimates, {{unknown}} unknown": "Nhà cung cấp: {{upstream}}, cổng ước tính: {{estimated}}, chưa rõ: {{unknown}}",
     "Official reference (USD)": "Giá tham chiếu chính thức (USD)",
     "Wallet charge (USD)": "Đã trừ ví (USD)",
     "{{subtotal}} known, {{count}} unknown": "Tổng đã biết {{subtotal}}, {{count}} chưa biết",

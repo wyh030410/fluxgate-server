@@ -19,7 +19,12 @@ For commercial licensing, please contact support@quantumnous.com
 // Message types
 export type MessageRole = 'user' | 'assistant' | 'system'
 
-export type MessageStatus = 'loading' | 'streaming' | 'complete' | 'error'
+export type MessageStatus =
+  | 'loading'
+  | 'streaming'
+  | 'complete'
+  | 'error'
+  | 'stopped'
 
 export type PlaygroundMessageLayoutMode = 'alternating' | 'left'
 
@@ -48,6 +53,7 @@ export interface Message {
   isReasoningComplete?: boolean
   isContentComplete?: boolean
   status?: MessageStatus
+  partialReplyError?: string
   errorCode?: string | null
 }
 

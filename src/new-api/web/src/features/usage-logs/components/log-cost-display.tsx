@@ -141,14 +141,32 @@ export function LogCostDisplay(props: LogCostDisplayProps) {
 }
 
 export function PersonalLogCostDisplay(props: LogCostDisplayProps & { refund: boolean }) {
+  return (
+    <div className='space-y-1 text-xs tabular-nums'>
+      <LogCostDisplay {...props} />
+      <PersonalSettlementFacts other={props.other} refund={props.refund} />
+    </div>
+  )
+}
+
+export function PersonalSettlementFacts(props: { other: LogOtherData | null; refund: boolean }) {
   const { t } = useTranslation()
+  const source = props.other?.billing_usage_source
+  let label = t('Usage source not recorded')
+  if (source === 'estimated') label = t('Gateway token estimate')
+  if (source === 'upstream') label = t('Upstream token usage')
   const usd = (amount: number | undefined) =>
     amount?.toLocaleString(undefined, { maximumFractionDigits: 9 }) ?? t('Unknown')
   return (
-    <div className='space-y-1 whitespace-nowrap text-xs tabular-nums'>
-      <LogCostDisplay {...props} />
+    <div className='space-y-1 text-xs tabular-nums'>
+      {!props.refund && <div>{label}</div>}
       {!props.refund && (
         <div>{t('Official reference (USD)')} {usd(props.other?.official_usd)}</div>
+      )}
+      {!props.refund && props.other?.official_usd == null && (
+        <div className='text-muted-foreground'>{source === 'estimated'
+          ? t('Estimated tokens do not establish an official reference amount.')
+          : t('No official reference amount was recorded.')}</div>
       )}
       <div>{t('Wallet charge (USD)')} {usd(props.other?.wallet_usd)}</div>
     </div>

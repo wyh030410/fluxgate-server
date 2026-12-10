@@ -2,6 +2,7 @@ package model
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"time"
 
@@ -719,15 +720,19 @@ type Stat struct {
 
 type PersonalUsageStat struct {
 	Stat
-	OfficialUSD     float64 `json:"official_usd"`
-	WalletUSD       float64 `json:"wallet_usd"`
-	OfficialMissing int     `json:"official_missing"`
-	WalletMissing   int     `json:"wallet_missing"`
+	OfficialUSD     float64        `json:"official_usd"`
+	WalletUSD       float64        `json:"wallet_usd"`
+	OfficialKnown   int            `json:"official_known"`
+	WalletKnown     int            `json:"wallet_known"`
+	UsageSources    map[string]int `json:"usage_sources"`
+	OfficialMissing int            `json:"official_missing"`
+	WalletMissing   int            `json:"wallet_missing"`
 }
 
 // PersonalUsageTotals uses the list filters before pagination. Stream just
 // the projection needed for totals without ordering or materializing logs.
 func PersonalUsageTotals(ctx context.Context, userID int, filter LogFilter) (totals PersonalUsageStat, err error) {
+	totals.UsageSources = map[string]int{"estimated": 0, "upstream": 0, "unknown": 0}
 	if filter.Type != LogTypeUnknown && filter.Type != LogTypeConsume && filter.Type != LogTypeRefund {
 		return totals, nil
 	}
@@ -750,8 +755,9 @@ func PersonalUsageTotals(ctx context.Context, userID int, filter LogFilter) (tot
 			return totals, err
 		}
 		var amounts struct {
-			Official *float64 `json:"official_usd"`
-			Wallet   *float64 `json:"wallet_usd"`
+			Admin    json.RawMessage `json:"admin_info"`
+			Official *float64        `json:"official_usd"`
+			Wallet   *float64        `json:"wallet_usd"`
 		}
 		if common.UnmarshalJsonStr(log.Other, &amounts) != nil {
 			amounts.Official, amounts.Wallet = nil, nil
@@ -759,14 +765,17 @@ func PersonalUsageTotals(ctx context.Context, userID int, filter LogFilter) (tot
 		if amounts.Wallet == nil {
 			totals.WalletMissing++
 		} else {
+			totals.WalletKnown++
 			totals.WalletUSD += *amounts.Wallet
 		}
 		if log.Type == LogTypeRefund {
 			continue
 		}
+		totals.UsageSources[billingUsageSource(amounts.Admin)]++
 		if amounts.Official == nil {
 			totals.OfficialMissing++
 		} else {
+			totals.OfficialKnown++
 			totals.OfficialUSD += *amounts.Official
 		}
 		totals.Quota += log.Quota

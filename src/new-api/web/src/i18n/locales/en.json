@@ -1,5 +1,13 @@
 {
   "translation": {
+    "Usage source not recorded": "Usage source not recorded",
+    "Gateway token estimate": "Gateway token estimate",
+    "Upstream token usage": "Upstream token usage",
+    "Estimated tokens do not establish an official reference amount.": "Estimated tokens do not establish an official reference amount.",
+    "No official reference amount was recorded.": "No official reference amount was recorded.",
+    "Settlement evidence": "Settlement evidence",
+    "Token usage sources": "Token usage sources",
+    "{{upstream}} upstream, {{estimated}} gateway estimates, {{unknown}} unknown": "{{upstream}} upstream, {{estimated}} gateway estimates, {{unknown}} unknown",
     "Official reference (USD)": "Official reference (USD)",
     "Wallet charge (USD)": "Wallet charge (USD)",
     "{{subtotal}} known, {{count}} unknown": "{{subtotal}} known, {{count}} unknown",

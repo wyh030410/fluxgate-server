@@ -73,6 +73,24 @@ export function MessageError({
     return null
   }
 
+  if (errorState.kind === 'balance') {
+    return (
+      <Alert variant='destructive' className={className}>
+        <AlertCircle />
+        <AlertTitle>{t('Insufficient balance')}</AlertTitle>
+        <AlertDescription className='space-y-2'>
+          <p>
+            {t('Current Balance')} · {errorState.content}
+          </p>
+          <a className='underline' href='/wallet'>
+            {t('Recharge')}
+          </a>
+          {actions}
+        </AlertDescription>
+      </Alert>
+    )
+  }
+
   if (errorState.kind === 'model-price') {
     const content =
       errorState.content === FALLBACK_ERROR_CONTENT

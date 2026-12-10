@@ -1,5 +1,13 @@
 {
   "translation": {
+    "Usage source not recorded": "Source de consommation non enregistrée",
+    "Gateway token estimate": "Estimation des tokens par la passerelle",
+    "Upstream token usage": "Tokens déclarés par le fournisseur",
+    "Estimated tokens do not establish an official reference amount.": "Une estimation des tokens ne permet pas de confirmer le montant de référence officiel.",
+    "No official reference amount was recorded.": "Aucun montant de référence officiel enregistré.",
+    "Settlement evidence": "Justificatifs de facturation",
+    "Token usage sources": "Origine des décomptes de tokens",
+    "{{upstream}} upstream, {{estimated}} gateway estimates, {{unknown}} unknown": "{{upstream}} fournisseur, {{estimated}} estimations de la passerelle, {{unknown}} inconnus",
     "Official reference (USD)": "Tarif officiel (USD)",
     "Wallet charge (USD)": "Débit du portefeuille (USD)",
     "{{subtotal}} known, {{count}} unknown": "Sous-total connu {{subtotal}}, {{count}} inconnus",

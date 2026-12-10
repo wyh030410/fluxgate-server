@@ -200,6 +200,7 @@ export type RequestPluginAdminStep = {
 }
 
 export interface LogOtherData {
+  billing_usage_source?: 'estimated' | 'upstream'
   wallet_usd?: number
   official_usd?: number
   admin_info?: {
@@ -375,7 +376,10 @@ export interface LogOtherData {
 export interface LogStatistics {
   wallet_usd?: number
   official_usd?: number
+  wallet_known?: number
+  official_known?: number
   wallet_missing?: number
+  usage_sources?: { estimated: number; upstream: number; unknown: number }
   official_missing?: number
   quota: number
   rpm: number
