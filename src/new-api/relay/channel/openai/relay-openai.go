@@ -193,6 +193,17 @@ func OaiStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Re
 		info.CountBillableToolCall(dto.BuildInCallFunctionCall, name)
 	}
 
+	// The playground treats [DONE] as success. Preserve a premature EOF
+	// downstream while returning the same usage to the settlement layer.
+	if info.IsPlayground && info.RelayFormat == types.RelayFormatOpenAI {
+		outcome := info.StreamStatus.OutcomeSnapshot()
+		completed := outcome.EndReason == relaycommon.StreamEndReasonDone ||
+			(outcome.EndReason == relaycommon.StreamEndReasonEOF && outcome.Response == relaycommon.ResponseOutcomeCompleted)
+		if !completed || outcome.HasErrors {
+			return usage, nil
+		}
+	}
+
 	HandleFinalResponse(c, info, lastStreamData, responseId, createAt, model, systemFingerprint, usage, containStreamUsage)
 
 	return usage, nil

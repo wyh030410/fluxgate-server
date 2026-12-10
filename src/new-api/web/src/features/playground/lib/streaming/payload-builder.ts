@@ -37,7 +37,9 @@ export function buildChatCompletionPayload(
   const processedMessages = messages
     .filter(
       (message) =>
-        message.from !== 'assistant' || message.status !== MESSAGE_STATUS.ERROR
+        message.from !== 'assistant' ||
+        message.status === undefined ||
+        message.status === MESSAGE_STATUS.COMPLETE
     )
     .filter(isValidMessage)
     .map(formatMessageForAPI)

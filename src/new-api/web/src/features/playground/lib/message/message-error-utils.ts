@@ -48,7 +48,10 @@ export function getMessageErrorState(
     return null
   }
 
-  const content = getMessageContent(message) || FALLBACK_ERROR_CONTENT
+  const content =
+    message.partialReplyError ||
+    getMessageContent(message) ||
+    FALLBACK_ERROR_CONTENT
   const isModelPriceError = message.errorCode === MODEL_PRICE_ERROR_CODE
 
   if (message.errorCode === 'insufficient_user_quota') {

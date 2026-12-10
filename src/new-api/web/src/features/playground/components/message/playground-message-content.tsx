@@ -126,8 +126,15 @@ export function PlaygroundMessageContent({
         </div>
       )}
 
+      {message.status === MESSAGE_STATUS.STOPPED && <p>{t('Cancelled')}</p>}
       {isError && (
         <>
+          {message.partialReplyError && (
+            <div className='break-words whitespace-pre-wrap'>
+              <strong>{t('Incomplete')}</strong>
+              <p>{displayContent}</p>
+            </div>
+          )}
           <MessageError message={message} className='mb-2' />
           <MessageMetadata alignment={alignment} message={message} />
           {errorActions}

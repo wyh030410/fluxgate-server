@@ -197,3 +197,36 @@ describe('latest-wins stream request coordination', () => {
     expect(updates).toEqual(['current'])
   })
 })
+
+describe('stream termination', () => {
+  test.each(['done', 'eof', 'error-frame', 'stop'])(
+    '%s settles once',
+    async (termination) => {
+      const source = new FakeStreamSource()
+      const events: string[] = []
+      const controller = createStreamRequestController({
+        getHeaders: async () => ({}),
+        createSource: () => source,
+        setStreaming: () => undefined,
+      })
+      await controller.send(payload, {
+        onUpdate: (_, chunk) => events.push(chunk),
+        onComplete: () => events.push('complete'),
+        onError: () => events.push('error'),
+      })
+      source.emit('message', '{"choices":[{"delta":{"content":"partial"}}]}')
+      if (termination === 'done') source.emit('message', '[DONE]')
+      if (termination === 'error-frame') {
+        source.emit('message', '{"error":{"message":"upstream failed"}}')
+      }
+      if (termination === 'stop') controller.stop()
+      source.readyState = 2
+      source.emit('readystatechange')
+      source.emit('message', '[DONE]')
+      const expected = ['partial']
+      if (termination === 'done') expected.push('complete')
+      else if (termination !== 'stop') expected.push('error')
+      expect(events).toEqual(expected)
+    }
+  )
+})

@@ -121,7 +121,13 @@ export function createStreamRequestController(
       }
 
       try {
-        const updates = parseStreamMessageUpdates(data)
+        const parsed = JSON.parse(data)
+        if (parsed?.error) {
+          const { errorCode, errorMessage } = parseStreamErrorDetails(data)
+          handleError(errorMessage, errorCode)
+          return
+        }
+        const updates = parseStreamMessageUpdates(parsed)
 
         for (const update of updates) {
           callbacks.onUpdate(update.type, update.chunk)
