@@ -72,6 +72,7 @@
   - 只读的落实（安全 L11）：`cutover.sh import` 给导入工具传 `SOURCE_PGOPTIONS='-c default_transaction_read_only=on'`，工具对两个来源的每个连接都必须带上（`docker exec -e PGOPTIONS=…`，演练替身照此实现）。这是契约，不能阻止工具自己 `SET` 回去，所以导入后再**证明**：N-old 和 S-old 的计数、合计和内容指纹与封存水位逐行相同（`newapi-post-import.diff`、`sold-post-import.diff` 为空），否则 import 失败。
   - 如果 gateway 的正式工具改用独立的只读数据库角色，需要在两个来源库上建角色，这是对封存库的写操作，须所有者批准后在窗口前做，并在发布日志记录（§9-18）。
   - 只授予 SELECT 的角色（安全 N5）：`drill/import-ro-role.sql` 建 `cutover_import_ro`。它只有 public 下的 SELECT 权限，默认只读，并撤销了 `users_pw_backup`。`cutover.sh import` 把 `SOURCE_NEWAPI_DB_USER` 和 `SOURCE_SOLD_DB_USER` 传给工具。演练 RO 在两个来源库上证明：用这个角色执行 `SET default_transaction_read_only=off` 后再 UPDATE，或者执行 `BEGIN READ WRITE`，都报「permission denied」。对照组是库所有者只带会话默认值，同样的语句可以写。演练里这次交接的导入就是用这个角色读的。**正式工具里不得出现 `SET … read_only` 或 `BEGIN READ WRITE`**；生产角色须所有者批准。安全复核的结论是 L11「部分关闭」：只读角色在演练中已证明有效，生产库上还没有建。
+  - 登录资格视图（草案，等 gateway 确认列名）：`sql/source-auth-state-nold.sql` 在 N-old 上建 `cutover_source_auth_state`，每个 `users.id` 一行，只给出状态，不含密码 hash、TOTP 密钥、备用码、passkey 和第三方账号标识；不能确定的值是 NULL，导入遇到 NULL、缺行、重复行、缺列或 `source_instance` 不符都必须拦下。视图按所有者权限执行，只授 SELECT 给导入角色。隔离测试：`drill/source-auth-state-test.sh`。注意：PR 35 的导入还直接读 N-old 的 `users.password`，所以导入角色仍需要这一列的 SELECT，须安全和所有者知悉。
 - T 的 `.env`（`/home/ubuntu/sub2api-t/.env`，0600）只含 T 自己生成的密钥：数据库和 Redis 密码、`JWT_SECRET`（T 自己生成，**不复用** S-old 的 `security_secrets`）、TOTP 加密密钥、管理员初始密码。preflight 只记录长度。
 - 生产主机只有 2 核、3.8 GB 内存、没有交换分区。dump 用 `nice -n19` 和 `ionice -c3`，不在高峰做。T 的资源估算见 §10.4。
 

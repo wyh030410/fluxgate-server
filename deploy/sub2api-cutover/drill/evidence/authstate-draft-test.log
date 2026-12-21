@@ -1,0 +1,72 @@
+== apply
+apply_exit=0
+== columns
+source_instance:text user_id:bigint account_enabled:boolean soft_deleted:boolean has_password:boolean password_login_switch:boolean password_eligible:boolean totp_enabled:boolean totp_locked:boolean passkey_enrolled:boolean oauth_bindings:bigint oauth_state_known:boolean oauth_only:boolean oauth_login_available:boolean
+== option row absent (PasswordLoginEnabled default true)
+  1|t|f|t|t|t|f|f|f|0|t|f|f
+  2|f|f|t|t|f|f|f|f|0|t|f|f
+  3|t|t|t|t|f|f|f|f|0|t|f|f
+  4|t|f|f|t|f|f|f|f|1|t|t|f
+  5|t|f|f|t|f|f|f|f|1|f||
+  6|t|f|t|t|t|t|f|f|0|t|f|f
+  7|t|f|t|t|t|f|f|f|0|t|f|f
+  8|t|f|t|t|t|t|t|f|0|t|f|f
+  9|t|f|t|t|t|f|f|t|0|t|f|f
+  10|t|f|f|t|f|f|f|f|1|f||
+  11||f|t|t||f|f|f|0|t|f|f
+  12|t|f|f|t|f|f|f|f|0|t|f|f
+  13|t|f|t|t|t|f|f|f|3|f|f|
+== uniqueness: rows|distinct user_id|users
+13|13|13
+== PasswordLoginEnabled='garbage'
+  1|t|f|t|||f|f|f|0|t|f|f
+  2|f|f|t||f|f|f|f|0|t|f|f
+  3|t|t|t||f|f|f|f|0|t|f|f
+  4|t|f|f||f|f|f|f|1|t|t|f
+  5|t|f|f||f|f|f|f|1|f||
+  6|t|f|t|||t|f|f|0|t|f|f
+  7|t|f|t|||f|f|f|0|t|f|f
+  8|t|f|t|||t|t|f|0|t|f|f
+  9|t|f|t|||f|f|t|0|t|f|f
+  10|t|f|f||f|f|f|f|1|f||
+  11||f|t|||f|f|f|0|t|f|f
+  12|t|f|f||f|f|f|f|0|t|f|f
+  13|t|f|t|||f|f|f|3|f|f|
+== PasswordLoginEnabled='false', GitHubOAuthEnabled='true'
+  1|t|f|t|f|f|f|f|f|0|t|f|f
+  2|f|f|t|f|f|f|f|f|0|t|f|f
+  3|t|t|t|f|f|f|f|f|0|t|f|f
+  4|t|f|f|f|f|f|f|f|1|t|t|t
+  5|t|f|f|f|f|f|f|f|1|f||
+  6|t|f|t|f|f|t|f|f|0|t|f|f
+  7|t|f|t|f|f|f|f|f|0|t|f|f
+  8|t|f|t|f|f|t|t|f|0|t|f|f
+  9|t|f|t|f|f|f|f|t|0|t|f|f
+  10|t|f|f|f|f|f|f|f|1|f||
+  11||f|t|f|f|f|f|f|0|t|f|f
+  12|t|f|f|f|f|f|f|f|0|t|f|f
+  13|t|f|t|f|f|f|f|f|3|f|f|
+== GitHubOAuthEnabled='1' (unreadable)
+  1|t|f|t|f|f|f|f|f|0|t|f|f
+  2|f|f|t|f|f|f|f|f|0|t|f|f
+  3|t|t|t|f|f|f|f|f|0|t|f|f
+  4|t|f|f|f|f|f|f|f|1|f||
+  5|t|f|f|f|f|f|f|f|1|f||
+  6|t|f|t|f|f|t|f|f|0|t|f|f
+  7|t|f|t|f|f|f|f|f|0|t|f|f
+  8|t|f|t|f|f|t|t|f|0|t|f|f
+  9|t|f|t|f|f|f|f|t|0|t|f|f
+  10|t|f|f|f|f|f|f|f|1|f||
+  11||f|t|f|f|f|f|f|0|t|f|f
+  12|t|f|f|f|f|f|f|f|0|t|f|f
+  13|t|f|t|f|f|f|f|f|3|f|f|
+== secrets in view output (SECRET|pk9|cred9|sub10|gh4|s13): 0
+== role with SELECT on the view only
+  view: 13
+  view: 13
+  two_fas: ERROR:  permission denied for table two_fas
+== gateway query
+f|f|f
+== destroy
+removed fgcut95-authtest
+0
