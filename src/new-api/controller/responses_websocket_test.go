@@ -679,6 +679,83 @@ func TestResponsesWebSocketWalletSettles505070OnceAcrossClose(t *testing.T) {
 	assertResponsesWSAccounting(t, fixture, charges)
 }
 
+func bindResponsesWSSubscription(t *testing.T, fixture *responsesWSBillingTest, total int64) *model.UserSubscription {
+	t.Helper()
+	require.NoError(t, model.DB.AutoMigrate(&model.SubscriptionPlan{}, &model.UserSubscription{}, &model.SubscriptionPreConsumeRecord{}, &model.WalletSettlementReceipt{}))
+	var user model.User
+	require.NoError(t, model.DB.First(&user, fixture.user.Id).Error)
+	user.SetSetting(dto.UserSetting{BillingPreference: "subscription_first", ChargeUnderestimatedUsage: false})
+	// Go through the production setting updater so the auth cache sees the
+	// subscription preference before the WebSocket handshake.
+	require.NoError(t, model.UpdateUserSetting(user.Id, user.GetSetting()))
+	plan := &model.SubscriptionPlan{Title: "responses-ws-subscription", TotalAmount: total, QuotaResetPeriod: model.SubscriptionResetNever}
+	require.NoError(t, model.DB.Create(plan).Error)
+	subscription := &model.UserSubscription{UserId: user.Id, PlanId: plan.Id, AmountTotal: total, Status: "active", StartTime: time.Now().Add(-time.Minute).Unix(), EndTime: time.Now().Add(time.Hour).Unix()}
+	require.NoError(t, model.DB.Create(subscription).Error)
+	return subscription
+}
+
+func TestResponsesWebSocketSubscriptionSettles505070OnceAcrossClose(t *testing.T) {
+	charges := []int{50, 50, 70}
+	fixture := newResponsesWSBillingTest(t, `tier("base", p * 2)`, func(ws *websocket.Conn, _ *http.Request) {
+		for index, charge := range charges {
+			_, _, err := ws.ReadMessage()
+			if !assert.NoError(t, err) {
+				return
+			}
+			event := fmt.Sprintf(`{"type":"response.completed","response":{"id":"subscription-%d","status":"completed","model":"ws-billing","output":[],"usage":{"input_tokens":%d,"output_tokens":0,"total_tokens":%d}}}`, index, charge, charge)
+			if !assert.NoError(t, ws.WriteMessage(websocket.TextMessage, []byte(event))) {
+				return
+			}
+		}
+		_, _, _ = ws.ReadMessage()
+	})
+	subscription := bindResponsesWSSubscription(t, fixture, 1_000)
+
+	for index := range charges {
+		require.NoError(t, fixture.client.WriteMessage(websocket.TextMessage, []byte(fmt.Sprintf(`{"type":"response.create","model":"ws-billing","input":"subscription-event-%d"}`, index))))
+		require.Equal(t, "response.completed", readResponsesWSTestEvent(t, fixture.client)["type"])
+	}
+	assertResponsesWSSubscriptionAccounting(t, fixture, subscription, charges)
+	fixture.closeAndWait(t)
+	assertResponsesWSSubscriptionAccounting(t, fixture, subscription, charges)
+}
+
+func assertResponsesWSSubscriptionAccounting(t *testing.T, fixture *responsesWSBillingTest, subscription *model.UserSubscription, expected []int) {
+	t.Helper()
+	want := 0
+	for _, quota := range expected {
+		want += quota
+	}
+	var logs []model.Log
+	require.NoError(t, model.LOG_DB.Where("type = ?", model.LogTypeConsume).Order("id").Find(&logs).Error)
+	require.Len(t, logs, len(expected))
+	for index, quota := range expected {
+		assert.Equal(t, quota, logs[index].Quota)
+	}
+	var receipts []model.WalletSettlementReceipt
+	require.NoError(t, model.DB.Where("user_id = ?", fixture.user.Id).Order("id").Find(&receipts).Error)
+	require.Len(t, receipts, len(expected))
+	for index, quota := range expected {
+		assert.Equal(t, quota, receipts[index].Due)
+		assert.Equal(t, quota, receipts[index].Charged)
+		assert.EqualValues(t, quota, receipts[index].SubscriptionCharged)
+		assert.Zero(t, receipts[index].WalletCharged)
+		assert.Zero(t, receipts[index].Outstanding)
+	}
+	require.NoError(t, model.DB.First(subscription, subscription.Id).Error)
+	assert.EqualValues(t, want, subscription.AmountUsed)
+	require.NoError(t, model.DB.First(fixture.user, fixture.user.Id).Error)
+	require.NoError(t, model.DB.First(fixture.token, fixture.token.Id).Error)
+	var channel model.Channel
+	require.NoError(t, model.DB.First(&channel, fixture.channel.Id).Error)
+	assert.Equal(t, 100000, fixture.user.Quota, "subscription must not debit wallet")
+	assert.Equal(t, want, fixture.user.UsedQuota)
+	assert.Equal(t, 3000-want, fixture.token.RemainQuota)
+	assert.Equal(t, want, fixture.token.UsedQuota)
+	assert.EqualValues(t, want, channel.UsedQuota)
+}
+
 // Both transports must reach the same upstream target with the same
 // credential placement and settle identically for every supported channel type.
 func TestResponsesWebSocketDialsNativeResponsesChannelTypes(t *testing.T) {
