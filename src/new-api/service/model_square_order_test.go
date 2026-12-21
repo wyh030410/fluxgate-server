@@ -176,3 +176,32 @@ func TestGetPublicCacheTokenStatsDisablingExportBypassesHotCache(t *testing.T) {
 	assert.False(t, stats.Available)
 	assert.Equal(t, before, queries)
 }
+
+func TestGetPublicCacheTokenStatsUsesCompleteUTCHours(t *testing.T) {
+	database, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, database.AutoMigrate(&model.QuotaData{}))
+	previousDB, previousExport := model.DB, common.DataExportEnabled
+	model.DB, common.DataExportEnabled = database, true
+	publicCacheTokenStatsCache.expiresAt = time.Time{}
+	t.Cleanup(func() {
+		model.DB, common.DataExportEnabled = previousDB, previousExport
+		publicCacheTokenStatsCache.expiresAt = time.Time{}
+	})
+	now := time.Date(2026, 12, 21, 12, 34, 56, 0, time.FixedZone("local", -5*3600))
+	asOf := now.UTC().Truncate(time.Hour)
+	for _, row := range []model.QuotaData{
+		{CreatedAt: asOf.Add(-169 * time.Hour).Unix(), CacheTokenDenominator: 100, CacheReadTokens: 100, CacheTokenStatsVersion: 1},
+		{CreatedAt: asOf.Add(-168 * time.Hour).Unix(), CacheTokenDenominator: 100, CacheReadTokens: 10, CacheTokenStatsVersion: 1},
+		{CreatedAt: asOf.Add(-time.Hour).Unix(), CacheTokenDenominator: 100, CacheReadTokens: 20, CacheTokenStatsVersion: 1},
+		{CreatedAt: asOf.Unix(), CacheTokenDenominator: 100, CacheReadTokens: 100, CacheTokenStatsVersion: 1},
+	} {
+		require.NoError(t, database.Create(&row).Error)
+	}
+	stats, err := GetPublicCacheTokenStats(now)
+	require.NoError(t, err)
+	require.True(t, stats.Available)
+	assert.Equal(t, asOf.Unix(), stats.AsOf)
+	require.NotNil(t, stats.CacheReadTokenRate)
+	assert.Equal(t, 0.15, *stats.CacheReadTokenRate)
+}
