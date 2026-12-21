@@ -1,0 +1,4 @@
+curl https://api.fluxgate.io/v1/chat/completions \
+  -H "Authorization: Bearer $FLUXGATE_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"model":"MODEL_ID","messages":[{"role":"user","content":"Hello"}]}'

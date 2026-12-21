@@ -10,7 +10,16 @@ npm run dev
 npm run build
 ```
 
-Serve `preview/dist` at `/preview/`. The included nginx snippet keeps legacy HTML and deep download links untouched.
+Serve `preview/dist` at `/preview/`. The included nginx snippet keeps legacy HTML and deep download links untouched. The production build contains no fixture route, fixture query switch, or loopback port: the model page requests same-origin `/api/pricing` and `/plaza/official.json` only.
+
+```powershell
+# Static-dist acceptance only. It starts and closes its own isolated loopback
+# server, drives installed Chrome headlessly, and writes DOM/network/screenshots.
+npm run build
+npm run test:live-fixtures
+```
+
+The acceptance service exists only in `test/live-fixtures.mjs`. It serves fixture responses at the production path `/api/pricing`; it never adds a route to Vite or `dist` and never calls a paid endpoint.
 
 ## Dependencies and credits
 

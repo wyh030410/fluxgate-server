@@ -1,0 +1,12 @@
+{
+  "method": "POST",
+  "headers": {
+    "host": "127.0.0.1:4191",
+    "user-agent": "curl/8.23.0",
+    "accept": "*/*",
+    "authorization": "Bearer test-key",
+    "content-type": "application/json",
+    "content-length": "67"
+  },
+  "body": "{\"model\":\"MODEL_ID\",\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}]}"
+}

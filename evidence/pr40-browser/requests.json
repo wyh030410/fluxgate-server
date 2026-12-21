@@ -1,0 +1,232 @@
+[
+  {
+    "scenario": "normal",
+    "method": "GET",
+    "path": "/preview/models.html"
+  },
+  {
+    "scenario": "normal",
+    "method": "GET",
+    "path": "/preview/models.html"
+  },
+  {
+    "scenario": "normal",
+    "method": "GET",
+    "path": "/preview/assets/main-ByctNDL9.js"
+  },
+  {
+    "scenario": "normal",
+    "method": "GET",
+    "path": "/preview/assets/main-BIv52oMZ.css"
+  },
+  {
+    "scenario": "normal",
+    "method": "GET",
+    "path": "/api/pricing"
+  },
+  {
+    "scenario": "normal",
+    "method": "GET",
+    "path": "/api/status"
+  },
+  {
+    "scenario": "normal",
+    "method": "GET",
+    "path": "/plaza/official.json"
+  },
+  {
+    "scenario": "normal",
+    "method": "GET",
+    "path": "/preview/plaza.config.json"
+  },
+  {
+    "scenario": "normal",
+    "method": "GET",
+    "path": "/api/pricing"
+  },
+  {
+    "scenario": "normal",
+    "method": "GET",
+    "path": "/favicon.ico"
+  },
+  {
+    "scenario": "empty",
+    "method": "GET",
+    "path": "/preview/models.html"
+  },
+  {
+    "scenario": "empty",
+    "method": "GET",
+    "path": "/preview/assets/main-ByctNDL9.js"
+  },
+  {
+    "scenario": "empty",
+    "method": "GET",
+    "path": "/preview/assets/main-BIv52oMZ.css"
+  },
+  {
+    "scenario": "empty",
+    "method": "GET",
+    "path": "/api/pricing"
+  },
+  {
+    "scenario": "empty",
+    "method": "GET",
+    "path": "/api/status"
+  },
+  {
+    "scenario": "empty",
+    "method": "GET",
+    "path": "/plaza/official.json"
+  },
+  {
+    "scenario": "empty",
+    "method": "GET",
+    "path": "/preview/plaza.config.json"
+  },
+  {
+    "scenario": "empty",
+    "method": "GET",
+    "path": "/api/pricing"
+  },
+  {
+    "scenario": "error",
+    "method": "GET",
+    "path": "/preview/models.html"
+  },
+  {
+    "scenario": "error",
+    "method": "GET",
+    "path": "/preview/assets/main-ByctNDL9.js"
+  },
+  {
+    "scenario": "error",
+    "method": "GET",
+    "path": "/preview/assets/main-BIv52oMZ.css"
+  },
+  {
+    "scenario": "error",
+    "method": "GET",
+    "path": "/api/pricing"
+  },
+  {
+    "scenario": "error",
+    "method": "GET",
+    "path": "/api/status"
+  },
+  {
+    "scenario": "error",
+    "method": "GET",
+    "path": "/plaza/official.json"
+  },
+  {
+    "scenario": "error",
+    "method": "GET",
+    "path": "/preview/plaza.config.json"
+  },
+  {
+    "scenario": "error",
+    "method": "GET",
+    "path": "/api/pricing"
+  },
+  {
+    "scenario": "timeout",
+    "method": "GET",
+    "path": "/preview/models.html"
+  },
+  {
+    "scenario": "timeout",
+    "method": "GET",
+    "path": "/preview/assets/main-ByctNDL9.js"
+  },
+  {
+    "scenario": "timeout",
+    "method": "GET",
+    "path": "/preview/assets/main-BIv52oMZ.css"
+  },
+  {
+    "scenario": "timeout",
+    "method": "GET",
+    "path": "/api/pricing"
+  },
+  {
+    "scenario": "timeout",
+    "method": "GET",
+    "path": "/api/status"
+  },
+  {
+    "scenario": "timeout",
+    "method": "GET",
+    "path": "/plaza/official.json"
+  },
+  {
+    "scenario": "timeout",
+    "method": "GET",
+    "path": "/preview/plaza.config.json"
+  },
+  {
+    "scenario": "timeout",
+    "method": "GET",
+    "path": "/api/pricing"
+  },
+  {
+    "scenario": "partial",
+    "method": "GET",
+    "path": "/preview/models.html"
+  },
+  {
+    "scenario": "partial",
+    "method": "GET",
+    "path": "/preview/assets/main-ByctNDL9.js"
+  },
+  {
+    "scenario": "partial",
+    "method": "GET",
+    "path": "/preview/assets/main-BIv52oMZ.css"
+  },
+  {
+    "scenario": "partial",
+    "method": "GET",
+    "path": "/api/pricing"
+  },
+  {
+    "scenario": "partial",
+    "method": "GET",
+    "path": "/api/status"
+  },
+  {
+    "scenario": "partial",
+    "method": "GET",
+    "path": "/plaza/official.json"
+  },
+  {
+    "scenario": "partial",
+    "method": "GET",
+    "path": "/preview/plaza.config.json"
+  },
+  {
+    "scenario": "partial",
+    "method": "GET",
+    "path": "/api/pricing"
+  },
+  {
+    "scenario": "partial",
+    "method": "GET",
+    "path": "/preview/docs.html"
+  },
+  {
+    "scenario": "partial",
+    "method": "GET",
+    "path": "/preview/assets/main-ByctNDL9.js"
+  },
+  {
+    "scenario": "partial",
+    "method": "GET",
+    "path": "/preview/assets/main-BIv52oMZ.css"
+  },
+  {
+    "scenario": "partial",
+    "method": "POST",
+    "path": "/v1/chat/completions"
+  }
+]
