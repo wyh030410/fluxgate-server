@@ -532,6 +532,58 @@ func TestListModelsIncludesTieredBillingModel(t *testing.T) {
 	require.Empty(t, missingExprPricing.BillingExpr)
 }
 
+func TestAnonymousPricingPublishesConfigurationStatusWithoutBreakingLegacyShape(t *testing.T) {
+	withSelfUseModeDisabled(t)
+	withTieredBillingConfig(t, map[string]string{
+		"zz-pricing-status-explicit": "tiered_expr",
+		"zz-pricing-status-invalid":  "tiered_expr",
+	}, map[string]string{
+		"zz-pricing-status-explicit": `tier("base", p * 2 + c * 8)`,
+		"zz-pricing-status-invalid":  "invalid expression(",
+	})
+
+	originalGroups := setting.UserUsableGroups2JSONString()
+	t.Cleanup(func() { require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(originalGroups)) })
+	require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"default":"Public"}`))
+
+	db := setupModelListControllerTestDB(t)
+	require.NoError(t, db.Create(&[]model.Ability{
+		{Group: "default", Model: "zz-pricing-status-explicit", ChannelId: 1, Enabled: true},
+		{Group: "default", Model: "zz-pricing-status-fallback", ChannelId: 1, Enabled: true},
+		{Group: "default", Model: "zz-pricing-status-invalid", ChannelId: 1, Enabled: true},
+	}).Error)
+	model.InvalidatePricingCache()
+
+	recorder := httptest.NewRecorder()
+	ctx, _ := gin.CreateTestContext(recorder)
+	ctx.Request = httptest.NewRequest(http.MethodGet, "/api/pricing", nil)
+	GetPricing(ctx)
+	require.Equal(t, http.StatusOK, recorder.Code)
+
+	var payload struct {
+		Success bool            `json:"success"`
+		Data    []model.Pricing `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &payload))
+	require.True(t, payload.Success)
+	status := pricingByModelName(payload.Data)
+	assert.Equal(t, model.PricingConfigStatusExplicit, status["zz-pricing-status-explicit"].PricingConfigStatus)
+	assert.Equal(t, model.PricingConfigStatusFallback, status["zz-pricing-status-fallback"].PricingConfigStatus)
+	assert.Equal(t, model.PricingConfigStatusUnknown, status["zz-pricing-status-invalid"].PricingConfigStatus)
+
+	// Existing anonymous clients ignore the additive field and can still decode
+	// the established model name shape.
+	var legacy struct {
+		Success bool `json:"success"`
+		Data    []struct {
+			ModelName string `json:"model_name"`
+		} `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &legacy))
+	assert.True(t, legacy.Success)
+	assert.Len(t, legacy.Data, 3)
+}
+
 func TestListModelsUsesAdvancedCustomEndpointTypesFromPricingCache(t *testing.T) {
 	withSelfUseModeEnabled(t)
 	db := setupModelListControllerTestDB(t)
