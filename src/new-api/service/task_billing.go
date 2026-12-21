@@ -321,6 +321,9 @@ func RecalculateTaskQuota(ctx context.Context, task *model.Task, actualQuota int
 }
 
 func recalculateTaskQuotaWithUsage(ctx context.Context, task *model.Task, actualQuota int, reason *common.Message, usageTokens int, clamps ...*common.QuotaClamp) {
+	// Kept for callers that calculate actual usage for billing. Dashboard token
+	// totals continue to follow the original task-log contract.
+	_ = usageTokens
 	if actualQuota < 0 {
 		return
 	}
@@ -381,17 +384,20 @@ func recalculateTaskQuotaWithUsage(ctx context.Context, task *model.Task, actual
 		attachQuotaSaturationToOther(other, clamp)
 	}
 	model.RecordTaskBillingLog(model.RecordTaskBillingLogParams{
-		UserId:      task.UserId,
-		LogType:     logType,
-		Content:     []*common.Message{reason},
-		ChannelId:   task.ChannelId,
-		ModelName:   taskModelName(task),
-		Quota:       logQuota,
-		TokenId:     task.PrivateData.TokenId,
-		Group:       task.Group,
-		Other:       other,
-		NodeName:    task.PrivateData.NodeName,
-		UsageTokens: usageTokens,
+		UserId:    task.UserId,
+		LogType:   logType,
+		Content:   []*common.Message{reason},
+		ChannelId: task.ChannelId,
+		ModelName: taskModelName(task),
+		Quota:     logQuota,
+		TokenId:   task.PrivateData.TokenId,
+		Group:     task.Group,
+		Other:     other,
+		NodeName:  task.PrivateData.NodeName,
+		// Task billing logs retain the main branch's zero traffic total. Verified
+		// cache evidence is delivered independently and must not reinterpret this
+		// historical dashboard field.
+		UsageTokens: 0,
 	})
 }
 
