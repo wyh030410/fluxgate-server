@@ -94,6 +94,54 @@ func TestFixedPriceBillingDatabaseMatrix(t *testing.T) {
 	}
 }
 
+// TestIsolatedWalletBillingSessionPartialRefund drives the same BillingSession
+// entry points used by relay HTTP handlers, but with a fresh explicitly
+// enabled SQLite database.  The request key makes the reserve and the
+// settlement refund stable across a redelivery.
+func TestIsolatedWalletBillingSessionPartialRefund(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	sqlDB.SetMaxOpenConns(1)
+	t.Cleanup(func() { require.NoError(t, sqlDB.Close()) })
+	oldDB, oldLogDB := model.DB, model.LOG_DB
+	oldMainType, oldLogType := common.MainDatabaseType(), common.LogDatabaseType()
+	model.DB, model.LOG_DB = db, db
+	common.SetDatabaseTypes(common.DatabaseTypeSQLite, common.DatabaseTypeSQLite)
+	t.Cleanup(func() { model.DB, model.LOG_DB = oldDB, oldLogDB; common.SetDatabaseTypes(oldMainType, oldLogType) })
+	require.NoError(t, db.AutoMigrate(&model.User{}, &model.Token{}))
+	require.NoError(t, model.PrepareWalletLedgerIsolation(db))
+	require.NoError(t, model.EnableWalletLedgerIsolation(db))
+	user := model.User{Username: "isolated-billing", Password: "hash", Status: common.UserStatusEnabled, AffCode: "isolated-billing"}
+	require.NoError(t, db.Create(&user).Error)
+	token := model.Token{UserId: user.Id, Key: "isolated-billing-token", Name: "isolated-billing", RemainQuota: 100, Status: common.TokenStatusEnabled}
+	require.NoError(t, db.Create(&token).Error)
+	ledger := model.WalletLedgerIsolation{DB: db}
+	require.NoError(t, ledger.Credit(user.Id, model.WalletSourcePlatformRecharge, 30, "topup:isolated-billing", 0))
+	require.NoError(t, ledger.Credit(user.Id, model.WalletSourcePlatformGrant, 20, "grant:isolated-billing", 1))
+
+	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	ctx.Request = httptest.NewRequest("POST", "/v1/chat/completions", nil)
+	info := &relaycommon.RelayInfo{UserId: user.Id, TokenId: token.Id, TokenKey: token.Key, RequestId: "isolated-billing-request", OriginModelName: "fixture", UserSetting: dto.UserSetting{BillingPreference: "wallet_only"}, ForcePreConsume: true, StartTime: time.Now()}
+	require.Nil(t, PreConsumeBilling(ctx, 40, info))
+	require.NoError(t, SettleBilling(ctx, info, 25))
+	// Calling settlement again is a redelivery of the same session and must not
+	// alter either the user aggregate or source buckets.
+	require.NoError(t, SettleBilling(ctx, info, 25))
+	var after model.User
+	var balance model.WalletBalance
+	var refunds []model.WalletDebitRefundReceipt
+	require.NoError(t, db.First(&after, user.Id).Error)
+	require.NoError(t, db.First(&balance, user.Id).Error)
+	require.NoError(t, db.Find(&refunds).Error)
+	assert.Equal(t, 25, after.Quota)
+	assert.Equal(t, 15, balance.PlatformRechargeQuota)
+	assert.Equal(t, 10, balance.PlatformGrantQuota)
+	require.Len(t, refunds, 1)
+	assert.Equal(t, 15, refunds[0].PlatformRechargeQuota)
+}
+
 func runFixedPriceAccountingCases(t *testing.T, db, logDB *gorm.DB) {
 	t.Helper()
 	const mixed = `len <= 32000 ? tier("short", fixed(0.01)) : tier("long", p * 2)`
