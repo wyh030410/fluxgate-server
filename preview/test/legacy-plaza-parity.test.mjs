@@ -28,5 +28,5 @@ test('legacy plaza actual normalize preserves model id and group ratio', () => {
   assert.equal(model.name, 'claude-opus-5')
   assert.equal(model.channels.length, 2)
   assert.deepEqual(JSON.parse(JSON.stringify(model.channels.map(c => [c.id, c.ratio]))), [['default', 1], ['team', 2]])
-  assert.ok(Widget.prototype.modelCard.call({ perf: new Map(), compare: () => null, cardCfg: () => ({}), editing: false, picks: new Map(), pickKey: () => '', keyButton: () => '', pickButton: () => '' }, model, model.channels[0], { noPerf: true }).includes('claude-opus-5'))
+  assert.ok(Widget.prototype.modelCard.call({ perf: new Map(), compare: () => null, cardCfg: () => ({}), editing: false, picks: new Map(), pickKey: () => '', keyButton: () => '', pickButton: () => '', usdMoney: n => n == null ? '?' : `$${n}`, saveBadge: () => '' }, model, model.channels[0], { noPerf: true }).includes('claude-opus-5'))
 })
