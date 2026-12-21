@@ -11,6 +11,22 @@ import (
 type UserPlan struct { SourceInstance, SourceRef, Fingerprint, Email, Username, Status string; SourceID int64 }
 type UserResult struct { Created, Skipped int; MissingReceipts []string }
 
+// ImportUsersFromSource is the approved same-process path for the isolated
+// rehearsal: source is SELECT-only, the current bcrypt record is held only in
+// a local variable, and target user plus receipt commit in one transaction.
+// It deliberately has no plan field, log field, or return field for the hash.
+func ImportUsersFromSource(ctx context.Context, source, target *sql.DB, plans []UserPlan, dryRun bool) (UserResult, error) {
+	if source == nil || target == nil { return UserResult{}, errors.New("cutover source and target databases are required") }
+	tx, err := target.BeginTx(ctx, nil); if err != nil { return UserResult{}, err }; defer tx.Rollback(); result:=UserResult{}
+	for _, plan:=range plans { if plan.SourceInstance==""||plan.SourceID<=0||plan.SourceRef==""||plan.Fingerprint=="" { return UserResult{},errors.New("invalid cutover identity plan") }
+		var email, username, password string; var status int
+		if err:=source.QueryRowContext(ctx,`SELECT COALESCE(email,''), COALESCE(username,''), password, status FROM users WHERE id=$1`,plan.SourceID).Scan(&email,&username,&password,&status);err!=nil{return UserResult{},fmt.Errorf("read source user %d: %w",plan.SourceID,err)}
+		if username==""||password=="" {return UserResult{},fmt.Errorf("source user %d lacks current compatible credential",plan.SourceID)}
+		var targetID int64;err:=tx.QueryRowContext(ctx,`SELECT target_id FROM cutover_import_receipts WHERE source_instance=$1 AND entity_type='user' AND source_id=$2`,plan.SourceInstance,plan.SourceID).Scan(&targetID);if err==nil{result.Skipped++;continue};if !errors.Is(err,sql.ErrNoRows){return UserResult{},err};if dryRun{result.Created++;continue}
+		state:="active";if status!=1{state="disabled"};err=tx.QueryRowContext(ctx,`INSERT INTO users(email,password_hash,username,notes,role,balance,status,concurrency,signup_source,created_at,updated_at) VALUES(NULLIF($1,''),$2,$3,$4,'user',0,$5,5,'email',NOW(),NOW()) RETURNING id`,email,password,username,"new-api:"+fmt.Sprint(plan.SourceID),state).Scan(&targetID);if err!=nil{return UserResult{},err};if _,err=tx.ExecContext(ctx,`INSERT INTO cutover_import_receipts(source_instance,entity_type,source_id,target_id,fingerprint) VALUES($1,'user',$2,$3,$4)`,plan.SourceInstance,plan.SourceID,targetID,plan.Fingerprint);err!=nil{return UserResult{},err};result.Created++
+	};if dryRun{return result,nil};if err:=tx.Commit();err!=nil{return UserResult{},err};return result,nil
+}
+
 // ImportUsers writes users and their receipts atomically. It deliberately imports
 // no balance, credential, group, or privileged role; those require a separately
 // approved mapping. dryRun validates the plan without changing the target.
