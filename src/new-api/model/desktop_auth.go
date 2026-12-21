@@ -125,10 +125,8 @@ func GetDesktopSessionByAccessHash(accessHash string) (*DesktopSession, error) {
 	return &session, nil
 }
 
-// RotateDesktopSession swaps the refresh token presented as currentRefreshHash
-// for a new access/refresh pair. Exactly one concurrent caller wins; a refresh
-// token that matches only PrevRefreshHash is a replay and revokes the session.
-func RotateDesktopSession(currentRefreshHash string, next DesktopSession) (*DesktopSession, error) {
+// GetDesktopSessionForRefresh resolves the current hash and revokes a replayed session.
+func GetDesktopSessionForRefresh(currentRefreshHash string) (*DesktopSession, error) {
 	var session DesktopSession
 	err := DB.Where("refresh_token_hash = ?", currentRefreshHash).First(&session).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -145,8 +143,16 @@ func RotateDesktopSession(currentRefreshHash string, next DesktopSession) (*Desk
 	if session.RevokedAt != 0 {
 		return nil, ErrDesktopSessionInvalid
 	}
+	return &session, nil
+}
+
+// RotateDesktopSession changes credentials only while the owner is enabled.
+func RotateDesktopSession(session *DesktopSession, next DesktopSession) (*DesktopSession, error) {
+	currentRefreshHash := session.RefreshTokenHash
+	enabledOwners := DB.Model(&User{}).Select("id").Where("status = ?", common.UserStatusEnabled)
 	result := DB.Model(&DesktopSession{}).
 		Where("id = ? AND refresh_token_hash = ? AND revoked_at = ?", session.Id, currentRefreshHash, 0).
+		Where("user_id IN (?)", enabledOwners).
 		Updates(map[string]any{
 			"access_token_hash":  next.AccessTokenHash,
 			"access_expires_at":  next.AccessExpiresAt,
@@ -159,7 +165,7 @@ func RotateDesktopSession(currentRefreshHash string, next DesktopSession) (*Desk
 		return nil, result.Error
 	}
 	if result.RowsAffected != 1 {
-		return nil, ErrDesktopGrantReused
+		return nil, ErrDesktopSessionInvalid
 	}
 	session.AccessTokenHash = next.AccessTokenHash
 	session.AccessExpiresAt = next.AccessExpiresAt
@@ -167,7 +173,7 @@ func RotateDesktopSession(currentRefreshHash string, next DesktopSession) (*Desk
 	session.PrevRefreshHash = currentRefreshHash
 	session.LastRefreshedAt = next.LastRefreshedAt
 	session.LastIp = next.LastIp
-	return &session, nil
+	return session, nil
 }
 
 func RevokeDesktopSession(id int, reason string) error {

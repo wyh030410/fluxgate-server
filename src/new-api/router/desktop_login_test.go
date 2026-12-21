@@ -306,6 +306,44 @@ func TestDesktopAuthorizationCodeExchange(t *testing.T) {
 	assert.Equal(t, "DESKTOP_GRANT_UNSUPPORTED", env.do(http.MethodPost, "/api/v1/desktop/token", "", map[string]any{"grant_type": "handoff", "client_id": "fluxgate-agent"}).Body["reason"])
 }
 
+func TestDesktopRefreshDisabledOwner(t *testing.T) {
+	for _, timing := range []string{"before_refresh", "before_rotation"} {
+		t.Run(timing, func(t *testing.T) {
+			env := newDesktopTestEnv(t)
+			user := env.createUser(102, 1000)
+			_, refresh := env.login(user.Id)
+			var before model.DesktopSession
+			require.NoError(t, env.db.First(&before).Error)
+			disable := func(db *gorm.DB) error {
+				return db.Model(&model.User{}).Where("id = ?", user.Id).UpdateColumn("status", common.UserStatusDisabled).Error
+			}
+			if timing == "before_rotation" {
+				called := false
+				require.NoError(t, env.db.Callback().Update().Before("gorm:update").Register("test:disable_owner", func(tx *gorm.DB) {
+					if tx.Statement.Table == "desktop_sessions" {
+						called = true
+						tx.AddError(disable(tx.Session(&gorm.Session{NewDB: true})))
+					}
+				}))
+				t.Cleanup(func() { assert.True(t, called) })
+			} else {
+				require.NoError(t, disable(env.db))
+			}
+
+			grant, err := service.RefreshDesktopSession("fluxgate-agent", refresh, "")
+			var denied *service.DesktopError
+			require.ErrorAs(t, err, &denied)
+			assert.Equal(t, http.StatusUnauthorized, denied.Status)
+			assert.Equal(t, "invalid_grant", denied.OAuthError)
+			assert.Equal(t, "DESKTOP_SESSION_REVOKED", denied.Reason)
+			require.Nil(t, grant)
+			var after model.DesktopSession
+			require.NoError(t, env.db.First(&after, before.Id).Error)
+			assert.Equal(t, before, after)
+		})
+	}
+}
+
 func TestDesktopRefreshRotationAndRevocation(t *testing.T) {
 	env := newDesktopTestEnv(t)
 	user := env.createUser(102, 1000)
