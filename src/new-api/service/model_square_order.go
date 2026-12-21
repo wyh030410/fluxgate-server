@@ -63,6 +63,8 @@ func GetPublicCacheTokenStats(now time.Time) (PublicCacheTokenStats, error) {
 	}
 	if !total.Reliable || total.TokenUsed == 0 {
 		stats.Available = false
+		publicCacheTokenStatsCache.stats = stats
+		publicCacheTokenStatsCache.expiresAt = now.Add(publicCacheTokenStatsTTL)
 		return stats, nil
 	}
 	rate := float64(total.CacheReadTokens) / float64(total.TokenUsed)
