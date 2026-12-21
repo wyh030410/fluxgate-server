@@ -619,6 +619,7 @@ func (a *TaskAdaptor) ParseResponse(c *gin.Context, resp *http.Response, info *r
 		Reason: parsed.Immediate.Reason, Url: parsed.Immediate.URL, RemoteUrl: parsed.Immediate.RemoteURL,
 		CompletionTokens: positiveInt(parsed.Immediate.CompletionTokens), TotalTokens: positiveInt(parsed.Immediate.TotalTokens),
 	}
+	applyTaskCacheEvidence(immediate, parsed.Immediate)
 	response.Immediate = immediate
 	if immediate.Status != model.TaskStatusSuccess || !a.hasHook(c.Request.Context(), "extractUsageOnComplete") {
 		return response, nil
@@ -962,6 +963,7 @@ func (a *TaskAdaptor) ParseTaskResult(task *model.Task, resp *http.Response, bod
 		CompletionTokens: positiveInt(parsed.CompletionTokens),
 		TotalTokens:      positiveInt(parsed.TotalTokens),
 	}
+	applyTaskCacheEvidence(result, &parsed)
 	if pluginState := []byte(parsed.State); pluginState != nil {
 		if len(pluginState) > maxTaskPluginPersistedJSONBytes {
 			logger.LogWarn(context.Background(), common.LogText("task plugin %s rejected oversized poll state (%d bytes)", a.plugin.Meta.Key, len(pluginState)))
@@ -1026,6 +1028,28 @@ func (a *TaskAdaptor) applyCompletionUsageFacts(result *relaycommon.TaskInfo, fa
 		result.TotalTokens = positiveInt(totalTokens)
 	}
 	return nil
+}
+
+// applyTaskCacheEvidence preserves only explicit, internally consistent
+// plugin evidence. Missing or malformed fields remain unknown.
+func applyTaskCacheEvidence(result *relaycommon.TaskInfo, parsed *pluginkit.TaskResult) {
+	if result == nil || parsed == nil {
+		return
+	}
+	if parsed.CacheInputNotApplicable != nil && *parsed.CacheInputNotApplicable && parsed.InputTokens == nil && parsed.CacheReadTokens == nil {
+		result.CacheInputNotApplicable = true
+		return
+	}
+	if parsed.InputTokens == nil || parsed.CacheReadTokens == nil || (parsed.CacheInputNotApplicable != nil && *parsed.CacheInputNotApplicable) {
+		return
+	}
+	input, read := *parsed.InputTokens, *parsed.CacheReadTokens
+	if math.IsNaN(input) || math.IsInf(input, 0) || math.IsNaN(read) || math.IsInf(read, 0) || input < 0 || read < 0 || read > input || math.Trunc(input) != input || math.Trunc(read) != read {
+		return
+	}
+	inputTokens, readTokens := int(input), int(read)
+	result.InputTokens = &inputTokens
+	result.CacheReadTokens = &readTokens
 }
 
 func (a *TaskAdaptor) ConvertToOpenAIVideo(task *model.Task) ([]byte, error) {

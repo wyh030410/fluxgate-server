@@ -125,15 +125,18 @@ func (p *LoadedPlugin) CallRequestDescriptor(ctx context.Context, hook string, a
 // result of parseSubmitResponse. The token counts are the plugin's numbers,
 // unbounded; the host converts them.
 type TaskResult struct {
-	Code             int     `json:"code"`
-	TaskID           string  `json:"taskId"`
-	Status           string  `json:"status"`
-	Progress         string  `json:"progress"`
-	Reason           string  `json:"reason"`
-	URL              string  `json:"url"`
-	RemoteURL        string  `json:"remoteUrl"`
-	CompletionTokens float64 `json:"completionTokens"`
-	TotalTokens      float64 `json:"totalTokens"`
+	Code                    int      `json:"code"`
+	TaskID                  string   `json:"taskId"`
+	Status                  string   `json:"status"`
+	Progress                string   `json:"progress"`
+	Reason                  string   `json:"reason"`
+	URL                     string   `json:"url"`
+	RemoteURL               string   `json:"remoteUrl"`
+	CompletionTokens        float64  `json:"completionTokens"`
+	TotalTokens             float64  `json:"totalTokens"`
+	InputTokens             *float64 `json:"inputTokens,omitempty"`
+	CacheReadTokens         *float64 `json:"cacheReadTokens,omitempty"`
+	CacheInputNotApplicable *bool    `json:"cacheInputNotApplicable,omitempty"`
 	// State is the JSON of the returned state; nil when the result has
 	// none, a null one or one that does not encode.
 	State json.RawMessage `json:"-"`
