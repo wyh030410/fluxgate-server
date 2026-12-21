@@ -1,0 +1,100 @@
+# T: the new isolated sub2api instance with its own database (security §10, G4).
+# Fixed on purpose and asserted by tools/deploy-check:
+#   - project name fluxgate-sub2api-t (distinct from sub2api and new-api)
+#   - the only published port is 127.0.0.1:18090 (no ${BIND_HOST} override)
+#   - postgres and redis publish no port
+#   - own network only; never joined to new-api_default
+#   - every secret required (${X:?}); outbound URL allowlist on
+#   - RUN_MODE=standard (billing on) and sub2api's own CSP on
+#   - json-file logs capped per container (security L5: 2-core, 3.8 GB, no swap)
+# No nginx site may point to 18090 before `cutover.sh open`.
+# Install: /home/ubuntu/sub2api-t/{docker-compose.yml,.env (0600)}; see .env.example.
+name: fluxgate-sub2api-t
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+services:
+  sub2api:
+    image: ${T_SUB2API_IMAGE:?pinned candidate digest (PINS.env PIN_T_IMAGE_ID)}
+    container_name: sub2api-t
+    logging: *logging
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:18090:8080"
+    volumes:
+      - t-data:/app/data
+    environment:
+      - AUTO_SETUP=true
+      - SERVER_HOST=0.0.0.0
+      - SERVER_PORT=8080
+      - SERVER_MODE=release
+      - RUN_MODE=standard
+      - DATABASE_HOST=postgres
+      - DATABASE_PORT=5432
+      - DATABASE_USER=sub2api
+      - DATABASE_PASSWORD=${T_POSTGRES_PASSWORD:?}
+      - DATABASE_DBNAME=sub2api
+      - DATABASE_SSLMODE=disable
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - REDIS_PASSWORD=${T_REDIS_PASSWORD:?}
+      - ADMIN_EMAIL=${T_ADMIN_EMAIL:?}
+      - ADMIN_PASSWORD=${T_ADMIN_PASSWORD:?}
+      - JWT_SECRET=${T_JWT_SECRET:?}
+      - TOTP_ENCRYPTION_KEY=${T_TOTP_ENCRYPTION_KEY:?}
+      - SECURITY_CSP_ENABLED=true
+      - SECURITY_URL_ALLOWLIST_ENABLED=true
+      - SECURITY_URL_ALLOWLIST_UPSTREAM_HOSTS=${T_UPSTREAM_HOSTS:?}
+      - SECURITY_URL_ALLOWLIST_ALLOW_PRIVATE_HOSTS=${T_ALLOW_PRIVATE_HOSTS:-false}
+      - SECURITY_URL_ALLOWLIST_ALLOW_INSECURE_HTTP=${T_ALLOW_INSECURE_HTTP:-false}
+      - TZ=UTC
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    networks: [t-net]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-T", "5", "-O", "/dev/null", "http://localhost:8080/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+  postgres:
+    image: postgres:17-alpine
+    container_name: sub2api-t-postgres
+    logging: *logging
+    restart: unless-stopped
+    volumes:
+      - t-pgdata:/var/lib/postgresql/data
+    environment:
+      - POSTGRES_USER=sub2api
+      - POSTGRES_PASSWORD=${T_POSTGRES_PASSWORD:?}
+      - POSTGRES_DB=sub2api
+    networks: [t-net]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sub2api -d sub2api"]
+      interval: 5s
+      retries: 30
+  redis:
+    image: redis:8-alpine
+    container_name: sub2api-t-redis
+    logging: *logging
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${T_REDIS_PASSWORD:?}"]
+    volumes:
+      - t-redis:/data
+    networks: [t-net]
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
+      interval: 5s
+      retries: 30
+    environment:
+      - REDIS_PASSWORD=${T_REDIS_PASSWORD:?}
+networks:
+  t-net:
+    name: fluxgate-sub2api-t-net
+volumes:
+  t-data:
+  t-pgdata:
+  t-redis:

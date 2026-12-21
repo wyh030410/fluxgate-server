@@ -1,0 +1,182 @@
+#!/usr/bin/env bash
+# Cutover N-old (new-api) + S-old (existing sub2api) -> T (new isolated sub2api,
+# own database). Production use requires the owner's go (README §0).
+#
+#   cutover.sh preflight  pins, baseline, gates, T isolated and closed for business
+#   cutover.sh freeze     fluxgate.tech and the admin host -> maintenance (503)
+#   cutover.sh drain      N-old: HTTP drain, batch flush proof, seal. S-old: no
+#                         in-flight state, seal. State old_writable -> old_frozen
+#   cutover.sh backup     source snapshot: encrypted dumps of N-old and S-old
+#   cutover.sh import     gateway importer (pinned) -> T, while T is isolated (G4)
+#   cutover.sh verify     reconcile.sh: N-old ledger and S-old records vs T (G1/G2)
+#   cutover.sh open       fluxgate.tech + admin host -> T. old_frozen -> new_writable
+#   cutover.sh handover   all remaining phases in order; resumes after a kill;
+#                         exits 2 ("already done") once new_writable
+#   cutover.sh status     handover state, record and completed phases
+set -Eeuo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+. "$here/lib.sh"
+phase=${1:?phase}
+: "${PINS:=$here/../PINS.env}"     # reviewed commit + sha256 of every artifact
+: "${BASELINE_FILE:=$here/../baseline/live-files.sha256}"
+: "${BASELINE_ROOT:=/}"
+: "${BACKUP_CMD:=bash $here/backup-db.sh}"
+done_() { touch "$STATE_DIR/phase.$1.done"; log "phase $1 done"; }
+isdone() { test -f "$STATE_DIR/phase.$1.done"; }
+need() { isdone "$1" || die "phase $1 has not completed"; }
+
+p_preflight() {
+  [ "$(hstate)" = old_writable ] || die "handover state is $(hstate); preflight only runs before the handover"
+  # First handover in this STATE_DIR: write the state explicitly (L3).
+  [ -e "$HSTATE" ] || { printf 'old_writable\n' > "$HSTATE.tmp" && mv -f "$HSTATE.tmp" "$HSTATE"; log "handover state initialised: old_writable"; }
+  . "$PINS"
+  # 1. baseline: anything drifted since review blocks the release (README §3)
+  test "$($DOCKER inspect -f '{{.Image}}' "$NEWAPI_CTR")" = "$PIN_NEWAPI_IMAGE_ID" || die "N-old image drifted"
+  test "$($DOCKER inspect -f '{{.Image}}' "$SOLD_CTR")" = "$PIN_SOLD_IMAGE_ID" || die "S-old image drifted"
+  test "$($DOCKER inspect -f '{{.Image}}' "$T_CTR")" = "$PIN_T_IMAGE_ID" || die "T image is not the reviewed candidate"
+  ( cd "$BASELINE_ROOT" && sha256sum -c --quiet "$BASELINE_FILE" ) || die "live nginx/static files drifted"
+  # 2. candidate artifacts are exactly the reviewed ones
+  ( cd "$here/.." && sha256sum -c --quiet artifacts.sha256 ) || die "candidate artifact hash mismatch"
+  # 3. blocking items from README §6 must be closed in PINS
+  for gate in GATE_IMPORTER GATE_REVERSE_TOOL GATE_DESKTOP GATE_PUBLIC_PRICING GATE_WEB_AUTH GATE_PRICE_POLICY GATE_LIMITED_KEYS GATE_OAUTH_CALLBACK; do
+    test "${!gate:-open}" = closed || die "blocking gate $gate is still open"
+  done
+  # 4. T takes no business write before it is opened: no payment provider, no
+  #    promo code (registration is unreachable while T is isolated)
+  t_sql -c "select count(*) from payment_provider_instances where enabled" | grep -qx 0 || die "T payment provider enabled"
+  t_sql -c "select count(*) from promo_codes where status='active'" | grep -qx 0 || die "T active promo code"
+  # 5. security item 4 on T: every secret set (length only is logged), env file
+  #    0600, outbound URL allowlist on (fixed in target/docker-compose.yml)
+  for k in T_POSTGRES_PASSWORD T_REDIS_PASSWORD T_JWT_SECRET T_TOTP_ENCRYPTION_KEY T_ADMIN_PASSWORD; do
+    n=$($SUDO awk -F= -v k="$k" '$1==k{print length(substr($0,length(k)+2))}' "$T_ENV" | tail -1)
+    test "${n:-0}" -ge 16 || die "T .env: $k missing or shorter than 16"
+    log "T .env $k length=$n"
+  done
+  test "$($SUDO stat -c %a "$T_ENV")" = 600 || die "T .env is not 0600"
+  $DOCKER inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$T_CTR" | grep -qx 'SECURITY_URL_ALLOWLIST_ENABLED=true' || die "T URL allowlist is off"
+  # L4: T bills (standard mode; simple mode skips billing) and sends its own CSP
+  $DOCKER inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$T_CTR" | grep -qx 'RUN_MODE=standard' || die "T RUN_MODE is not standard"
+  $DOCKER inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$T_CTR" | grep -qx 'SECURITY_CSP_ENABLED=true' || die "T CSP is not enabled"
+  # 6. G4: T unreachable from outside and unused so far
+  t_isolated || die "T is not isolated (G4)"
+  done_ preflight
+}
+p_freeze() {
+  need preflight
+  [ "$(hstate)" = old_writable ] || die "handover state is $(hstate), expected old_writable"
+  "$here/switch-site.sh" fluxgate fluxgate.maintenance
+  "$here/switch-site.sh" pool pool.maintenance
+  wait_mode maintenance || die "maintenance not active"
+  date -u +%FT%TZ > "$STATE_DIR/freeze_at"
+  done_ freeze
+}
+p_drain() {
+  need freeze
+  # N-old: drain, flush proof, two equal watermarks, seal (idempotent on re-run)
+  "$here/drain-proof.sh"
+  # S-old: no in-flight reservation or slot left in Redis, then seal it so that
+  # only one instance ever holds and refreshes the upstream credentials (G7)
+  if running "$SOLD_CTR"; then
+    for i in $(seq 1 30); do [ "$(redis_inflight_keys "$SOLD_REDIS" "$SOLD_ENV")" = 0 ] && break; sleep 2; done
+    [ "$(redis_inflight_keys "$SOLD_REDIS" "$SOLD_ENV")" = 0 ] || die "S-old still has in-flight billing/concurrency keys in Redis"
+    log "S-old Redis: 0 in-flight reservation/slot keys"
+    seal_ctr "$SOLD_CTR"
+  fi
+  [ -s "$STATE_DIR/sold-sealed.txt" ] || sold_sql < "$SQL_DIR/sub2api-counts.sql" > "$STATE_DIR/sold-sealed.txt"
+  log "S-old sealed: $(grep -E '^usage_logs.max_id|^users.sum_balance' "$STATE_DIR/sold-sealed.txt" | tr '\n' ' ')"
+  [ "$(hstate)" = old_frozen ] || advance old_writable old_frozen
+  done_ drain
+}
+p_backup() {
+  need drain
+  . "$PINS"
+  $BACKUP_CMD "cutover-$(date -u +%Y%m%dT%H%M%SZ)" "$here/../backup-pubkey.asc" "$PIN_BACKUP_KEY_FPR" | tee "$STATE_DIR/backup.out"
+  grep -q 'newapi consistent=yes' "$STATE_DIR/backup.out" || die "N-old dump not consistent"
+  grep -q 'sub2api consistent=yes' "$STATE_DIR/backup.out" || die "S-old dump not consistent"
+  { echo "source snapshot (handover $(grep '^handover_id=' "$HRECORD" | cut -d= -f2))"
+    grep -E 'consistent=|BACKUP_DIR=' "$STATE_DIR/backup.out"
+    echo "N-old sealed watermark sha256=$(sha256sum < "$STATE_DIR/newapi-sealed.txt" | cut -d' ' -f1) $(grep -E '^(users.sum_quota|logs.max_id|tokens.sum_used_quota)\|' "$STATE_DIR/newapi-sealed.txt" | tr '\n' ' ')"
+    echo "S-old sealed watermark sha256=$(sha256sum < "$STATE_DIR/sold-sealed.txt" | cut -d' ' -f1) $(grep -E '^(users.sum_balance|usage_logs.max_id|usage_logs.count)\|' "$STATE_DIR/sold-sealed.txt" | tr '\n' ' ')"
+  } > "$STATE_DIR/source-snapshot.txt"
+  log "$(tr '\n' ';' < "$STATE_DIR/source-snapshot.txt")"
+  done_ backup
+}
+p_import() {
+  need backup
+  [ "$(hstate)" = old_frozen ] || die "handover state is $(hstate), expected old_frozen"
+  . "$PINS"
+  test "${GATE_IMPORTER:-open}" = closed || die "BLOCKED: gateway importer not delivered (README §6)"
+  test "$(sha256sum "$PIN_IMPORTER_PATH" | cut -d' ' -f1)" = "$PIN_IMPORTER_SHA256" || die "importer hash mismatch"
+  t_isolated || die "T is not isolated (G4); refusing to import"
+  [ -s "$STATE_DIR/t-pre-import.txt" ] || t_sql < "$SQL_DIR/sub2api-counts.sql" > "$STATE_DIR/t-pre-import.txt"
+  # Importer contract (gateway, README §4.1): reads the sealed N-old and S-old
+  # databases read-only, writes T only; excludes users_pw_backup; history usage
+  # as records without billing (G2); idempotent on re-run (keyed by source ID).
+  # L11: every source connection uses SOURCE_PGOPTIONS (read-only transactions;
+  # `docker exec -e PGOPTIONS=...`), and both sources are proven unchanged after.
+  NEWAPI_PG=$NEWAPI_PG SOLD_PG=$SOLD_PG T_PG=$T_PG T_CTR=$T_CTR DOCKER="$DOCKER" \
+  SOURCE_PGOPTIONS='-c default_transaction_read_only=on' \
+    "$PIN_IMPORTER_PATH" import --state "$STATE_DIR" | tee "$STATE_DIR/import.out"
+  nb() { grep -E '^(users|tokens|logs|top_ups)\.' "$1"; }
+  sb() { grep -E '^(users|api_keys|usage_logs|usage_billing_dedup|groups|accounts)\.|^table\|' "$1"; }
+  diff <(nb "$STATE_DIR/newapi-sealed.txt") <(newapi_sql < "$SQL_DIR/newapi-counts.sql" | nb /dev/stdin) > "$STATE_DIR/newapi-post-import.diff" \
+    || die "L11: N-old changed during the import (newapi-post-import.diff)"
+  diff <(sb "$STATE_DIR/sold-sealed.txt") <(sold_sql < "$SQL_DIR/sub2api-counts.sql" | sb /dev/stdin) > "$STATE_DIR/sold-post-import.diff" \
+    || die "L11: S-old changed during the import (sold-post-import.diff)"
+  log "L11: N-old and S-old unchanged by the import"
+  done_ import
+}
+p_verify() {
+  need import
+  t_isolated || die "T is not isolated (G4)"
+  "$here/reconcile.sh" post-import
+  done_ verify
+}
+p_open() {
+  need verify
+  # The state leads the traffic: T becomes the writer (new_writable) BEFORE any
+  # site points to it, so no request reaches T while the record says old_frozen.
+  # A kill between the two steps resumes here with state new_writable.
+  if [ "$(hstate)" = old_frozen ]; then
+    t_isolated || die "T is not isolated (G4)"
+    [ "$(redis_inflight_keys "$T_REDIS" "$T_ENV")" = 0 ] || die "T has in-flight keys before opening"
+    t_sql < "$SQL_DIR/sub2api-counts.sql" > "$STATE_DIR/t-open-watermark.txt"
+    date -u +%FT%TZ > "$STATE_DIR/open_at"
+    advance old_frozen new_writable
+  fi
+  [ "$(hstate)" = new_writable ] || die "handover state is $(hstate), expected old_frozen or new_writable"
+  "$here/switch-site.sh" fluxgate fluxgate.sub2api
+  "$here/switch-site.sh" pool pool.hardened
+  wait_mode sub2api || die "sub2api mode not active"
+  t_isolated after-open || die "T ports not loopback-only after opening"
+  done_ open
+}
+
+take_lock
+[ "$phase" = status ] || state_sane || die "handover state is not trustworthy (L3); refusing"
+# Done = T is the writer AND the sites point to it. new_writable without
+# phase.open.done means a kill between the state change and the site switch:
+# only "open" (or "handover") may run then, to finish the switch.
+already_done() {
+  if [ "$(hstate)" = new_writable ] && isdone open; then
+    log "handover already done ($(grep '^handover_id=' "$HRECORD" | cut -d= -f2)); nothing to do"; exit 2
+  fi
+  case "$(hstate)" in new_frozen) die "handover state is new_frozen (rollback in progress); run rollback.sh" ;; esac
+}
+case "$phase" in
+  preflight|freeze|drain|backup|import|verify|open)
+    already_done
+    if [ "$(hstate)" = new_writable ] && [ "$phase" != open ]; then die "T is already the writer; only 'open' may run to finish the switch"; fi
+    "p_$phase" ;;
+  handover)
+    already_done
+    for p in preflight freeze drain backup import verify open; do
+      if isdone "$p"; then log "phase $p already done, skipping"; else "p_$p"; fi
+    done
+    # L2: never report success from stale markers; the state must agree.
+    [ "$(hstate)" = new_writable ] && isdone open || die "handover loop ended but state is $(hstate) (stale phase markers?); not complete"
+    log "handover complete: only T is writable" ;;
+  status)
+    echo "state=$(hstate)"; cat "$HRECORD" 2>/dev/null || true; ls "$STATE_DIR" | grep '^phase\.' || true ;;
+  *) die "unknown phase $phase" ;;
+esac

@@ -1,0 +1,166 @@
+# method	path	expected status	expected X-Fluxgate-Mode (- = any)	body must contain (- = skip)	why
+GET	/	200	-	Fluxgate	static home
+GET	/models.html	200	-	model-plaza	static
+GET	/docs.html	200	-	-	static
+GET	/plaza/official.json	200	-	-	static
+GET	/brand/fg-nav.js	200	-	-	static
+GET	/download/Fluxgate-Setup-latest-x64.exe	200	-	-	static download
+GET	/pricing	302	-	-	legacy redirect -> /models.html
+GET	/console	302	sub2api	-	legacy console -> /dashboard
+GET	/console/topup	302	sub2api	-	legacy -> /purchase
+GET	/console/token	302	sub2api	-	legacy -> /dashboard
+GET	/sign-up	302	sub2api	-	-> /register
+GET	/wallet	302	sub2api	-	-> /purchase
+GET	/usage-logs	302	sub2api	-	-> /usage
+GET	/oauth/oidc	302	sub2api	-	old OIDC callback -> /login
+GET	/oauth/desktop/authorize	503	sub2api	pending_contract	PENDING desktop contract
+GET	/login	200	sub2api	hdr:^content-security-policy:.*nonce-	sub2api SPA with its own nonce CSP (L6)
+GET	/register	200	sub2api	-	sub2api SPA (registration flag decides)
+GET	/dashboard	200	sub2api	-	sub2api SPA
+GET	/api/user/self	404	sub2api	not_found	retired new-api API, never SPA 200
+GET	/api/setup	404	sub2api	not_found	setup must never be reachable
+GET	/api/channel/	404	sub2api	not_found	new-api admin API retired
+GET	/api/token/	404	sub2api	not_found	new-api admin API retired
+GET	/api/oauth/state	404	sub2api	not_found	new-api OAuth state retired
+GET	/api/pricing	503	sub2api	pending_contract	PENDING public pricing contract
+GET	/api/status	503	sub2api	pending_contract	PENDING public status contract
+POST	/api/v1/desktop/token	503	sub2api	pending_contract	PENDING desktop contract
+POST	/api/user/epay/notify	503	sub2api	retry	payment callback: retryable, never 404
+POST	/api/subscription/epay/notify	503	sub2api	retry	payment callback
+POST	/api/stripe/webhook	503	sub2api	retry	payment callback
+POST	/api/creem/webhook	503	sub2api	retry	payment callback
+POST	/api/waffo/webhook	503	sub2api	retry	payment callback
+POST	/api/waffo-pancake/webhook/prod	503	sub2api	retry	payment callback
+POST	/pg/chat/completions	404	sub2api	not_found	new-api playground relay retired
+POST	/mj/submit/imagine	404	sub2api	not_found	midjourney retired
+POST	/fast/mj/submit/imagine	404	sub2api	not_found	/:mode/mj retired
+GET	/dashboard/billing/usage	404	sub2api	not_found	OpenAI billing compat retired
+GET	/v1/dashboard/billing/usage	404	sub2api	not_found	OpenAI billing compat retired
+GET	/setup	404	sub2api	not_found	sub2api setup wizard closed
+GET	/setup/status	200	sub2api	needs_setup	SPA bootstrap probe
+GET	/v1/models	401	sub2api	-	sub2api model API (no key)
+POST	/v1/messages	401	sub2api	-	sub2api Anthropic API (no key)
+POST	/v1/chat/completions	401	sub2api	-	sub2api OpenAI API (no key)
+GET	/v1beta/models	401	sub2api	-	sub2api Gemini API (no key)
+GET	/api/v1/settings/public	200	sub2api	-	sub2api anonymous settings
+GET	/api/v1/auth/me	401	sub2api	-	sub2api auth
+GET	/api/v1/admin/users	401	sub2api	-	sub2api admin needs auth
+GET	/health	200	sub2api	-	sub2api health
+# new-api admin API retired (E1, L9): every admin route group of src/new-api/router/api-router.go
+GET	/api/user/	404	sub2api	not_found	new-api admin API retired
+GET	/api/user/search	404	sub2api	not_found	new-api admin API retired
+GET	/api/option/	404	sub2api	not_found	new-api admin API retired
+GET	/api/custom-oauth-provider/	404	sub2api	not_found	new-api admin API retired
+GET	/api/performance/stats	404	sub2api	not_found	new-api admin API retired
+GET	/api/ratio_sync/channels	404	sub2api	not_found	new-api admin API retired
+GET	/api/plugin/task/	404	sub2api	not_found	new-api admin API retired
+GET	/api/request_plugin/	404	sub2api	not_found	new-api admin API retired
+GET	/api/task_plugin_options	404	sub2api	not_found	new-api admin API retired
+GET	/api/redemption/	404	sub2api	not_found	new-api admin API retired
+GET	/api/audit	404	sub2api	not_found	new-api admin API retired
+GET	/api/log/	404	sub2api	not_found	new-api admin API retired
+GET	/api/log/stat	404	sub2api	not_found	new-api admin API retired
+GET	/api/log/search	404	sub2api	not_found	new-api admin API retired
+GET	/api/log/export	404	sub2api	not_found	new-api admin API retired
+GET	/api/system-task/	404	sub2api	not_found	new-api admin API retired
+GET	/api/system-info/	404	sub2api	not_found	new-api admin API retired
+GET	/api/data/	404	sub2api	not_found	new-api admin API retired
+GET	/api/data/users	404	sub2api	not_found	new-api admin API retired
+GET	/api/data/flow	404	sub2api	not_found	new-api admin API retired
+GET	/api/data/perf-metrics/summary	404	sub2api	not_found	new-api admin API retired
+GET	/api/group/	404	sub2api	not_found	new-api admin API retired
+GET	/api/prefill_group/	404	sub2api	not_found	new-api admin API retired
+GET	/api/mj/	404	sub2api	not_found	new-api admin API retired
+GET	/api/task	404	sub2api	not_found	new-api admin API retired
+GET	/api/vendors/	404	sub2api	not_found	new-api admin API retired
+GET	/api/models/	404	sub2api	not_found	new-api admin API retired
+GET	/api/deployments/	404	sub2api	not_found	new-api admin API retired
+GET	/api/subscription/admin/plans	404	sub2api	not_found	new-api admin API retired
+GET	/api/status/test	404	sub2api	not_found	new-api admin API retired
+GET	/api/usage/token/	404	sub2api	not_found	new-api admin API retired
+GET	/api/uptime/status	404	sub2api	not_found	new-api public uptime (live: ACAO *) retired
+GET	/api/perf-metrics/summary	404	sub2api	not_found	new-api public perf metrics (live: ACAO *) retired
+GET	/api/perf-metrics	404	sub2api	not_found	new-api public perf metrics retired
+# model API on fluxgate.tech: /v1 and /v1beta only (M1); keys in the query string are not logged (F)
+GET	/v1beta/models?key=sk-fgaudit-CANARYURL	401	sub2api	-	Gemini ?key= with an invalid key
+GET	/v1/realtime	401	sub2api	-	sub2api realtime needs a key
+GET	/usage	200	sub2api	-	sub2api SPA route (root /usage is not an API)
+# M1: sub2api root-path model API closed on fluxgate.tech
+POST	/responses	404	sub2api	not_found	root model API closed (M1)
+GET	/responses	404	sub2api	not_found	root model API closed (M1)
+POST	/chat/completions	404	sub2api	not_found	root model API closed (M1)
+GET	/models	404	sub2api	not_found	root model API closed (M1)
+GET	/models/claude-sonnet-4-5	404	sub2api	not_found	root model API closed (M1)
+POST	/messages/count_tokens	404	sub2api	not_found	root model API closed (M1)
+POST	/embeddings	404	sub2api	not_found	root model API closed (M1)
+POST	/images/generations	404	sub2api	not_found	root model API closed (M1)
+GET	/images/tasks/x	404	sub2api	not_found	root model API closed (M1)
+POST	/videos	404	sub2api	not_found	root model API closed (M1)
+GET	/videos/x	404	sub2api	not_found	root model API closed (M1)
+GET	/realtime	404	sub2api	not_found	root model API closed (M1)
+POST	/tts	404	sub2api	not_found	root model API closed (M1)
+POST	/stt	404	sub2api	not_found	root model API closed (M1)
+POST	/web_search	404	sub2api	not_found	root model API closed (M1)
+POST	/x_search	404	sub2api	not_found	root model API closed (M1)
+POST	/alpha/search	404	sub2api	not_found	root model API closed (M1)
+GET	/custom-voices	404	sub2api	not_found	root model API closed (M1)
+POST	/contents/generations/tasks	404	sub2api	not_found	root model API closed (M1)
+POST	/v3/contents/generations/tasks	404	sub2api	not_found	root model API closed (M1)
+POST	/api/v3/contents/generations/tasks	404	sub2api	not_found	root model API closed (M1)
+POST	/v3/responses	404	sub2api	not_found	root model API closed (M1)
+POST	/backend-api/codex/responses	404	sub2api	not_found	root model API closed (M1)
+GET	/backend-api/codex/models	404	sub2api	not_found	root model API closed (M1)
+GET	/antigravity/models	404	sub2api	not_found	root model API closed (M1)
+POST	/antigravity/v1/messages	404	sub2api	not_found	root model API closed (M1)
+POST	/antigravity/v1beta/models/x:generateContent	404	sub2api	not_found	root model API closed (M1)
+GET	/.well-known/oauth-authorization-server	404	sub2api	not_found	root model API closed (M1)
+GET	/.well-known/oauth-protected-resource	404	sub2api	not_found	root model API closed (M1)
+GET	/.well-known/oauth-protected-resource/api/v1/mcp	404	sub2api	not_found	root model API closed (M1)
+# admin hostname sub2api.fluxgate.tech after open: path allow-list (G7, M1, L9)
+GET	admin:/	200	-	-	SPA index
+GET	admin:/login	200	-	hdr:^content-security-policy:.*nonce-	SPA with nonce CSP
+GET	admin:/admin/users	200	-	-	SPA client route -> index
+GET	admin:/auth/callback?code=CANARYADMIN	200	-	-	SPA OAuth callback route
+GET	admin:/logo.svg	200	-	-	SPA static file
+GET	admin:/health	200	-	-	health
+GET	admin:/setup/status	200	-	needs_setup	SPA bootstrap probe
+GET	admin:/setup	404	-	not_found	setup wizard closed
+GET	admin:/api/v1/settings/public	200	-	-	console API
+GET	admin:/api/v1/auth/me	401	-	-	console auth
+GET	admin:/api/v1/admin/users	401	-	-	admin API needs auth
+POST	admin:/v1/messages	404	-	not_found	model API closed on admin host
+GET	admin:/v1/models	404	-	not_found	model API closed
+GET	admin:/v1beta/models	404	-	not_found	Gemini API closed
+POST	admin:/responses	404	-	not_found	root model API closed (M1)
+GET	admin:/responses	404	-	not_found	root model API closed (M1)
+POST	admin:/chat/completions	404	-	not_found	root model API closed (M1)
+GET	admin:/models	404	-	not_found	root model API closed (M1)
+GET	admin:/models/claude-sonnet-4-5	404	-	not_found	root model API closed (M1)
+POST	admin:/messages/count_tokens	404	-	not_found	root model API closed (M1)
+POST	admin:/embeddings	404	-	not_found	root model API closed (M1)
+POST	admin:/images/generations	404	-	not_found	root model API closed (M1)
+GET	admin:/images/tasks/x	404	-	not_found	root model API closed (M1)
+POST	admin:/videos	404	-	not_found	root model API closed (M1)
+GET	admin:/videos/x	404	-	not_found	root model API closed (M1)
+GET	admin:/realtime	404	-	not_found	root model API closed (M1)
+POST	admin:/tts	404	-	not_found	root model API closed (M1)
+POST	admin:/stt	404	-	not_found	root model API closed (M1)
+POST	admin:/web_search	404	-	not_found	root model API closed (M1)
+POST	admin:/x_search	404	-	not_found	root model API closed (M1)
+POST	admin:/alpha/search	404	-	not_found	root model API closed (M1)
+GET	admin:/custom-voices	404	-	not_found	root model API closed (M1)
+POST	admin:/contents/generations/tasks	404	-	not_found	root model API closed (M1)
+POST	admin:/v3/contents/generations/tasks	404	-	not_found	root model API closed (M1)
+POST	admin:/api/v3/contents/generations/tasks	404	-	not_found	root model API closed (M1)
+POST	admin:/v3/responses	404	-	not_found	root model API closed (M1)
+POST	admin:/backend-api/codex/responses	404	-	not_found	root model API closed (M1)
+GET	admin:/backend-api/codex/models	404	-	not_found	root model API closed (M1)
+GET	admin:/antigravity/models	404	-	not_found	root model API closed (M1)
+POST	admin:/antigravity/v1/messages	404	-	not_found	root model API closed (M1)
+POST	admin:/antigravity/v1beta/models/x:generateContent	404	-	not_found	root model API closed (M1)
+GET	admin:/.well-known/oauth-authorization-server	404	-	not_found	root model API closed (M1)
+GET	admin:/.well-known/oauth-protected-resource	404	-	not_found	root model API closed (M1)
+GET	admin:/.well-known/oauth-protected-resource/api/v1/mcp	404	-	not_found	root model API closed (M1)
+GET	admin:/v3/.env	404	-	not_found	scanner path: no SPA fallback
+GET	admin:/live/.env	404	-	not_found	scanner path
+GET	admin:/api/user/self	404	-	not_found	not an allow-listed path

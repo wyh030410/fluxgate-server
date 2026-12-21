@@ -1,0 +1,8 @@
+2026-12-21T17:35:05Z phase preflight already done, skipping
+2026-12-21T17:35:05Z phase freeze already done, skipping
+2026-12-21T17:35:05Z phase drain already done, skipping
+2026-12-21T17:35:05Z phase backup already done, skipping
+2026-12-21T17:35:05Z phase import already done, skipping
+2026-12-21T17:35:05Z phase verify already done, skipping
+2026-12-21T17:35:05Z phase open already done, skipping
+2026-12-21T17:35:05Z FATAL: handover loop ended but state is old_writable (stale phase markers?); not complete

@@ -1,0 +1,35 @@
+2026-12-21T13:18:22Z RESULT B PASS stop is not a flush (attempt 1): logs charged 6000 quota, users.used_quota moved only 0 (lost 6000)
+2026-12-21T13:18:31Z RESULT P PASS preflight refused (gates/pins not closed)
+2026-12-21T13:18:38Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.pre-cutover -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
+2026-12-21T13:18:38Z site pool: /root/drill/nginx/sites-available/pool.pre-cutover -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
+2026-12-21T13:18:44Z drain: no open connection to new-api at 2026-12-21T13:18:44.455963246Z
+2026-12-21T13:18:59Z flush: store empty (silent tick after drain); last batch line: 2026-12-21T13:18:40.779248598Z [SYS] 2026/12/21 - 13:18:40 | batch update finished 
+2026-12-21T13:19:15Z sealed: new-api stopped, restart=no; watermark users.sum_quota|110734000 logs.max_id|19633 
+2026-12-21T13:19:18Z RESULT A PASS load: 2336 x 200 before freeze, 3808 x 503 after, 0 other; after drain proof + seal: logs 4672000 = users.used_quota 4672000 = users.quota drop 4672000 = tokens.used_quota 4672000
+2026-12-21T13:19:21Z RESULT A2 PASS new-api sealed: exited restart=no
+2026-12-21T13:19:24Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.maintenance -> /root/drill/nginx/sites-available/fluxgate.sub2api (reloaded)
+2026-12-21T13:19:24Z site pool: /root/drill/nginx/sites-available/pool.maintenance -> /root/drill/nginx/sites-available/pool.hardened (reloaded)
+2026-12-21T13:19:31Z RESULT C PASS 47 ok, 0 failed (urls.txt)
+2026-12-21T13:19:31Z RESULT F PASS CANARY occurrences in access.log: 0
+2026-12-21T13:19:31Z RESULT G PASS 25 login attempts:       8 401      17 429 
+2026-12-21T13:19:31Z RESULT G2 PASS admin host 25 logins:      25 429 
+2026-12-21T13:19:31Z RESULT H PASS one CSP header=1, nonce-based=yes, inline scripts without the nonce=0; third-party script hosts allowed: https://challenges.cloudflare.com https://*.alicdn.com https://static.cloudflareinsights.com https://turing.captcha.qcloud.com https://turing.captcha.gtimg.com https://ca.turing.captcha.qcloud.com https://global.turing.captcha.gtimg.com https://www.tycaptcha.com https://cloudcache.tencentcs.com https://*.stripe.com https://static.airwallex.com https://checkout.airwallex.com https://static-demo.airwallex.com https://checkout-demo.airwallex.com https://*.captcha.gtimg.com https://fonts.googleapis.com https://*.alicdn.com https://static.airwallex.com https://checkout.airwallex.com https://static-demo.airwallex.com https://checkout-demo.airwallex.com https://fonts.gstatic.com https://turing.captcha.qcloud.com https://www.tycaptcha.com https://rce.tencentrio.com https://challenges.cloudflare.com https://turing.captcha.qcloud.com https://ca.turing.captcha.qcloud.com https://www.tycaptcha.com https://*.stripe.com https://checkout.airwallex.com https://checkout-demo.airwallex.com 
+2026-12-21T13:19:31Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.sub2api -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
+2026-12-21T13:19:31Z site pool: /root/drill/nginx/sites-available/pool.hardened -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
+2026-12-21T13:19:33Z no sub2api business write since open: direct rollback allowed
+2026-12-21T13:19:46Z new-api business data equals the sealed watermark
+2026-12-21T13:19:46Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.maintenance -> /root/drill/nginx/sites-available/fluxgate.pre-cutover (reloaded)
+2026-12-21T13:19:46Z site pool: /root/drill/nginx/sites-available/pool.maintenance -> /root/drill/nginx/sites-available/pool.pre-cutover (reloaded)
+2026-12-21T13:19:46Z rolled back to new-api
+2026-12-21T13:19:47Z RESULT D PASS rollback exit 0; relay after rollback: 200; new-api healthy restart=always
+2026-12-21T13:19:47Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.pre-cutover -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
+2026-12-21T13:19:47Z site pool: /root/drill/nginx/sites-available/pool.pre-cutover -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
+2026-12-21T13:19:48Z drain: no open connection to new-api at 2026-12-21T13:19:48.706452170Z
+2026-12-21T13:19:50Z flush: tick after drain flushed the store: 2026-12-21T13:19:49.079924796Z
+2026-12-21T13:20:03Z sealed: new-api stopped, restart=no; watermark users.sum_quota|110732000 logs.max_id|19634 
+2026-12-21T13:20:04Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.maintenance -> /root/drill/nginx/sites-available/fluxgate.sub2api (reloaded)
+2026-12-21T13:20:04Z site pool: /root/drill/nginx/sites-available/pool.maintenance -> /root/drill/nginx/sites-available/pool.hardened (reloaded)
+2026-12-21T13:20:04Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.sub2api -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
+2026-12-21T13:20:04Z site pool: /root/drill/nginx/sites-available/pool.hardened -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
+2026-12-21T13:20:05Z ROLLBACK REFUSED: sub2api took business writes since open (see sub2api-writes-since-open.diff). Site stays in maintenance. Run the reverse catch-up or fix forward.
+2026-12-21T13:20:05Z RESULT E PASS new-side write 200; rollback exit 3 (3 = refused), site mode maintenance; diff: --- /dev/fd/63 +++ /dev/fd/62 @@ -1,4 +1,4 @@ -table|api_keys|4 +table|api_keys|5  table|auth_identities|1  table|batch_image_items|0  table|batch_image_jobs|0 @@ -25,7 +25,7 @@  users.sum_balance|0.0
