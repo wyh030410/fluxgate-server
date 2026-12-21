@@ -100,12 +100,20 @@ func (s *BillingSession) Settle(actualQuota int) error {
 		s.fundingSettled = true
 	}
 	// 2) 调整令牌额度
+	// Token allowance is a customer-facing counter, so a subscription
+	// shortfall absorbed by the platform must not consume it.  The pre-consume
+	// reservation has already touched the token; only apply the difference to
+	// the durable receipt's total customer charge.
+	tokenDelta := delta
+	if subscriptionReceipt {
+		tokenDelta = int(s.settlementReceipt.Charged) - s.tokenConsumed
+	}
 	var tokenErr error
 	if !s.relayInfo.IsPlayground {
-		if delta > 0 {
-			tokenErr = model.DecreaseTokenQuota(s.relayInfo.TokenId, s.relayInfo.TokenKey, delta)
-		} else {
-			tokenErr = model.IncreaseTokenQuota(s.relayInfo.TokenId, s.relayInfo.TokenKey, -delta)
+		if tokenDelta > 0 {
+			tokenErr = model.DecreaseTokenQuota(s.relayInfo.TokenId, s.relayInfo.TokenKey, tokenDelta)
+		} else if tokenDelta < 0 {
+			tokenErr = model.IncreaseTokenQuota(s.relayInfo.TokenId, s.relayInfo.TokenKey, -tokenDelta)
 		}
 		if tokenErr != nil {
 			// 资金来源已提交，令牌调整失败只能记录日志；标记 settled 防止 Refund 误退资金

@@ -388,6 +388,9 @@ func RecordConsumeLog(c *gin.Context, userId int, params RecordConsumeLogParams)
 				params.Other = NewLogOther()
 			}
 			settlement.WriteTo(params.Other)
+			// Persist the customer-paid amount as the log quota. The full billed
+			// amount remains available in the durable settlement fields above.
+			params.Quota = settlement.Charged
 		}
 		c.Set(WalletSettlementKey, nil)
 	}
