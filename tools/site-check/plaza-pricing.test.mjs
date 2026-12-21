@@ -78,7 +78,7 @@ test('public plaza hides key controls on ordinary and group cards for anonymous 
 test('model cards show group-scaled USD for every duration and both sides of the boundary', () => {
   const view = Object.create(widget.prototype)
   Object.assign(view, { perf: new Map(), compare: () => null })
-  const render = (base, ratio) => view.modelCard({ name: 'fixture', base, minRatio: ratio, channels: [], endpoints: [] }, null)
+  const render = (base, ratio) => view.modelCard({ name: 'fixture', base, minRatio: ratio, channels: [], endpoints: [], pricing_config_status: 'explicit' }, null)
   const card = render(dynamic(haiku), 2)
   assert.match(card, /输入 ≤ 100000 tokens/)
   for (const price of ['$0.055', '$0.274', '$0.0055', '$0.068']) assert.ok(card.includes(price), price)

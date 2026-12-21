@@ -41,6 +41,7 @@ const server = createServer(async (req, res) => {
   if (path === '/api/pricing') {
     if (scenario === 'error') return send(res, 500, '{"message":"fixture 500"}')
     if (scenario === 'http504') return send(res, 504, '{"message":"fixture 504"}')
+    if (scenario === 'slow700') return setTimeout(() => send(res, 200, payload(normal)), 700)
     if (scenario === 'timeout') return setTimeout(() => send(res, 504, '{"message":"fixture timeout"}'), 1500)
     if (scenario === 'empty') return send(res, 200, payload([]))
     return send(res, 200, payload(scenario === 'partial' ? partial : normal))
@@ -83,12 +84,12 @@ let browser
 try {
   await listen(); await health()
   browser = await chromium.launch({ executablePath: chrome, headless: true })
-  for (const kind of ['normal', 'empty', 'error', 'http504', 'timeout', 'partial']) {
+  for (const kind of ['normal', 'slow700', 'empty', 'error', 'http504', 'timeout', 'partial']) {
     scenario = kind
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 } })
     const page = await context.newPage()
     await page.goto(`${host}/preview/models.html`, { waitUntil: 'networkidle' })
-    await page.waitForTimeout(kind === 'timeout' ? 1200 : 150)
+    await page.waitForTimeout(kind === 'timeout' ? 1200 : kind === 'slow700' ? 850 : 150)
     const snapshot = await page.evaluate(() => {
       const host = document.querySelector('model-plaza')
       return { page: document.querySelector('main')?.innerText || '', shadow: host?.shadowRoot?.innerText || host?.shadowRoot?.textContent || '', h1: document.querySelector('h1')?.textContent || '' }
@@ -96,6 +97,7 @@ try {
     assert.equal(snapshot.h1, '模型 ID 与价格来源。', `${kind}: preserved h1`)
     assert.ok(snapshot.shadow || snapshot.page.includes('后台'), `${kind}: a terminal DOM state is present`)
     if (kind === 'normal') assert.match(snapshot.shadow, new RegExp(normal[0].model_name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
+    if (kind === 'slow700') { assert.match(snapshot.shadow, new RegExp(normal[0].model_name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))); assert.match(snapshot.page, /后台计价已读取/) }
     if (kind === 'empty') assert.doesNotMatch(snapshot.shadow, /fixture-cache-tiers/)
     if (kind === 'error' || kind === 'http504') assert.match(snapshot.shadow, /价格读取失败：HTTP (500|504)/)
     if (kind === 'timeout') assert.match(snapshot.shadow, /价格读取失败：请求超时/)
@@ -107,10 +109,11 @@ try {
     await page.setViewportSize({ width: 390, height: 844 }); await page.waitForTimeout(50)
     await page.screenshot({ path: join(evidence, `${kind}-390.png`), fullPage: true })
     await writeFile(join(evidence, `${kind}.json`), JSON.stringify(snapshot, null, 2))
+    assert.equal(requests.filter(entry => entry.scenario === kind && entry.path === '/api/pricing').length, 1, `${kind}: one shared pricing request`)
     await context.close()
   }
   const pricingRequests = requests.filter(entry => entry.path === '/api/pricing')
-  assert.deepEqual([...new Set(pricingRequests.map(entry => entry.scenario))].sort(), ['empty', 'error', 'http504', 'normal', 'partial', 'timeout'])
+  assert.deepEqual([...new Set(pricingRequests.map(entry => entry.scenario))].sort(), ['empty', 'error', 'http504', 'normal', 'partial', 'slow700', 'timeout'])
   const homeContext = await browser.newContext({ viewport: { width: 1280, height: 900 } })
   const home = await homeContext.newPage()
   await home.goto(`${host}/preview/`, { waitUntil: 'networkidle' })

@@ -1261,8 +1261,9 @@
       try {
         const officialUrl = attr('official', SCRIPT_SRC ? new URL('official.json', SCRIPT_SRC).href : 'official.json')
         const configUrl = attr('config', SCRIPT_SRC ? new URL('plaza.config.json', SCRIPT_SRC).href : 'plaza.config.json')
+        const sharedPricing = window.__fluxgatePricing ? window.__fluxgatePricing() : json(attr('api', '/api/pricing'))
         const [raw, status, perf, official, labels, config] = await Promise.all([
-          json(attr('api', '/api/pricing')),
+          sharedPricing,
           soft(json(attr('status', '/api/status'))),
           this.hasAttribute('no-perf') ? Promise.resolve(null) : soft(json(attr('perf', '/api/perf-metrics/summary?hours=24'))),
           soft(json(officialUrl)),
