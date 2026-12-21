@@ -43,7 +43,7 @@ func manageUserQuota(c *gin.Context, req ManageRequest) {
 		markAuditLogged(c)
 	}()
 
-	adjustment, err := model.AdjustUserQuota(req.Id, c.GetInt("role"), req.Mode, req.Value)
+	adjustment, err := model.AdjustUserQuotaWithIsolation(req.Id, c.GetInt("id"), c.GetInt("role"), req.Mode, req.Value, c.GetHeader("Idempotency-Key"), "administrator quota adjustment")
 	if err != nil {
 		switch {
 		case errors.Is(err, model.ErrInvalidUserQuotaAdjustment):

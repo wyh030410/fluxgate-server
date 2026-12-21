@@ -50,6 +50,8 @@ type WalletBusinessReceipt struct {
 	IdempotencyKey   string `gorm:"type:varchar(191);uniqueIndex:idx_wallet_business_key,priority:3"`
 	UserID           int    `gorm:"index;not null"`
 	Quota            int    `gorm:"not null"`
+	BeforeQuota      int    `gorm:"not null"`
+	AfterQuota       int    `gorm:"not null"`
 	Reason           string `gorm:"type:varchar(255)"`
 	SourceCredential string `gorm:"type:varchar(255);uniqueIndex"`
 	CreatedAt        int64  `gorm:"autoCreateTime"`

@@ -2,11 +2,60 @@ package model
 
 import (
 	"errors"
+	"fmt"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/shopspring/decimal"
 	"gorm.io/gorm"
 )
+
+// AdjustUserQuotaWithIsolation mirrors an approved positive administrator
+// credit only when the explicitly prepared database has isolation enabled.
+// The client key scopes retry de-duplication; the receipt's credential is a
+// server-side audit identifier.
+func AdjustUserQuotaWithIsolation(userID, operatorID, operatorRole int, mode string, value int, idempotencyKey, reason string) (*UserQuotaAdjustment, error) {
+	if !walletLedgerIsolationEnabled(DB) {
+		return AdjustUserQuota(userID, operatorRole, mode, value)
+	}
+	if mode != "add" || idempotencyKey == "" {
+		return nil, ErrInvalidUserQuotaAdjustment
+	}
+	var adjustment UserQuotaAdjustment
+	err := DB.Transaction(func(tx *gorm.DB) error {
+		var old WalletBusinessReceipt
+		if err := tx.Where("operator_id = ? AND operation = ? AND idempotency_key = ?", operatorID, "admin_credit", idempotencyKey).First(&old).Error; err == nil {
+			if old.UserID != userID || old.Quota != value || old.Reason != reason {
+				return fmt.Errorf("wallet business receipt conflict")
+			}
+			adjustment = UserQuotaAdjustment{UserID: userID, Before: old.BeforeQuota, After: old.AfterQuota}
+			return nil
+		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+		var user User
+		if err := lockForUpdate(tx).First(&user, userID).Error; err != nil {
+			return err
+		}
+		if operatorRole != common.RoleRootUser && operatorRole <= user.Role {
+			return ErrUserQuotaPermission
+		}
+		if err := creditTopUpQuota(tx, userID, value, nil); err != nil {
+			return err
+		}
+		credential := fmt.Sprintf("admin-credit:%d:%s", operatorID, idempotencyKey)
+		if err := RecordIsolatedWalletCredit(tx, userID, WalletSourcePlatformGrant, value, credential, operatorID); err != nil {
+			return err
+		}
+		after := user.Quota + value
+		receipt := WalletBusinessReceipt{OperatorID: operatorID, Operation: "admin_credit", IdempotencyKey: idempotencyKey, UserID: userID, Quota: value, BeforeQuota: user.Quota, AfterQuota: after, Reason: reason, SourceCredential: credential}
+		if err := tx.Create(&receipt).Error; err != nil {
+			return err
+		}
+		adjustment = UserQuotaAdjustment{UserID: userID, Username: user.Username, Before: user.Quota, After: after}
+		return nil
+	})
+	return &adjustment, err
+}
 
 var (
 	ErrInvalidUserQuotaAdjustment = errors.New("invalid user quota adjustment")
