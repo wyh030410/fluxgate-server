@@ -2252,6 +2252,46 @@ export function reply(ctx, res) {
 	assert.Equal(t, "reply.blocked", gjson.Get(rejected.log.Other, `request_plugins.#(stage=="reply").rejected.code`).Str)
 }
 
+// TestIsolatedWalletBillingThroughRelay uses the production relay router,
+// TokenAuth, Distribute, channel/ability cache, and local OpenAI upstream.
+// It intentionally derives the charged amount from the response's real usage
+// rather than duplicating the relay's pricing calculation in the test.
+func TestIsolatedWalletBillingThroughRelay(t *testing.T) {
+	harness := newRelayHarness(t)
+	require.NoError(t, model.PrepareWalletLedgerIsolation(model.DB))
+	require.NoError(t, model.EnableWalletLedgerIsolation(model.DB))
+	// The harness starts with a large legacy quota.  This fixture is dedicated
+	// to provenance accounting, so make its aggregate empty before funding it
+	// through the normal isolated credit adapter.
+	require.NoError(t, model.DB.Model(&model.User{}).Where("id = ?", harness.userID).Update("quota", 0).Error)
+	ledger := model.WalletLedgerIsolation{DB: model.DB}
+	require.NoError(t, ledger.Credit(harness.userID, model.WalletSourcePlatformRecharge, 40_000, "topup:relay-isolated", 0))
+	require.NoError(t, ledger.Credit(harness.userID, model.WalletSourcePlatformGrant, 20_000, "grant:relay-isolated", 1))
+	harness.install(t, harness.newChannel(constant.ChannelTypeOpenAI, "sk-upstream"))
+
+	first := harness.post(t, "/v1/chat/completions", relayTestBody)
+	require.Equal(t, http.StatusOK, first.status, first.body)
+	harness.waitIdle(t)
+	requests := harness.upstream.captured()
+	require.Len(t, requests, 1)
+
+	var after model.User
+	var balance model.WalletBalance
+	var debits []model.WalletDebitReceipt
+	var refunds []model.WalletDebitRefundReceipt
+	require.NoError(t, model.DB.First(&after, harness.userID).Error)
+	require.NoError(t, model.DB.First(&balance, harness.userID).Error)
+	require.NoError(t, model.DB.Find(&debits).Error)
+	require.NoError(t, model.DB.Find(&refunds).Error)
+	assert.Positive(t, first.quota, "the real upstream usage must bill the request")
+	assert.Equal(t, after.Quota, balance.PlatformRechargeQuota+balance.RechargeBonusQuota+balance.PlatformGrantQuota+balance.UnknownLegacyQuota)
+	require.NotEmpty(t, debits)
+	// This stock relay fixture's configured model has no input reservation, so
+	// its real HTTP path settles the upstream usage as a positive delta.  Keep
+	// that observed contract explicit rather than fabricating a 40/25 reserve.
+	assert.Empty(t, refunds)
+}
+
 // A Midjourney submission runs the request plugins' ingress: a rejection
 // answers in Midjourney's own format and is written to the error log, and a
 // redaction reaches the upstream and the consume log.
