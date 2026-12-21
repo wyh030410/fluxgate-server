@@ -1205,6 +1205,37 @@ func TestRecalculate_Subscription_NegativeDelta(t *testing.T) {
 	assert.Equal(t, model.LogTypeRefund, log.Type)
 }
 
+func TestRecalculate_SubscriptionUnderchargeWritesStableReceipt(t *testing.T) {
+	truncate(t)
+	ctx := context.Background()
+	const userID, tokenID, channelID, subID = 31, 31, 31, 31
+	const preConsumed, actualQuota = 11, 3320
+	seedUser(t, userID, 500)
+	seedToken(t, tokenID, userID, "sk-sub-under", 5000)
+	seedChannel(t, channelID)
+	seedSubscription(t, subID, userID, preConsumed, preConsumed)
+	seedChargedAccounting(t, userID, channelID, tokenID, preConsumed, 1)
+	task := makeTask(userID, channelID, preConsumed, tokenID, BillingSourceSubscription, subID)
+	task.TaskID = "task_subscription_undercharge_3320"
+
+	RecalculateTaskQuota(ctx, task, actualQuota, common.NewMessage("subscription undercharge"))
+
+	// No pre-request authorization snapshot means the wallet remains untouched.
+	assert.Equal(t, 500, getUserQuota(t, userID))
+	assert.Equal(t, int64(preConsumed), getSubscriptionUsed(t, subID))
+	var receipt model.WalletSettlementReceipt
+	require.NoError(t, model.DB.Where("user_id = ? AND request_id = ?", userID, "task-settlement:"+task.TaskID).First(&receipt).Error)
+	assert.Equal(t, actualQuota, receipt.Due)
+	assert.Equal(t, int64(preConsumed), receipt.SubscriptionCharged)
+	assert.Zero(t, receipt.WalletCharged)
+	assert.Equal(t, actualQuota-preConsumed, receipt.Outstanding)
+	// A retry over the same logical task reuses the row and cannot debit again.
+	RecalculateTaskQuota(ctx, task, actualQuota, common.NewMessage("subscription undercharge retry"))
+	var count int64
+	require.NoError(t, model.DB.Model(&model.WalletSettlementReceipt{}).Where("user_id = ? AND request_id = ?", userID, "task-settlement:"+task.TaskID).Count(&count).Error)
+	assert.Equal(t, int64(1), count)
+}
+
 // ===========================================================================
 // CAS + Billing integration tests
 // Simulates the flow in updateVideoSingleTask (service/task_polling.go)

@@ -446,10 +446,30 @@ func postConsumeQuotaWithResult(relayInfo *relaycommon.RelayInfo, quota int, pre
 		}
 		delta := int64(quota)
 		if delta != 0 {
-			if err := model.PostConsumeUserSubscriptionDelta(relayInfo.SubscriptionId, delta); err != nil {
-				return result, err
+			// A positive legacy settlement is safe to make durable only when the
+			// request already carries its stable business id. Older callers that
+			// lack one retain their historical behavior rather than inventing an
+			// id per retry.
+			if delta > 0 && relayInfo.RequestId != "" && relayInfo.SubscriptionPreConsumed >= 0 {
+				due := quota + int(relayInfo.SubscriptionPreConsumed)
+				receipt, settleErr := model.SettleSubscriptionWalletRequest(model.SubscriptionWalletSettlementParams{
+					UserID:              relayInfo.UserId,
+					RequestID:           relayInfo.RequestId,
+					SubscriptionID:      relayInfo.SubscriptionId,
+					Due:                 due,
+					SubscriptionPrepaid: relayInfo.SubscriptionPreConsumed,
+					WalletAuthorized:    relayInfo.UserSetting.ChargeUnderestimatedUsage,
+				})
+				if settleErr != nil {
+					return result, settleErr
+				}
+				relayInfo.SubscriptionPostDelta += receipt.SubscriptionCharged - receipt.SubscriptionPrepaid
+			} else {
+				if err := model.PostConsumeUserSubscriptionDelta(relayInfo.SubscriptionId, delta); err != nil {
+					return result, err
+				}
+				relayInfo.SubscriptionPostDelta += delta
 			}
-			relayInfo.SubscriptionPostDelta += delta
 		}
 	} else {
 		// Wallet

@@ -116,6 +116,32 @@ func taskIsSubscription(task *model.Task) bool {
 	return task.PrivateData.BillingSource == BillingSourceSubscription && task.PrivateData.SubscriptionId > 0
 }
 
+// taskSettlementRequestID derives a stable id from the durable logical task.
+// It never uses a polling attempt id, so retries and multiple workers resolve
+// to the same receipt. Tasks without a durable public id are left on the
+// legacy path rather than claiming an idempotency guarantee they do not have.
+func taskSettlementRequestID(task *model.Task) string {
+	if task == nil || task.TaskID == "" {
+		return ""
+	}
+	return "task-settlement:" + task.TaskID
+}
+
+func settleTaskSubscriptionUndercharge(task *model.Task, actualQuota int) (*model.WalletSettlementReceipt, error) {
+	requestID := taskSettlementRequestID(task)
+	if requestID == "" {
+		return nil, fmt.Errorf("task subscription settlement is missing a stable task id")
+	}
+	return model.SettleSubscriptionWalletRequest(model.SubscriptionWalletSettlementParams{
+		UserID:              task.UserId,
+		RequestID:           requestID,
+		SubscriptionID:      task.PrivateData.SubscriptionId,
+		Due:                 actualQuota,
+		SubscriptionPrepaid: int64(task.Quota),
+		WalletAuthorized:    task.PrivateData.ChargeUnderestimatedUsage,
+	})
+}
+
 // taskAdjustFunding 调整任务的资金来源（钱包或订阅），delta > 0 表示扣费，delta < 0 表示退还。
 func taskAdjustFunding(task *model.Task, delta int) error {
 	if taskIsSubscription(task) {
@@ -337,9 +363,18 @@ func RecalculateTaskQuota(ctx context.Context, task *model.Task, actualQuota int
 		reason.Error(),
 	))
 
-	// 调整资金来源
-	if err := taskAdjustFunding(task, quotaDelta); err != nil {
-		logger.LogError(ctx, common.LogText("failed to adjust funding for the difference, task %s: %s", task.TaskID, err.Error()))
+	// Subscription undercharges use the same durable receipt as synchronous
+	// BillingSession settlement. Wallet tasks and subscription refunds retain
+	// their established semantics.
+	var receipt *model.WalletSettlementReceipt
+	var fundingErr error
+	if quotaDelta > 0 && taskIsSubscription(task) {
+		receipt, fundingErr = settleTaskSubscriptionUndercharge(task, actualQuota)
+	} else {
+		fundingErr = taskAdjustFunding(task, quotaDelta)
+	}
+	if fundingErr != nil {
+		logger.LogError(ctx, common.LogText("failed to adjust funding for the difference, task %s: %s", task.TaskID, fundingErr.Error()))
 		return
 	}
 
@@ -367,10 +402,21 @@ func RecalculateTaskQuota(ctx context.Context, task *model.Task, actualQuota int
 	other := taskBillingOther(task)
 	other.SetPublic("task_id", task.TaskID)
 	charged := quotaDelta
+	settlement := model.WalletSettlement{Charged: charged, Due: actualQuota, Difference: quotaDelta, Source: task.PrivateData.BillingSource, RequestID: taskSettlementRequestID(task), QuotaPerUSD: common.QuotaPerUnit}
 	if taskIsSubscription(task) {
-		charged = 0
+		if receipt != nil {
+			settlement.Charged = receipt.Charged
+			settlement.Due = receipt.Due
+			settlement.UnderchargeAbsorbed = receipt.Outstanding > 0
+			settlement.SubscriptionCharged = receipt.SubscriptionCharged
+			settlement.WalletCharged = receipt.WalletCharged
+			settlement.Outstanding = receipt.Outstanding
+			settlement.WalletAuthorized = receipt.WalletAuthorized
+		} else {
+			settlement.Charged = 0
+		}
 	}
-	model.WalletSettlement{Charged: charged, QuotaPerUSD: common.QuotaPerUnit}.WriteTo(other)
+	settlement.WriteTo(other)
 	other.SetPublic("pre_consumed_quota", preConsumedQuota)
 	other.SetPublic("actual_quota", actualQuota)
 	for _, clamp := range clamps {
