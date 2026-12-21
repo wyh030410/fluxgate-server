@@ -67,6 +67,15 @@ type BatchTaskResult struct {
 // 打破 service -> relay -> relay/channel -> service 的循环依赖。
 var GetTaskAdaptorFunc func(platform constant.TaskPlatform) TaskPollingAdaptor
 
+// taskPollingErrorObserver is test-only instrumentation; production leaves it nil.
+var taskPollingErrorObserver func(error)
+
+func observeTaskPollingError(err error) {
+	if err != nil && taskPollingErrorObserver != nil {
+		taskPollingErrorObserver(err)
+	}
+}
+
 // ReportTaskFunc is injected by main: it hands a task that reached its final
 // state to the request plugins' report hooks (requestplugin.ReportTask).
 var ReportTaskFunc func(task *model.Task)
@@ -178,6 +187,7 @@ func RunTaskPollingOnce(ctx context.Context, report func(processed, total int)) 
 		// aggregate remains unavailable until durable delivery is enabled.
 	} else if pending, err := model.GetPendingTerminalUsageTasks(constant.TaskQueryLimit); err != nil {
 		logger.LogError(ctx, common.LogText("load pending terminal usage: %s", err.Error()))
+		observeTaskPollingError(err)
 	} else {
 		for _, task := range pending {
 			DeliverPendingTerminalUsage(task)
