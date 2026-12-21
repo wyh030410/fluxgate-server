@@ -155,8 +155,18 @@ func GetPendingTerminalUsageTasks(limit int) ([]*Task, error) {
 	if limit <= 0 {
 		limit = 100
 	}
-	err := DB.Where("status IN ?", []TaskStatus{TaskStatusSuccess, TaskStatusFailure}).
-		Where("private_data LIKE ?", "%\"terminal_usage_pending\":true%").Limit(limit).Find(&tasks).Error
+	query := DB.Where("status IN ?", []TaskStatus{TaskStatusSuccess, TaskStatusFailure})
+	// Use each engine's JSON operator so formatting, NULL, and old snapshots
+	// without the field all mean not pending rather than relying on text LIKE.
+	switch common.MainDatabaseType() {
+	case common.DatabaseTypePostgreSQL:
+		query = query.Where("COALESCE((private_data::jsonb ->> 'terminal_usage_pending')::boolean, false) = true")
+	case common.DatabaseTypeMySQL:
+		query = query.Where("COALESCE(JSON_EXTRACT(private_data, '$.terminal_usage_pending'), false) = true")
+	default: // SQLite test and production compatibility
+		query = query.Where("COALESCE(json_extract(private_data, '$.terminal_usage_pending'), 0) = 1")
+	}
+	err := query.Limit(limit).Find(&tasks).Error
 	return tasks, err
 }
 
