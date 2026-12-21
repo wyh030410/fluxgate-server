@@ -869,6 +869,7 @@ func DeliverPendingTerminalUsage(task *model.Task) bool {
 	if err := model.DeliverPendingTerminalUsage(task.ID, terminalTaskUsageParams(task, task.PrivateData.TerminalUsage)); err != nil {
 		InvalidatePublicCacheTokenStatsCache()
 		logger.LogError(context.Background(), common.LogText("deliver pending terminal usage for task %s: %s", task.TaskID, err.Error()))
+		observeTaskPollingError(err)
 		return false
 	}
 	InvalidatePublicCacheTokenStatsCache()
