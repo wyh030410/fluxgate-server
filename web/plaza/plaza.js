@@ -1246,7 +1246,7 @@
         const [raw, status, perf, official, labels, config] = await Promise.all([
           json(attr('api', '/api/pricing')),
           soft(json(attr('status', '/api/status'))),
-          soft(json(attr('perf', '/api/perf-metrics/summary?hours=24'))),
+          this.hasAttribute('no-perf') ? Promise.resolve(null) : soft(json(attr('perf', '/api/perf-metrics/summary?hours=24'))),
           soft(json(officialUrl)),
           soft(json(this.getAttribute('labels'))),
           soft(json(configUrl + (configUrl.includes('?') ? '&' : '?') + 't=' + Date.now()))

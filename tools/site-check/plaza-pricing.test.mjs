@@ -44,6 +44,21 @@ test('ordinary ratios, fixed requests and simple expressions', () => {
   assert.equal(dynamic('tier("base", 2e-1 * p + p + c * 20)').input, 1.2)
 })
 
+test('public plaza mock render never exposes API-key controls for either login state', () => {
+  const html = readFileSync(new URL('../../web/models.html', import.meta.url), 'utf8')
+  const tag = /<model-plaza\s+([^>]+)>/.exec(html)?.[1] || ''
+  const attrs = new Set([...tag.matchAll(/\b([\w-]+)(?:=|\s|$)/g)].map((m) => m[1]))
+  assert.ok(attrs.has('no-key'), 'the public plaza must opt out of key controls')
+  assert.ok(attrs.has('no-perf'), 'the public plaza must opt out of unverified per-model performance')
+  for (const loggedIn of [false, true]) {
+    const view = Object.create(widget.prototype)
+    Object.assign(view, { hasAttribute: (name) => attrs.has(name), perf: new Map(), compare: () => null, cardCfg: () => ({}), pickKey: () => 'fixture', pickButton: () => '', picks: new Map(), editing: false, chOverride: () => ({}) })
+    const localFixture = { name: 'fixture', base: basePrice({ model_ratio: 1, completion_ratio: 1 }), minRatio: 1, channels: [], endpoints: [] }
+    const card = view.modelCard(localFixture, { id: 'public', ratio: 1, title: 'Public' })
+    assert.doesNotMatch(card, /data-key-open/, `key control leaked for loggedIn=${loggedIn}`)
+  }
+})
+
 test('model cards show group-scaled USD for every duration and both sides of the boundary', () => {
   const view = Object.create(widget.prototype)
   Object.assign(view, { perf: new Map(), compare: () => null })
