@@ -147,3 +147,29 @@ func TestGetPublicCacheTokenStats(t *testing.T) {
 	assert.False(t, stats.Available, "legacy rows have no reliable denominator")
 	assert.Nil(t, stats.CacheReadTokenRate)
 }
+
+func TestGetPublicCacheTokenStatsDisablingExportBypassesHotCache(t *testing.T) {
+	database, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, database.AutoMigrate(&model.QuotaData{}))
+	previousDB, previousExport := model.DB, common.DataExportEnabled
+	model.DB, common.DataExportEnabled = database, true
+	publicCacheTokenStatsCache.expiresAt = time.Time{}
+	t.Cleanup(func() {
+		model.DB, common.DataExportEnabled = previousDB, previousExport
+		publicCacheTokenStatsCache.expiresAt = time.Time{}
+	})
+	now := time.Now().Truncate(time.Second)
+	require.NoError(t, database.Create(&model.QuotaData{CreatedAt: now.Unix(), CacheTokenDenominator: 200, CacheReadTokens: 30, CacheTokenStatsVersion: 1}).Error)
+	queries := 0
+	require.NoError(t, database.Callback().Row().Before("gorm:row").Register("count-cache-stats", func(*gorm.DB) { queries++ }))
+	_, err = GetPublicCacheTokenStats(now)
+	require.NoError(t, err)
+	require.Greater(t, queries, 0)
+	before := queries
+	common.DataExportEnabled = false
+	stats, err := GetPublicCacheTokenStats(now.Add(time.Second))
+	require.NoError(t, err)
+	assert.False(t, stats.Available)
+	assert.Equal(t, before, queries)
+}
