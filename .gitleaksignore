@@ -1,0 +1,4 @@
+# Reviewed gitleaks false positives (fingerprint = commit:file:rule:line).
+# 5d9001b drill.env:22 is NEWAPI_NET=fgcut95_default, a docker network name of the
+# isolated drill (marked gitleaks:allow from bc73721 on).
+5d9001b26c7f541ef6e8c98d3f7733ed60102302:deploy/sub2api-cutover/drill/drill.env:generic-api-key:22
