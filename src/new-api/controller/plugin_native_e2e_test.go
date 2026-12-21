@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -287,7 +288,10 @@ func TestDoubaoRelayedImageStreamSettlement(t *testing.T) {
 	previousDataExport := common.DataExportEnabled
 	previousQuotaCache := model.CacheQuotaData
 	previousDeadline := constant.TaskPluginProtocolTimeoutSeconds
-	database, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	// Polling may acquire a different SQLite connection. A named file keeps
+	// every connection on the same database; :memory: creates one isolated
+	// database per connection and can hide a failed sibling poller.
+	database, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "seedream-recovery.db")), &gorm.Config{})
 	require.NoError(t, err)
 	require.NoError(t, database.AutoMigrate(&model.User{}, &model.Channel{}, &model.Task{}, &model.Log{}, &model.QuotaData{}, &model.TaskUsageDelivery{}))
 	model.DB = database
@@ -316,6 +320,9 @@ func TestDoubaoRelayedImageStreamSettlement(t *testing.T) {
 	// 10,000 quota per image.
 	require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(`{"`+seedream+`":0.02}`))
 	t.Cleanup(func() {
+		sqlDB, closeErr := database.DB()
+		require.NoError(t, closeErr)
+		require.NoError(t, sqlDB.Close())
 		model.DB = previousDB
 		model.LOG_DB = previousLogDB
 		common.MemoryCacheEnabled = previousMemoryCache
