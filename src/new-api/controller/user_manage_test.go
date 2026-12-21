@@ -349,6 +349,51 @@ func TestManageUserIsolatedAdminCreditIdempotency(t *testing.T) {
 	require.Equal(t, 50, receipt.Quota)
 }
 
+// TestManageUserIsolatedAdminCreditSessionRouter uses a live dashboard session
+// through AdminAuth instead of populating a Gin context by hand.
+func TestManageUserIsolatedAdminCreditSessionRouter(t *testing.T) {
+	db := setupManageUserTestDB(t)
+	require.NoError(t, model.PrepareWalletLedgerIsolation(db))
+	require.NoError(t, model.EnableWalletLedgerIsolation(db))
+	target := model.User{Username: "isolated-router-target", Role: common.RoleCommonUser, Status: common.UserStatusEnabled, AuthVersion: 1, AffCode: "isolated-router-target"}
+	require.NoError(t, db.Create(&target).Error)
+	operator := createQuotaTestOperator(t, db, common.RoleRootUser)
+	bundle, err := service.CreateLoginSession(operator.Id, "password", "127.0.0.1", "isolated-router-test")
+	require.NoError(t, err)
+
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	router.Use(middleware.RequestId())
+	router.POST("/api/user/manage", middleware.AdminAuth(), ManageUser)
+	request := func(key string, value int) *httptest.ResponseRecorder {
+		recorder := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/api/user/manage", strings.NewReader(fmt.Sprintf(`{"id":%d,"action":"add_quota","mode":"add","value":%d}`, target.Id, value)))
+		req.Header.Set("Authorization", "Bearer "+bundle.AccessToken)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Idempotency-Key", key)
+		router.ServeHTTP(recorder, req)
+		return recorder
+	}
+
+	assert.Equal(t, http.StatusOK, request("session-credit-1", 50).Code)
+	assert.Equal(t, http.StatusOK, request("session-credit-1", 50).Code)
+	conflict := request("session-credit-1", 51)
+	assert.Equal(t, http.StatusOK, conflict.Code)
+	assert.Contains(t, conflict.Body.String(), `"success":false`)
+
+	var after model.User
+	var balance model.WalletBalance
+	var receipts []model.WalletBusinessReceipt
+	require.NoError(t, db.First(&after, target.Id).Error)
+	require.NoError(t, db.First(&balance, target.Id).Error)
+	require.NoError(t, db.Where("operator_id = ? AND operation = ? AND idempotency_key = ?", operator.Id, "admin_credit", "session-credit-1").Find(&receipts).Error)
+	assert.Equal(t, 50, after.Quota)
+	assert.Equal(t, 50, balance.PlatformGrantQuota)
+	require.Len(t, receipts, 1)
+	assert.Equal(t, target.Id, receipts[0].UserID)
+	assert.Equal(t, 50, receipts[0].Quota)
+}
+
 func TestManageUserQuotaFailuresDoNotRecordTopup(t *testing.T) {
 	for _, tc := range []struct {
 		name, mode string
