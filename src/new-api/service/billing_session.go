@@ -87,7 +87,10 @@ func (s *BillingSession) Settle(actualQuota int) error {
 	if !s.fundingSettled {
 		var err error
 		if delta > 0 && s.funding.Source() == BillingSourceWallet && s.relayInfo.RequestId != "" {
-			_, err = model.SettleWalletRequest(s.relayInfo.UserId, s.relayInfo.RequestId, delta)
+			s.settlementReceipt, err = model.SettleWalletRequest(s.relayInfo.UserId, s.relayInfo.RequestId, delta)
+			if err == nil {
+				s.underchargeAbsorbed = s.settlementReceipt.Outstanding > 0
+			}
 		} else {
 			err = s.funding.Settle(delta)
 		}

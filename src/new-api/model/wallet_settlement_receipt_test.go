@@ -48,6 +48,31 @@ func TestSettleWalletRequestRollsBackBeforeCommitAndRetries(t *testing.T) {
 	require.Equal(t, 60, quota)
 }
 
+func TestSettleWalletRequestPersistsPartialPaymentAndOutstanding(t *testing.T) {
+	truncateTables(t)
+	require.NoError(t, DB.Exec("DELETE FROM wallet_settlement_receipts").Error)
+	require.NoError(t, DB.Create(&User{Id: 9103, Username: "partial-wallet-user", Quota: 20}).Error)
+
+	first, err := SettleWalletRequest(9103, "request-partial", 50)
+	require.NoError(t, err)
+	require.Equal(t, 50, first.Due)
+	require.Equal(t, 20, first.Charged)
+	require.Equal(t, 20, first.WalletCharged)
+	require.Equal(t, 30, first.Outstanding)
+	quota, err := GetUserQuota(9103, false)
+	require.NoError(t, err)
+	require.Zero(t, quota)
+
+	retry, err := SettleWalletRequest(9103, "request-partial", 50)
+	require.NoError(t, err)
+	require.Equal(t, first.Id, retry.Id)
+	_, err = SettleWalletRequest(9103, "request-partial", 51)
+	require.Error(t, err)
+	quota, err = GetUserQuota(9103, false)
+	require.NoError(t, err)
+	require.Zero(t, quota)
+}
+
 func TestSettleSubscriptionWalletRequestDefaultsToOutstanding(t *testing.T) {
 	truncateTables(t)
 	require.NoError(t, DB.Create(&User{Id: 9320, Username: "sub-user", Quota: 5000}).Error)

@@ -166,3 +166,43 @@ func TestBillingSessionUnderchargeConcurrentSettlementChargesOnce(t *testing.T) 
 	require.NoError(t, err)
 	assert.Equal(t, 850, quota)
 }
+
+func TestBillingSessionWalletUnderchargePersistsPartialPayment(t *testing.T) {
+	truncate(t)
+	const userID = 8_240
+	// The first 100 were pre-consumed before this test's settlement.  Only 20
+	// remain for the 50-quota undercharge, so 30 must remain durably pending.
+	seedUser(t, userID, 20)
+	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	info := &relaycommon.RelayInfo{UserId: userID, RequestId: "wallet-partial-due", IsPlayground: true, BillingSource: BillingSourceWallet, FinalPreConsumedQuota: 100}
+	session := &BillingSession{relayInfo: info, funding: &WalletFunding{userId: userID, consumed: 100}, preConsumedQuota: 100}
+	info.Billing = session
+
+	require.NoError(t, SettleBilling(ctx, info, 150))
+	var receipt model.WalletSettlementReceipt
+	require.NoError(t, model.DB.Where("user_id = ? AND request_id = ?", userID, info.RequestId).First(&receipt).Error)
+	require.Equal(t, 50, receipt.Due)
+	require.Equal(t, 20, receipt.Charged)
+	require.Equal(t, 30, receipt.Outstanding)
+	quota, err := model.GetUserQuota(userID, false)
+	require.NoError(t, err)
+	require.Zero(t, quota)
+
+	raw, ok := ctx.Get(model.WalletSettlementKey)
+	require.True(t, ok)
+	settlement, ok := raw.(model.WalletSettlement)
+	require.True(t, ok)
+	require.Equal(t, 150, settlement.Due)
+	require.Equal(t, 120, settlement.Charged)
+	require.Equal(t, 120, settlement.WalletCharged)
+	require.Equal(t, 30, settlement.Outstanding)
+	assert.True(t, settlement.UnderchargeAbsorbed)
+
+	// A replay observes the committed receipt and neither debits nor creates a
+	// second pending amount.
+	retry := &BillingSession{relayInfo: info, funding: &WalletFunding{userId: userID, consumed: 100}, preConsumedQuota: 100}
+	require.NoError(t, retry.Settle(150))
+	var count int64
+	require.NoError(t, model.DB.Model(&model.WalletSettlementReceipt{}).Where("user_id = ? AND request_id = ?", userID, info.RequestId).Count(&count).Error)
+	require.Equal(t, int64(1), count)
+}

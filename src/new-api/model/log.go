@@ -363,7 +363,7 @@ func (s WalletSettlement) WriteTo(other *LogOther) {
 	other.SetPublic("settlement_difference_quota", s.Difference)
 	other.SetPublic("settlement_funding_source", s.Source)
 	other.SetPublic("settlement_undercharge_absorbed", s.UnderchargeAbsorbed)
-	if s.Source == "subscription" {
+	if s.Source == "subscription" || s.Source == "wallet" {
 		other.SetPublic("settlement_subscription_charged_quota", s.SubscriptionCharged)
 		other.SetPublic("settlement_wallet_charged_quota", s.WalletCharged)
 		other.SetPublic("settlement_outstanding_quota", s.Outstanding)

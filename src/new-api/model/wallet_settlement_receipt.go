@@ -125,8 +125,12 @@ func SettleSubscriptionWalletRequest(p SubscriptionWalletSettlementParams) (*Wal
 var walletSettlementBeforeCommit func() error
 
 // SettleWalletRequest atomically debits the authenticated user's available
-// balance and writes its receipt. A matching retry returns the original
-// receipt; a different amount for the same request is rejected.
+// balance and writes its receipt.  A wallet undercharge may be larger than the
+// remaining balance: the receipt records the amount actually paid and the
+// confirmed outstanding amount, rather than turning a completed relay into a
+// false successful full charge or creating wallet debt.  A matching retry
+// returns the original receipt; a different amount for the same request is
+// rejected.
 func SettleWalletRequest(userID int, requestID string, charged int) (*WalletSettlementReceipt, error) {
 	if userID <= 0 || strings.TrimSpace(requestID) == "" || charged <= 0 {
 		return nil, errors.New("invalid wallet settlement")
@@ -137,7 +141,11 @@ func SettleWalletRequest(userID int, requestID string, charged int) (*WalletSett
 		var existing WalletSettlementReceipt
 		result := tx.Where("user_id = ? AND request_id = ?", userID, requestID).First(&existing)
 		if result.Error == nil {
-			if existing.Charged != charged {
+			existingDue := existing.Due
+			if existingDue == 0 { // rows written before Due was introduced
+				existingDue = existing.Charged
+			}
+			if existingDue != charged {
 				return fmt.Errorf("wallet settlement request conflict")
 			}
 			receipt = existing
@@ -150,10 +158,8 @@ func SettleWalletRequest(userID int, requestID string, charged int) (*WalletSett
 		if err := lockForUpdate(tx).Where("id = ?", userID).First(&user).Error; err != nil {
 			return err
 		}
-		if user.Quota < charged {
-			return errors.New("wallet quota insufficient")
-		}
-		row := WalletSettlementReceipt{UserId: userID, RequestId: requestID, Charged: charged, CreatedAt: common.GetTimestamp()}
+		paid := min(charged, max(0, user.Quota))
+		row := WalletSettlementReceipt{UserId: userID, RequestId: requestID, Charged: paid, Due: charged, WalletCharged: paid, Outstanding: charged - paid, CreatedAt: common.GetTimestamp()}
 		created := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "user_id"}, {Name: "request_id"}}, DoNothing: true}).Create(&row)
 		if created.Error != nil {
 			return created.Error
@@ -162,8 +168,10 @@ func SettleWalletRequest(userID int, requestID string, charged int) (*WalletSett
 			readCommittedReceipt = true
 			return nil
 		}
-		if err := tx.Model(&User{}).Where("id = ? AND quota >= ?", userID, charged).Update("quota", gorm.Expr("quota - ?", charged)).Error; err != nil {
-			return err
+		if paid > 0 {
+			if err := tx.Model(&User{}).Where("id = ? AND quota >= ?", userID, paid).Update("quota", gorm.Expr("quota - ?", paid)).Error; err != nil {
+				return err
+			}
 		}
 		if walletSettlementBeforeCommit != nil {
 			if err := walletSettlementBeforeCommit(); err != nil {
@@ -180,7 +188,11 @@ func SettleWalletRequest(userID int, requestID string, charged int) (*WalletSett
 		if err := DB.Where("user_id = ? AND request_id = ?", userID, requestID).First(&receipt).Error; err != nil {
 			return nil, err
 		}
-		if receipt.Charged != charged {
+		receiptDue := receipt.Due
+		if receiptDue == 0 {
+			receiptDue = receipt.Charged
+		}
+		if receiptDue != charged {
 			return nil, fmt.Errorf("wallet settlement request conflict")
 		}
 	}

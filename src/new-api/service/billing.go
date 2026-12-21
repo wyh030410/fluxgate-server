@@ -75,9 +75,22 @@ func SettleBilling(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, actualQuo
 			if session, ok := relayInfo.Billing.(*BillingSession); ok {
 				charged, difference, source, absorbed = session.settlementRecord(actualQuota)
 				if receipt := session.settlementReceipt; receipt != nil {
-					charged = receipt.Charged
+					// Wallet receipts describe the post-reservation delta.  The log
+					// describes the whole request, so include the already committed
+					// pre-consume once and retain the receipt's outstanding delta.
+					if source == BillingSourceWallet {
+						charged = preConsumed + receipt.Charged
+					} else {
+						charged = receipt.Charged
+					}
 					absorbed = receipt.Outstanding > 0
-					ctx.Set(model.WalletSettlementKey, model.WalletSettlement{UserID: relayInfo.UserId, Quota: actualQuota, Charged: charged, Due: receipt.Due, Difference: difference, Source: source, UnderchargeAbsorbed: absorbed, RequestID: relayInfo.RequestId, QuotaPerUSD: common.QuotaPerUnit, SubscriptionCharged: receipt.SubscriptionCharged, WalletCharged: receipt.WalletCharged, Outstanding: receipt.Outstanding, WalletAuthorized: receipt.WalletAuthorized})
+					due := receipt.Due
+					walletCharged := receipt.WalletCharged
+					if source == BillingSourceWallet {
+						due = actualQuota
+						walletCharged = charged
+					}
+					ctx.Set(model.WalletSettlementKey, model.WalletSettlement{UserID: relayInfo.UserId, Quota: actualQuota, Charged: charged, Due: due, Difference: difference, Source: source, UnderchargeAbsorbed: absorbed, RequestID: relayInfo.RequestId, QuotaPerUSD: common.QuotaPerUnit, SubscriptionCharged: receipt.SubscriptionCharged, WalletCharged: walletCharged, Outstanding: receipt.Outstanding, WalletAuthorized: receipt.WalletAuthorized})
 					return
 				}
 			}
