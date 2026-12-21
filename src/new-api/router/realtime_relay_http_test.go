@@ -40,7 +40,7 @@ func TestRealtimeRelayNormalTokenAuth505070(t *testing.T) {
 	harness.install(t, channel)
 
 	wsURL := "ws" + strings.TrimPrefix(harness.gateway.URL, "http") + "/v1/realtime?model=" + relayTestModel
-	headers := http.Header{"Authorization": []string{"Bearer " + relayTestToken}}
+	headers := http.Header{"Authorization": []string{"Bearer " + harness.tokenKey}}
 	client, _, err := websocket.DefaultDialer.Dial(wsURL, headers)
 	require.NoError(t, err)
 	defer client.Close()

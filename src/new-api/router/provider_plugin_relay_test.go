@@ -112,6 +112,7 @@ type relayHarness struct {
 	upstream *fakeUpstream
 	userID   int
 	tokenID  int
+	tokenKey string
 	active   atomic.Int64
 }
 
@@ -156,12 +157,15 @@ func newRelayHarness(t *testing.T) *relayHarness {
 	user := model.User{Username: fmt.Sprintf("provider-relay-%d", sequence), AffCode: fmt.Sprintf("relay-%d", sequence), Status: common.UserStatusEnabled, Group: "default", Quota: 100_000_000}
 	user.SetSetting(dto.UserSetting{ChargeUnderestimatedUsage: true})
 	require.NoError(t, model.DB.Create(&user).Error)
-	token := model.Token{UserId: user.Id, Key: relayTestToken, Status: common.TokenStatusEnabled, ExpiredTime: -1, RemainQuota: 100_000_000, Group: "default"}
+	// TokenAuth treats a '-' suffix as an optional client-side key annotation,
+	// so keep the per-harness identity alphanumeric.
+	tokenKey := fmt.Sprintf("%s%x", relayTestToken, sequence)
+	token := model.Token{UserId: user.Id, Key: tokenKey, Status: common.TokenStatusEnabled, ExpiredTime: -1, RemainQuota: 100_000_000, Group: "default"}
 	require.NoError(t, model.DB.Create(&token).Error)
 	engine := gin.New()
 	SetRelayRouter(engine)
 	SetTaskPluginProtocolRouter(engine)
-	harness := &relayHarness{upstream: newFakeUpstream(t), userID: user.Id, tokenID: token.Id}
+	harness := &relayHarness{upstream: newFakeUpstream(t), userID: user.Id, tokenID: token.Id, tokenKey: tokenKey}
 	harness.gateway = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		harness.active.Add(1)
 		defer harness.active.Add(-1)
@@ -215,7 +219,7 @@ func (h *relayHarness) send(t *testing.T, path, contentType, body string) relayO
 
 	request, err := http.NewRequest(http.MethodPost, h.gateway.URL+path, strings.NewReader(body))
 	require.NoError(t, err)
-	request.Header.Set("Authorization", "Bearer "+relayTestToken)
+	request.Header.Set("Authorization", "Bearer "+h.tokenKey)
 	request.Header.Set("Content-Type", contentType)
 	request.Header.Set("X-Client-Trace", "trace-1")
 	response, err := http.DefaultClient.Do(request)
