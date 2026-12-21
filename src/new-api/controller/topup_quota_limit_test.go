@@ -9,6 +9,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
@@ -166,6 +167,46 @@ func TestRequestAmountRejectsTopUpThatWouldOverflowWallet(t *testing.T) {
 
 	assert.Equal(t, http.StatusOK, recorder.Code)
 	assert.JSONEq(t, `{"message":"error","data":"Top-up quota limit exceeded","message_key":"Top-up quota limit exceeded"}`, recorder.Body.String())
+}
+
+// AdminCompleteTopUp is the production administrator completion entrypoint.
+// A durable, paid pending order can end the new-user RPM enrollment, while a
+// normal balance gift has no payment receipt and must not do so.
+func TestAdminCompleteTopUpExitsNewUserRateLimitButGiftDoesNot(t *testing.T) {
+	db := setupManageUserTestDB(t)
+	require.NoError(t, db.AutoMigrate(&model.TopUp{}))
+	previousEnabled, previousEligibility := setting.NewUserRequestRateLimitEnabled, setting.NewUserRequestRateLimitEligibilitySeconds
+	setting.NewUserRequestRateLimitEnabled, setting.NewUserRequestRateLimitEligibilitySeconds = true, 3600
+	t.Cleanup(func() {
+		setting.NewUserRequestRateLimitEnabled, setting.NewUserRequestRateLimitEligibilitySeconds = previousEnabled, previousEligibility
+	})
+
+	paid := model.User{Username: "admin-paid-rate-exit", AffCode: "adminpaidrate", Status: common.UserStatusEnabled, NewUserRateLimitAt: common.GetTimestamp()}
+	require.NoError(t, model.DB.Create(&paid).Error)
+	tradeNo := "admin-verified-payment-rate-exit"
+	require.NoError(t, model.DB.Create(&model.TopUp{
+		UserId: paid.Id, Amount: 1, Money: 1, TradeNo: tradeNo,
+		PaymentMethod: model.PaymentMethodStripe, PaymentProvider: model.PaymentProviderStripe,
+		Status: common.TopUpStatusPending,
+	}).Error)
+
+	gin.SetMode(gin.TestMode)
+	recorder := httptest.NewRecorder()
+	ctx, _ := gin.CreateTestContext(recorder)
+	ctx.Request = httptest.NewRequest(http.MethodPost, "/api/user/topup/complete", strings.NewReader(`{"trade_no":"`+tradeNo+`"}`))
+	ctx.Request.Header.Set("Content-Type", "application/json")
+	AdminCompleteTopUp(ctx)
+	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+	limited, err := model.IsNewUserRateLimited(paid.Id, common.GetTimestamp())
+	require.NoError(t, err)
+	assert.False(t, limited)
+
+	bonus := model.User{Username: "admin-gift-stays-limited", AffCode: "admingiftrate", Status: common.UserStatusEnabled, NewUserRateLimitAt: common.GetTimestamp()}
+	require.NoError(t, model.DB.Create(&bonus).Error)
+	require.NoError(t, model.IncreaseUserQuota(bonus.Id, 100, true))
+	limited, err = model.IsNewUserRateLimited(bonus.Id, common.GetTimestamp())
+	require.NoError(t, err)
+	assert.True(t, limited)
 }
 
 func TestValidateCreditedQuotaRejectsOverflow(t *testing.T) {
