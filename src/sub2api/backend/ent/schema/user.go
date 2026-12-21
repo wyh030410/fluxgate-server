@@ -39,7 +39,8 @@ func (User) Fields() []ent.Field {
 		// 见迁移文件 016_soft_delete_partial_unique_indexes.sql
 		field.String("email").
 			MaxLen(255).
-			NotEmpty(),
+			Optional().
+			Nillable(),
 		field.String("password_hash").
 			MaxLen(255).
 			NotEmpty(),

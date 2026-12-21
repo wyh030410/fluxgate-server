@@ -17,6 +17,43 @@ permissions:
   contents: read
 
 jobs:
+  ent-generation-and-postgres:
+    name: Ent generation and PostgreSQL cutover checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: cutover
+          POSTGRES_PASSWORD: cutover
+          POSTGRES_DB: cutover
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U cutover -d cutover" --health-interval 5s --health-timeout 5s --health-retries 10
+    defaults:
+      run:
+        working-directory: src/sub2api/backend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version: '1.27.4'
+          cache-dependency-path: src/sub2api/backend/go.sum
+      - name: Generate Ent and retain diff
+        run: |
+          go generate ./ent
+          git diff -- ent > ent-generated.diff
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ent-generated-diff
+          path: src/sub2api/backend/ent-generated.diff
+      - name: Run isolated cutover tests
+        env:
+          GOWORK: 'off'
+          TEST_POSTGRES_DSN: postgresql://cutover:cutover@localhost:5432/cutover?sslmode=disable
+        run: go test -count=1 ./internal/cutover
+
   migrated-key-gateway:
     name: migrated key gateway auth
     runs-on: ubuntu-latest
