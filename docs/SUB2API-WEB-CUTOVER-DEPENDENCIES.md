@@ -129,6 +129,20 @@ The desktop server callback is only `http://127.0.0.1:<port>/callback`.
 `fluxgate://` remains client-side only and must never be configured as a
 server callback.
 
+## QA fixed-version HTTP samples
+
+Read-only source: `F:/fluxgate-qa-tools/sub2api-20261221/report/ROUTES-SAMPLES.md`
+(captured 2026-12-21; all fixture identifiers and credentials are redacted).
+These are compatibility evidence, not a mapping proposal.
+
+| Evidence set | What was actually observed | Cutover consequence |
+| --- | --- | --- |
+| new-api `ca0cb5a` reference at `127.0.0.1:13910` | Anonymous `GET /api/pricing` was `200` JSON; old user, OAuth and desktop routes had the documented API responses; authenticated rows are separately recorded only where fixture credentials were available. | This establishes the legacy surface and response shapes, not a target contract. |
+| Sub2API `e106e8f` / 0.2.25 `qa-noembed` at `127.0.0.1:13911` | Bare service had no embedded SPA. Anonymous old `/api/pricing`, `/api/user/*`, `/api/oauth/*`, `/api/v1/desktop/*`, `/dashboard/billing/*`, `/console`, `/login`, `/keys`, and other SPA paths were `404 text/plain`; `/health` and `/api/v1/settings/public` were `200` JSON. | A bare 0.2.25 result neither proves an nginx/SPA result nor provides a legacy endpoint replacement. No old URL may be redirected to it as an API compatibility claim. |
+| `/api/v1/settings/public` comparison | Both fixtures returned `200`, but the payloads are different settings surfaces. The Sub2API sample includes login-agreement metadata/documents, while the legacy response contains only its own public settings fields. | `200` does **not** establish field, authentication, pricing, billing, or pagination compatibility. Gateway must publish an approved contract before web code consumes it. |
+| PR41 `0d126be` candidate nginx | Its `503` fixed responses for old `/api/pricing` and `/api/status` are configuration evidence only; its 47/47 route rehearsal is path/status smoke evidence only. | Do not treat those results as a running 0.2.25/0.2.26 service, SPA, or feature acceptance. |
+| Production | Release route input reports image `0.2.26`; QA exercised repository source `0.2.25` only. | Re-run the isolated checks against the supplied production-candidate digest before any routing change. |
+
 ## Release route audit supplement (PR41 fixed `0d126be`)
 
 Source: [PR41 ROUTES.md](https://github.com/wyh030410/fluxgate-server/blob/0d126beeda7e5a19441fb4d7652d40584aa4fb9d/deploy/sub2api-cutover/ROUTES.md).
