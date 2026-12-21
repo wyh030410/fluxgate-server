@@ -25,8 +25,8 @@ func TestSettleTaskBillingDeliversUsageOnceWithEvidenceStates(t *testing.T) {
 		read    int64
 		version int
 	}{
-		{"trusted", relaycommon.TaskInfo{TotalTokens: 300, InputTokens: &trustedInput, CacheReadTokens: &trustedRead}, 200, 30, model.CacheTokenStatsVersionNormalizedInput},
-		{"not-applicable", relaycommon.TaskInfo{TotalTokens: 300, CacheInputNotApplicable: true}, 0, 0, model.CacheTokenStatsVersionNormalizedInput},
+		{"plugin-values-unknown", relaycommon.TaskInfo{TotalTokens: 300, InputTokens: &trustedInput, CacheReadTokens: &trustedRead}, 0, 0, 0},
+		{"plugin-not-applicable-unknown", relaycommon.TaskInfo{TotalTokens: 300, CacheInputNotApplicable: true}, 0, 0, 0},
 		{"unknown", relaycommon.TaskInfo{TotalTokens: 300}, 0, 0, 0},
 	}
 	for i, tc := range cases {
@@ -59,11 +59,11 @@ func TestSettleTaskBillingKeepsPureAdjustmentNeutralOnlyAfterTrustedEvidence(t *
 		result   relaycommon.TaskInfo
 		reliable bool
 	}{
-		{name: "trusted", result: func() relaycommon.TaskInfo {
+		{name: "plugin-values-unknown", result: func() relaycommon.TaskInfo {
 			input, read := 200, 30
 			return relaycommon.TaskInfo{InputTokens: &input, CacheReadTokens: &read}
-		}(), reliable: true},
-		{name: "not-applicable", result: relaycommon.TaskInfo{CacheInputNotApplicable: true}, reliable: true},
+		}(), reliable: false},
+		{name: "plugin-not-applicable-unknown", result: relaycommon.TaskInfo{CacheInputNotApplicable: true}, reliable: false},
 		{name: "unknown", result: relaycommon.TaskInfo{}, reliable: false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -865,7 +865,7 @@ func DeliverPendingTerminalUsage(task *model.Task) bool {
 	return true
 }
 
-func terminalTaskUsageParams(task *model.Task, result *relaycommon.TaskInfo) model.TaskUsageDeliveryParams {
+func terminalTaskUsageParams(task *model.Task, _ *relaycommon.TaskInfo) model.TaskUsageDeliveryParams {
 	params := model.TaskUsageDeliveryParams{
 		LogicalTaskID:     strconv.FormatInt(task.ID, 10),
 		CacheEvidenceOnly: true,
@@ -884,17 +884,8 @@ func terminalTaskUsageParams(task *model.Task, result *relaycommon.TaskInfo) mod
 	if params.CreatedAt == 0 {
 		params.CreatedAt = common.GetTimestamp()
 	}
-	if result.InputTokens != nil && result.CacheReadTokens != nil &&
-		*result.InputTokens >= 0 && *result.CacheReadTokens >= 0 && *result.CacheReadTokens <= *result.InputTokens &&
-		!result.CacheInputNotApplicable {
-		params.CacheTokenDenominator = int64(*result.InputTokens)
-		params.CacheReadTokens = int64(*result.CacheReadTokens)
-		params.CacheTokenStatsVersion = model.CacheTokenStatsVersionNormalizedInput
-	} else if result.CacheInputNotApplicable && result.InputTokens == nil && result.CacheReadTokens == nil {
-		// A known-not-applicable task is neutral to the cache aggregate. It
-		// must not be confused with missing or contradictory evidence.
-		params.CacheTokenStatsVersion = model.CacheTokenStatsVersionNormalizedInput
-	}
+	// Plugin-supplied values deliberately remain v0 unknown. A future trusted
+	// path must bind independently recorded gateway measurements to task.ID.
 	return params
 }
 

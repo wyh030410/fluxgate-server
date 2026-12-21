@@ -21,4 +21,13 @@ notes:           <anything unusual; rollback performed? why?>
 
 ## Entries
 
+### Pending cache-token evidence contract
+
+Until gateway-measured input/cache usage is durably bound to the local task ID,
+task-plugin token values and plugin "not applicable" declarations are exported
+as v0 unknown evidence. One such terminal task makes the rolling seven-day
+public cache-token statistic unavailable; availability returns only after that
+hour leaves the complete 168-hour UTC window. This is a privacy and integrity
+fail-closed behavior, not a billing change.
+
 No entries yet. The first entry should record the state production is in now, read with the "Read what is running" commands in RELEASE.md, so the next release has a rollback target.
