@@ -22,9 +22,10 @@ func ImportUsersFromSource(ctx context.Context, source, target *sql.DB, plans []
 		// A missing authority record is never interpreted as an ordinary password
 		// account. The approved source view must prove password eligibility and
 		// absence/preservation of TOTP and OAuth-only restrictions.
-		var passwordEligible, totpEnabled, oauthOnly bool
-		if err:=source.QueryRowContext(ctx,`SELECT password_eligible, totp_enabled, oauth_only FROM cutover_source_auth_state WHERE user_id=$1`,plan.SourceID).Scan(&passwordEligible,&totpEnabled,&oauthOnly);err!=nil{return UserResult{},fmt.Errorf("read source authentication state for %d: %w",plan.SourceID,err)}
-		if !passwordEligible || totpEnabled || oauthOnly { return UserResult{},fmt.Errorf("source user %d authentication restrictions cannot be preserved",plan.SourceID) }
+		rows, err:=source.QueryContext(ctx,`SELECT password_eligible, totp_enabled, oauth_only FROM cutover_source_auth_state WHERE source_instance=$1 AND user_id=$2`,plan.SourceInstance,plan.SourceID);if err!=nil{return UserResult{},fmt.Errorf("read source authentication eligibility: %w",err)}
+		var passwordEligible, totpEnabled, oauthOnly sql.NullBool
+		if !rows.Next(){rows.Close();return UserResult{},fmt.Errorf("source authentication eligibility is missing")};if err:=rows.Scan(&passwordEligible,&totpEnabled,&oauthOnly);err!=nil{rows.Close();return UserResult{},fmt.Errorf("read source authentication eligibility: %w",err)};if rows.Next(){rows.Close();return UserResult{},fmt.Errorf("source authentication eligibility is ambiguous")};if err:=rows.Err();err!=nil{rows.Close();return UserResult{},fmt.Errorf("read source authentication eligibility: %w",err)};rows.Close()
+		if !passwordEligible.Valid||!totpEnabled.Valid||!oauthOnly.Valid{return UserResult{},fmt.Errorf("source authentication eligibility is unknown")};if !passwordEligible.Bool || totpEnabled.Bool || oauthOnly.Bool { return UserResult{},fmt.Errorf("source authentication restrictions cannot be preserved") }
 		var email, username, password string; var status int
 		if err:=source.QueryRowContext(ctx,`SELECT COALESCE(email,''), COALESCE(username,''), password, status FROM users WHERE id=$1`,plan.SourceID).Scan(&email,&username,&password,&status);err!=nil{return UserResult{},fmt.Errorf("read source user %d: %w",plan.SourceID,err)}
 		if username==""||password=="" {return UserResult{},fmt.Errorf("source user %d lacks current compatible credential",plan.SourceID)}
