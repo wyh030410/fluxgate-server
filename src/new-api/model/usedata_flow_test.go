@@ -273,15 +273,15 @@ func TestCacheTokenStatsVersionRejectsMixedLegacyBucket(t *testing.T) {
 	require.Equal(t, int64(30), total.CacheReadTokens)
 }
 
-func TestCacheTokenStatsMergesHourlyV1Writes(t *testing.T) {
+func TestCacheTokenStatsMergesHourlyV2Writes(t *testing.T) {
 	truncateTables(t)
 	require.NoError(t, DB.Exec("DELETE FROM quota_data").Error)
 	CacheQuotaDataLock.Lock()
 	CacheQuotaData = make(map[string]*QuotaData)
 	CacheQuotaDataLock.Unlock()
 	for _, params := range []QuotaDataLogParams{
-		{UserID: 1, Username: "new", ModelName: "m", CreatedAt: 3601, CacheReadTokens: 200, CacheTokenDenominator: 1100, CacheTokenStatsVersion: 1},
-		{UserID: 1, Username: "new", ModelName: "m", CreatedAt: 3659, CacheTokenDenominator: 900, CacheTokenStatsVersion: 1},
+		{UserID: 1, Username: "new", ModelName: "m", CreatedAt: 3601, CacheReadTokens: 200, CacheTokenDenominator: 1100, CacheTokenStatsVersion: CacheTokenStatsVersionNormalizedInput},
+		{UserID: 1, Username: "new", ModelName: "m", CreatedAt: 3659, CacheTokenDenominator: 900, CacheTokenStatsVersion: CacheTokenStatsVersionNormalizedInput},
 	} {
 		LogQuotaData(params)
 	}
