@@ -573,6 +573,21 @@ func (s *AuthService) Login(ctx context.Context, email, password string) (string
 	return token, user, nil
 }
 
+// LoginIdentifier preserves email login and adds a narrowly-scoped username
+// path for formally imported NULL-email accounts. If both identifiers resolve
+// to different users, fail closed rather than guessing ownership.
+func (s *AuthService) LoginIdentifier(ctx context.Context, email, identifier, password string) (string, *User, error) {
+	if strings.TrimSpace(identifier) == "" { return s.Login(ctx, email, password) }
+	var byEmail, byUsername *User
+	var emailErr, usernameErr error
+	if strings.TrimSpace(email) != "" { byEmail, emailErr = s.userRepo.GetByEmail(ctx, email) }
+	if repo, ok := s.userRepo.(ImportedUsernameLoginRepository); ok { byUsername, usernameErr = repo.GetImportedByUsername(ctx, identifier) }
+	if byEmail != nil && byUsername != nil && byEmail.ID != byUsername.ID { return "", nil, ErrInvalidCredentials }
+	user := byUsername; if user == nil { user = byEmail }
+	if user == nil { if (emailErr != nil && !errors.Is(emailErr, ErrUserNotFound)) || (usernameErr != nil && !errors.Is(usernameErr, ErrUserNotFound)) { return "", nil, ErrServiceUnavailable }; return "", nil, ErrInvalidCredentials }
+	if !s.CheckPassword(password, user.PasswordHash) { return "", nil, ErrInvalidCredentials }; if !user.IsActive() { return "", nil, ErrUserNotActive }; token, err := s.GenerateToken(ctx,user); if err != nil{return "",nil,fmt.Errorf("generate token: %w",err)};return token,user,nil
+}
+
 // LoginOrRegisterOAuth 用于第三方 OAuth/SSO 登录：
 // - 如果邮箱已存在：直接登录（不需要本地密码）
 // - 如果邮箱不存在：创建新用户并登录

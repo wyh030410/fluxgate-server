@@ -182,6 +182,13 @@ type UserRepository interface {
 	DisableTotp(ctx context.Context, userID int64) error
 }
 
+// ImportedUsernameLoginRepository is deliberately optional so ordinary user
+// repositories do not expand their accepted login identifiers. Implementations
+// must return only NULL-email users bearing a stable cutover source marker.
+type ImportedUsernameLoginRepository interface {
+	GetImportedByUsername(ctx context.Context, username string) (*User, error)
+}
+
 // RegistrationEmailDomainRepository 是生产用户仓储为非白名单域名单账户兜底策略提供的可选能力。
 // 它独立于 UserRepository，避免无关测试桩和服务消费者实现注册专用方法。
 type RegistrationEmailDomainRepository interface {

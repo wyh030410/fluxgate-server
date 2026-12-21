@@ -237,6 +237,16 @@ func (r *userRepository) GetByEmail(ctx context.Context, email string) (*service
 	return out, nil
 }
 
+func (r *userRepository) GetImportedByUsername(ctx context.Context, username string) (*service.User, error) {
+	username = strings.TrimSpace(username)
+	if username == "" { return nil, service.ErrUserNotFound }
+	matches, err := r.client.User.Query().Where(dbuser.UsernameEQ(username), dbuser.EmailIsNil(), dbuser.NotesHasPrefix("new-api:")).All(ctx)
+	if err != nil { return nil, err }
+	if len(matches) == 0 { return nil, service.ErrUserNotFound }
+	if len(matches) != 1 { return nil, fmt.Errorf("imported username is ambiguous") }
+	return userEntityToService(matches[0]), nil
+}
+
 func (r *userRepository) Update(ctx context.Context, userIn *service.User, fields service.UserUpdateFields) error {
 	if userIn == nil {
 		return nil

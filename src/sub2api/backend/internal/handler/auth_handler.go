@@ -75,7 +75,8 @@ type SendVerifyCodeResponse struct {
 
 // LoginRequest represents the login request payload
 type LoginRequest struct {
-	Email                 string `json:"email" binding:"required,email"`
+	Email                 string `json:"email"`
+	Identifier            string `json:"identifier"`
 	Password              string `json:"password" binding:"required"`
 	TurnstileToken        string `json:"turnstile_token"`
 	TencentCaptchaTicket  string `json:"tencent_captcha_ticket"`
@@ -249,7 +250,8 @@ func (h *AuthHandler) Login(c *gin.Context) {
 		return
 	}
 
-	token, user, err := h.authService.Login(c.Request.Context(), req.Email, req.Password)
+	if strings.TrimSpace(req.Email) == "" && strings.TrimSpace(req.Identifier) == "" { response.BadRequest(c, "email or identifier is required"); return }
+	token, user, err := h.authService.LoginIdentifier(c.Request.Context(), req.Email, req.Identifier, req.Password)
 	if err != nil {
 		response.ErrorFrom(c, err)
 		return
