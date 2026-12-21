@@ -1,6 +1,6 @@
 # 旧网址路由归属表（new-api → sub2api T 单网关）
 
-- 现网列取自阶段 1 的只读核对（2026-12-21，`/etc/nginx/sites-enabled/{fluxgate,pool}` 与 `src/new-api/router/*.go`；生产镜像 new-api `usage-costs-843cd08-no11`，sub2api `0.2.26 / 9494105`，仓库源码 `src/sub2api` 为 0.2.25，见 [BASELINE.md](BASELINE.md) 版本四元组）。
+- 现网列取自阶段 1 的只读核对（2026-12-21，`/etc/nginx/sites-enabled/{fluxgate,pool}` 与 `src/new-api/router/*.go`；生产镜像 new-api `usage-costs-843cd08-no11`，sub2api `0.2.26 / 9494105`，仓库源码 `src/sub2api` 也是 0.2.26（提交 `9494105`；只有 VERSION 文件写 0.2.25），见 [BASELINE.md](BASELINE.md) 版本四元组）。
 - 「切流后」一列是候选配置 [`nginx/fluxgate-sub2api.conf`](nginx/fluxgate-sub2api.conf) 的行为，反代目标是新实例 T（`127.0.0.1:18090`，README §10）。**它记录的是候选，不是现网**。
 - **47/47 只是「路由演练通过（契约未验）」**：隔离演练里 `tools/deploy-check/cutover-urls.tsv` 逐条断言了状态码、模式头和关键字，证明 nginx 把每个旧网址送到了表里写的承接方；它**不证明**承接方的接口契约、字段和功能等价。契约是否成立看下面的「契约待验」「联调缺口」和 §5 复验矩阵，单独出证据。
 - 参照：web 盘点 `docs/SUB2API-WEB-CUTOVER-DEPENDENCIES.md` @ `22bdfb3`（PR #34 草稿）；gateway 路由表 `tools/sub2api-cutover/routes.json` @ `38e13c8`（PR #35）。两者都只读引用，未合入本分支。
@@ -63,16 +63,22 @@ nginx 匹配顺序：`=` 精确 → 最长 `^~` 前缀 → 按文件顺序第一
 
 | 路径 | 现网（S-old） | 切流后（T） | 状态 |
 |---|---|---|---|
-| `/` 全部 | 反代 S-old，无 IP 限制、无限流 | 反代 T | 定 |
+| 写法 | 全站反代 S-old，无 IP 限制、无限流 | **路径白名单**（安全 M1）：只有下面列出的路径转给 T，其余一律 404 | 定 |
 | `/api/v1/auth/*` | 无限流 | `limit_req fg_auth`（10 r/min，burst 10）；演练 25 次登录出现 429 | 定 |
 | `/api/v1/admin/*` | 无限流 | `limit_req fg_admin`（5 r/s，burst 20） | 定 |
-| `/v1/*` `/v1beta/*` | 开放（有效 key 即可调用模型） | 固定应答 404 | 定：调用方核对见下 |
+| `/api/v1/` 其余 | 无限流 | `limit_req fg_api`（20 r/s，burst 40） | 定 |
+| `/health`、`/assets/*`、根目录静态文件（`*.svg` `*.ico` `*.png` 等） | 反代 | 反代 T | 定 |
+| SPA 客户端路由（`/`、`/login`、`/admin/*`、`/dashboard`、`/keys`、`/usage`、`/auth/*` 等 27 个首段，取自 `frontend/src/router`） | 反代 | 转给 T 时路径改写成 `/`（不带参数），T 只返回 SPA 首页 | 定：deploy-check 从源码核对，换版本要复验（§5 第 10 项） |
+| `/v1/*` `/v1beta/*` | 开放（有效 key 即可调用模型） | 404 | 定：调用方核对见下 |
+| 根路径模型接口：`/responses` `/chat/completions` `/messages/count_tokens` `/models` `/embeddings` `/images/*` `/videos/*` `/realtime` `/tts` `/stt` `/web_search` `/x_search` `/alpha/search` `/custom-voices` `/contents/generations/tasks` `/v3/*` `/api/v3/*` `/backend-api/codex/*` `/antigravity/*` `/.well-known/oauth-*` | 开放（S-old 0.2.26 注册在根路径，无限流） | 404（不在白名单里） | 定：14 天只读核对 0 次成功调用，见下 |
+| 其余任何路径（扫描路径等） | SPA 兜底 200 | 404 | 定 |
 | `/setup*` | `/setup/status` 匿名 200 | `/setup/status` 保留，其余 404 | 定 |
 | `/register` | 页面可见，注册关闭 | 同左 | 定 |
 | IP 白名单 | 无 | 预留 `include snippets/fluxgate-admin-allow.conf`，样例 [`nginx/fluxgate-admin-allow.conf.example`](nginx/fluxgate-admin-allow.conf.example)；后门是 SSH 隧道 `ssh -N -L 18090:127.0.0.1:18090 fluxgate` 直连 T（不经 nginx，白名单配错也能进） | 待定：所有者确认固定出口 IP 后启用 |
 
 **管理域名调用方核对**（只读，S-old 日志 2026-12-08T08:11Z → 2026-12-21T12:31Z，nginx 日志 2026-12-07 → 12-21；报告 `reports/admin-callers-*.txt`，不含 IP 明文）：
 - 成功的 `/v1` 调用**全部**来自 new-api 的内部 docker 地址（经 channel 1，不走域名）：`POST /v1/messages` 485 次、`GET /v1/models` 2 次。经管理域名从外部来的 `/v1` 只有 7 次，全部 4xx（4 个 IP，5 次浏览器、2 次 curl）；主机本地 3 次 4xx。结论：管理域名的 `/v1` 关闭后没有已知调用方受影响。
+- **根路径模型接口**（安全 M1，只读，2026-12-07 → 12-21 nginx 访问日志 14 份轮转 + S-old 自 2026-12-08 起的 http.access 日志 + S-old `usage_logs` 按 `inbound_endpoint` 汇总；报告 `reports/m1-root-paths-summary.md`，只有汇总）：S-old 14 天 485 条用量全部是 `/v1/messages`，根路径 0 条。nginx 在这些路径族上的 43 次 2xx 全部是扫描器探测（`/v3/.env`、`/live/.env`、`/images/.../cache.php`、`/models/metadata`、`/v3/api-docs` 等），拿到的是约 1 KB 的 SPA 兜底页，不是模型响应。其余是 404/301/429。结论：没有调用方，直接 404，不需要所有者决定。
 - `/api/v1/auth/*` 1985 次浏览器（1 个 IP）+ 2 次 curl；`/api/v1/admin/*` 185 次浏览器（同 1 个 IP）+ 1 次 curl；`/admin*` 页面 24 次浏览器（4 个 IP）+ 2 次 curl。运维入口实际只有一个稳定出口 IP，适合做白名单，但是否固定需所有者确认。
 
 ## 3. 与 web 盘点（22bdfb3）和 gateway routes.json（38e13c8）的逐条对照
@@ -113,7 +119,8 @@ QA 用 PR41 `0d126be` + PR35 `6abc030` 实测的当前结果（2026-12-21）。�
 | 6 | Google OAuth 回调 | `https://fluxgate.tech/oauth/oidc` | 候选 `/oauth/*` 302 → `/login`；T 回调 `/api/v1/auth/oauth/oidc/callback`（契约未验） | 演练：控制台新增 T 回调 → 新旧并存期间两边各登录一次 → 回滚后旧回调仍可用（README §4.4） |
 | 7 | `GET /api/v1/settings/public` | `{success:true, data:{support_contacts:[...]}}` | 经 nginx 到 T：200，但缺 `success` 与 `data.support_contacts` | 经 nginx 请求，断言两个字段存在且 `support_contacts` 与现网 `DESKTOP_PUBLIC_SETTINGS` 一致 |
 | 8 | 导入（G1/G2） | — | 演练用替身 `drill/fake-import.sh` 通过对账（REHEARSAL.md） | gateway 交付正式导入命令后替换 `PIN_IMPORTER_PATH`，在隔离演练重跑 H1/R/G2b，对账全过后关闭 GATE_IMPORTER |
-| 9 | 反向追平（G6） | — | 未交付；T 有业务写入时回滚被拒（演练 E，exit 3） | gateway 交付后接入 `rollback.sh` 的 new_frozen 分支，在隔离演练跑「T 写入后回滚」并对账，再关闭 GATE_REVERSE_TOOL |
+| 9 | 反向追平（G6） | — | 正式工具未交付；`rollback.sh` 的后半段（冻结 T → 工具 → 逐用户对账 → 新基线 → 回滚）已接好，演练 E2 用替身 `drill/fake-reverse.sh` 跑通；没有钉住工具时仍以退出码 3 拒绝（演练 E） | 用正式工具替换 `PIN_REVERSE_TOOL_PATH`/`SHA256`，在隔离演练重跑 E、E2，逐用户对账全过后再关闭 GATE_REVERSE_TOOL |
+| 10 | 根路径模型接口与 SPA 路由（M1） | — | 0.2.26：fluxgate.tech 用 `fluxgate-sub2api-rootapi.conf` 关闭；管理域名白名单；deploy-check 从源码核对 | 最终 SHA 的 `routes/gateway.go`、`routes/mcp.go`、`frontend/src/router` 有新增时 deploy-check 会失败：按新路由更新 rootapi 和白名单，重跑演练 C |
 
 ## 6. 只读核对结论（与上表相关）
 

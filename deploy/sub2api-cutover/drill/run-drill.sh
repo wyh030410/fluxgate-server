@@ -4,6 +4,8 @@
 # and T (new sub2api, target/docker-compose.yml) isolated on 127.0.0.1:18090.
 # Prepare with setup.sh, compose.yml, seed-newapi.sql, sold-seed.sh and t-up.sh.
 # Every experiment prints "RESULT <id> PASS|FAIL <detail>". Synthetic data only.
+# Order: B, P, G4, H1, R, G2b, G7, C, F, G, G2, H, M, E, E2 (round 1), then
+# round 2: L1, D, L2, L3 (19 experiments; REHEARSAL.md §2).
 #   bash run-drill.sh <repo-root>
 set -Euo pipefail
 repo=${1:?repo}
@@ -174,15 +176,18 @@ a2=$(curl -s -o /dev/null -w '%{http_code}' -m 10 --resolve $AR "$AB/api/v1/sett
 tl=$(curl -s -m 15 --resolve $AR "$AB/api/v1/auth/login" -H 'Content-Type: application/json' -d "{\"email\":\"admin@canary.test\",\"password\":\"$(envv "$T_ENV" T_ADMIN_PASSWORD)\"}" | jq -r '.data.access_token // empty' | wc -c)
 result G7 $([ "$a1" = 404 ] && [ "$a2" = 200 ] && [ "$tl" -gt 20 ] && [ "$(ctr_state "$SOLD_CTR")" = "exited restart=no" ] && echo PASS || echo FAIL) "admin host /v1/messages $a1, /api/v1/settings/public $a2, T admin login via admin host $([ "$tl" -gt 20 ] && echo ok || echo failed); S-old $(ctr_state "$SOLD_CTR"); T ports after open: $(docker port "$T_CTR" | tr '\n' ' ')"
 
-echo "== C: URL assertions on fluxgate.tech (route drill; contracts not verified)"
-sh "$repo/tools/deploy-check/cutover-urls.sh" "$B" $R $RV > "$EV/urls.txt"; u=$?
+echo "== C: URL assertions on fluxgate.tech and the admin host (route drill; contracts not verified)"
+sh "$repo/tools/deploy-check/cutover-urls.sh" "$B" "$AB" $R $RV $R $AR > "$EV/urls.txt"; u=$?
 result C $([ $u = 0 ] && echo PASS || echo FAIL) "$(grep -c '^ok' "$EV/urls.txt") ok, $(grep -c '^FAIL' "$EV/urls.txt") failed (urls.txt)"
 
 echo "== F: access log has no query strings"
 curl -s -o /dev/null -m 10 $R $RV "$B/v1/models?key=sk-fgaudit-CANARYCANARY"
 curl -s -o /dev/null -m 10 $R $RV "$B/api/v1/auth/oauth/google/callback?code=CANARYCODE&state=CANARYSTATE"
 curl -s -o /dev/null -m 10 -X POST $R $RV "$B/api/user/epay/notify?sign=CANARYSIGN"
-c=$(grep -c CANARY "$D/nginx/logs/access.log"); result F $([ "$c" = 0 ] && echo PASS || echo FAIL) "CANARY occurrences in access.log: $c"
+fl=$(for i in $(seq 1 15); do curl -s -o /dev/null -w '%{http_code}\n' -m 10 -X POST $R $RV "$B/api/v1/auth/login?key=sk-fgaudit-CANARYLIMIT" -H 'Content-Type: application/json' -d '{}'; done | sort | uniq -c | tr '\n' ' ')
+sleep 1
+c=$(grep -c CANARY "$D/nginx/logs/access.log" || true); ce=$(grep -c CANARY "$D/nginx/logs/error.log" || true)
+result F $([ "$c" = 0 ] && [ "$ce" = 0 ] && echo "$fl" | grep -q ' 429' && echo PASS || echo FAIL) "CANARY occurrences in access.log: $c, in error.log: $ce (after limit_req rejections with ?key=: $fl)"
 
 echo "== G: login rate limit"
 codes=$(for i in $(seq 1 25); do curl -s -o /dev/null -w '%{http_code}\n' -m 10 -X POST $R $RV "$B/api/v1/auth/login" -H 'Content-Type: application/json' -d '{"email":"nobody@canary.test","password":"wrong-password"}'; done | sort | uniq -c | tr '\n' ' ')
@@ -197,11 +202,41 @@ nonce=$(printf '%s' "$hdr" | grep -o "nonce-[^']*" | head -1 | cut -c7-)
 bad_inline=$(grep -o '<script[^>]*>' "$D/login.html" | grep -v 'src=' | grep -vc "nonce=\"$nonce\"" || true)
 result H $([ "$ncsp" = 1 ] && [ -n "$nonce" ] && [ "$bad_inline" = 0 ] && echo PASS || echo FAIL) "one CSP header=$ncsp, nonce-based=$([ -n "$nonce" ] && echo yes || echo no), inline scripts without the nonce=$bad_inline"
 
-echo "== E: rollback after T took business writes (must refuse, stay new_frozen)"
+# Admin edits on T after opening that leave every count equal (security L1): one
+# customer disabled, one key's expiry set. The reverse catch-up must carry both.
+nid2=$(nsql "select id from users where username='drill2'")
+tsql "update users set status='disabled' where notes='new-api:$nid2'" >/dev/null
+tsql "update api_keys set expires_at = date_trunc('second', now()) + interval '30 days' where key='sk-$K3'" >/dev/null
+echo "== E: rollback after T took business writes, no reverse tool pinned (must refuse, stay new_frozen)"
 "$S/rollback.sh" > "$EV/e-rollback.log" 2>&1; rb=$?
 m=$(mode_of_site)
 chg=$(grep -E '^(> |\+[^+])' "$STATE_DIR/t-writes-since-open.diff" 2>/dev/null | sed -E 's/^(> |\+)//' | tr '\n' ' ' | cut -c1-500)
+md=$(curl -s -o /dev/null -w '%{http_code}' -m 10 $R $RV "$B/api/v1/desktop/me"); mu=$(curl -s -o /dev/null -w '%{http_code}' -m 10 $R $RV "$B/api/user/self")
+mp=$(curl -s -o /dev/null -w '%{http_code}' -m 10 -X POST $R $RV "$B/api/stripe/webhook"); mv1=$(curl -s -o /dev/null -w '%{http_code}' -m 10 -X POST $R $RV "$B/v1/messages")
+result M $([ "$md" = 503 ] && [ "$mu" = 404 ] && [ "$mp" = 503 ] && [ "$mv1" = 503 ] && echo PASS || echo FAIL) "maintenance site: /api/v1/desktop/me $md (503 retryable, desktop must not see a permanent 404), /api/user/self $mu, payment callback $mp, /v1/messages $mv1"
 result E $([ $rb = 3 ] && [ "$(hstate)" = new_frozen ] && [ "$m" = maintenance ] && [ "$(ctr_state "$NEWAPI_CTR")" = "exited restart=no" ] && echo PASS || echo FAIL) "rollback exit $rb (3 = refused); state $(hstate); site mode $m; N-old $(ctr_state "$NEWAPI_CTR"); T rows changed since open: $chg"
+
+echo "== E2: rollback second half (M3): reverse catch-up (drill stub), per-user reconciliation, rollback completes"
+hid=$(grep '^handover_id=' "$HRECORD" | cut -d= -f2)
+tnative=$(tsql "select count(*) from usage_logs where request_id like 'client:%'")
+{ echo "PIN_REVERSE_TOOL_PATH=$DR/fake-reverse.sh"; echo "PIN_REVERSE_TOOL_SHA256=$(sha256sum "$DR/fake-reverse.sh" | cut -d' ' -f1)"; } >> "$PINS"
+"$S/rollback.sh" > "$EV/e2-rollback.log" 2>&1; rb=$?
+wait_pre
+A="$STATE_DIR/archive.$hid"
+# balances before the relay check below (that request is charged on N-old)
+bal=$(nsql "select sum(quota + aff_quota) from users where username like 'drill%' and deleted_at is null")
+tbal=$(tsql "select sum(round(balance * 500000))::bigint from users where notes like 'new-api:%' and deleted_at is null and username like 'drill%'")
+st=$(curl -s -o /dev/null -D "$D/h.e2" -w '%{http_code}' -m 30 $R $RV "$B/v1/messages" -H "Authorization: Bearer sk-$K1" -H 'anthropic-version: 2023-06-01' -H 'Content-Type: application/json' -d "$LOADBODY")
+by=$(tr -d '\r' < "$D/h.e2" | grep -qi '^x-oneapi-request-id' && echo N-old || echo other)
+nusers=$(wc -l < "$A/reverse-expected.txt" 2>/dev/null || echo 0)
+rdiff=$([ -e "$A/reverse-reconcile.diff" ] && [ ! -s "$A/reverse-reconcile.diff" ] && echo empty || echo missing-or-nonempty)
+nrev=$(nsql "select count(*) from logs where type=2 and request_id like 'reverse:%'")
+d2=$(nsql "select status from users where username='drill2'"); k3=$(nsql "select (expired_time > extract(epoch from now()))::text from tokens where key='$K3'")
+"$S/rollback.sh" > "$EV/e2-rerun.log" 2>&1; rr=$?
+live=$(ls "$STATE_DIR" | grep -cx 'handover\.record')
+result E2 $([ $rb = 0 ] && [ "$(hstate)" = old_writable ] && [ "$rdiff" = empty ] && [ "$nusers" -ge 3 ] && [ "$nrev" = "$tnative" ] && [ "$d2" = 2 ] && [ "$k3" = true ] \
+  && [ "$bal" = "$tbal" ] && [ "$st" = 200 ] && [ "$by" = N-old ] && [ $rr = 0 ] && [ "$live" = 0 ] && [ -s "$A/reverse.done" ] && [ "$(ctr_state "$T_CTR")" = "exited restart=no" ] && echo PASS || echo FAIL) \
+  "rollback exit $rb, state $(hstate); per-user reconciliation of $nusers customers: diff $rdiff; T charges since opening $tnative = N-old reverse consume logs $nrev; drill customers' N-old quota $bal = T balance units $tbal; disabled-on-T customer N-old status $d2 (2 = disabled); key expiry set on T carried: $k3; relay after rollback $st served by $by; re-run exit $rr (nothing to roll back); live record $live; T $(ctr_state "$T_CTR"), N-old $(ctr_state "$NEWAPI_CTR"), S-old $(ctr_state "$SOLD_CTR")"
 
 echo "== reset for round 2 (destroy T data, reopen N-old + S-old, archive round-1 state)"
 cp -r "$STATE_DIR" "$EV/state-round1"
@@ -213,14 +248,36 @@ echo "round 2 start: T fresh ($(tsql "select count(*) from users") users, $(tsql
 echo "== D: handover, then immediate rollback with no T business write (allowed)"
 "$S/cutover.sh" handover > "$EV/d-handover.log" 2>&1; hc=$?
 hid=$(grep '^handover_id=' "$HRECORD" 2>/dev/null | cut -d= -f2)
+echo "== L1: an admin action on T that leaves every count equal must block a direct rollback"
+nid1=$(nsql "select id from users where username='drill1'")
+tsql "update users set status='disabled' where notes='new-api:$nid1'" >/dev/null
+"$S/rollback.sh" > "$EV/l1-rollback-refused.log" 2>&1; l1rc=$?
+l1d=$(grep -E '^(> |\+[^+])' "$STATE_DIR/t-writes-since-open.diff" 2>/dev/null | sed -E 's/^(> |\+)//; s/\|.*//' | sort -u | tr '\n' ' ')
+l1st=$(hstate)
+tsql "update users set status='active' where notes='new-api:$nid1'" >/dev/null
+result L1 $([ $l1rc = 3 ] && [ "$l1st" = new_frozen ] && [ "$l1d" = "users.fp " ] && echo PASS || echo FAIL) "customer disabled on T (counts and totals unchanged): rollback exit $l1rc (3 = refused), state $l1st, changed watermark lines: $l1d; status restored, rollback below must pass"
 "$S/rollback.sh" > "$EV/d-rollback.log" 2>&1; rb=$?
 wait_pre
 st=$(curl -s -o /dev/null -D "$D/h.d" -w '%{http_code}' -m 30 $R $RV "$B/v1/messages" -H "Authorization: Bearer sk-$K3" -H 'anthropic-version: 2023-06-01' -H 'Content-Type: application/json' -d "$LOADBODY")
 by=$(tr -d '\r' < "$D/h.d" | grep -qi '^x-oneapi-request-id' && echo N-old || echo other)
 arch=$(ls "$STATE_DIR" | grep -c "^handover\.record\.$hid$"); live=$(ls "$STATE_DIR" | grep -cx 'handover\.record')
-dclean=$([ -e "$STATE_DIR/sold-rollback.diff" ] && [ ! -s "$STATE_DIR/sold-rollback.diff" ] && [ -e "$STATE_DIR/newapi-rollback.diff" ] && [ ! -s "$STATE_DIR/newapi-rollback.diff" ] && echo yes || echo no)
+A="$STATE_DIR/archive.$hid"
+dclean=$([ -e "$A/sold-rollback.diff" ] && [ ! -s "$A/sold-rollback.diff" ] && [ -e "$A/newapi-rollback.diff" ] && [ ! -s "$A/newapi-rollback.diff" ] && echo yes || echo no)
 result D $([ $hc = 0 ] && [ $rb = 0 ] && [ "$(hstate)" = old_writable ] && [ "$arch" = 1 ] && [ "$live" = 0 ] && [ "$st" = 200 ] && [ "$by" = N-old ] \
   && [ "$dclean" = yes ] && [ "$(ctr_state "$T_CTR")" = "exited restart=no" ] && echo PASS || echo FAIL) \
   "handover exit $hc; rollback exit $rb; state $(hstate); record archived as handover.record.$hid ($arch), live record $live; S-old and N-old equal their sealed watermarks: $dclean; relay after rollback $st served by $by; N-old $(ctr_state "$NEWAPI_CTR"), S-old $(ctr_state "$SOLD_CTR"), T $(ctr_state "$T_CTR")"
+echo "== L2: stale phase markers after a rollback must not give a false 'handover complete'"
+for p in preflight freeze drain backup import verify open; do touch "$STATE_DIR/phase.$p.done"; done
+"$S/cutover.sh" handover > "$EV/l2-handover.log" 2>&1; l2=$?
+rm -f "$STATE_DIR"/phase.*.done
+result L2 $([ $l2 = 1 ] && [ "$(hstate)" = old_writable ] && grep -q 'not complete' "$EV/l2-handover.log" && [ -z "$(mode_of_site)" ] && echo PASS || echo FAIL) "all phase markers present, state old_writable: handover exit $l2 (1 = refused: $(grep -o 'state is [a-z_]*' "$EV/l2-handover.log" | head -1)); state $(hstate); site still pre-cutover"
+echo "== L3: missing state file or wrong STATE_DIR is refused (never fail open)"
+mv "$HSTATE" "$D/hstate.aside"
+"$S/rollback.sh" > "$EV/l3-rollback.log" 2>&1; l3a=$?
+"$S/cutover.sh" preflight > "$EV/l3-preflight.log" 2>&1; l3b=$?
+l3s=$("$S/cutover.sh" status 2>/dev/null | head -1)
+mv "$D/hstate.aside" "$HSTATE"
+mkdir -p "$D/state-empty"; STATE_DIR="$D/state-empty" "$S/rollback.sh" > "$EV/l3-empty.log" 2>&1; l3c=$?; rm -rf "$D/state-empty"
+result L3 $([ $l3a = 1 ] && [ $l3b = 1 ] && [ "$l3s" = state=missing ] && [ $l3c = 1 ] && [ "$(hstate)" = old_writable ] && echo PASS || echo FAIL) "state file removed (records and archive present): rollback exit $l3a, preflight exit $l3b, status '$l3s'; empty STATE_DIR: rollback exit $l3c; state file restored: $(hstate)"
 cp -r "$STATE_DIR" "$EV/state-round2"
 echo "drill end $(date -u +%FT%TZ)"

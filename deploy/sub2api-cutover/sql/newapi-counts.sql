@@ -19,3 +19,12 @@ select 'logs.type.' || type, count(*)::text from logs group by type order by 1;
 select 'logs.sum_quota_consume', coalesce(sum(quota), 0)::text from logs where type = 2;
 select 'top_ups.status.' || coalesce(status, ''), count(*)::text from top_ups group by status order by 1;
 select 'quota_data.sum_quota', coalesce(sum(quota), 0)::text from quota_data;
+-- Content fingerprints (security L1/M3): md5 over the security-relevant columns of
+-- users and tokens (status, quota, expiry, e-mail, password, group). N-old is sealed
+-- whenever these are compared, so they must not change at all. Hashes only.
+select 'users.fp', coalesce(md5(string_agg(jsonb_build_array(j->'id', j->'username', j->'password', j->'email', j->'role', j->'status', j->'quota',
+  j->'used_quota', j->'aff_quota', j->'group', j->'deleted_at')::text, ',' order by (j->>'id')::bigint)), '-')
+  from (select to_jsonb(t) j from users t) x;
+select 'tokens.fp', coalesce(md5(string_agg(jsonb_build_array(j->'id', j->'user_id', md5(j->>'key'), j->'status', j->'remain_quota', j->'unlimited_quota',
+  j->'used_quota', j->'expired_time', j->'model_limits_enabled', j->'model_limits', j->'group', j->'deleted_at')::text, ',' order by (j->>'id')::bigint)), '-')
+  from (select to_jsonb(t) j from tokens t) x;

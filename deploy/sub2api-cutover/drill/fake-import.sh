@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # DRILL STAND-IN for gateway's importer (GATE_IMPORTER). Not for production.
 # Implements the release-side contract the real tool must meet (README §4.1):
-#  - reads the sealed N-old and S-old databases, writes T only
+#  - reads the sealed N-old and S-old databases (read-only transactions), writes T only
 #  - every imported record carries its source: notes/name 'new-api:<id>',
 #    request_id 's2a-old:<id>' (security G1)
 #  - N-old users -> T users, role always 'user' (G3); balance = (quota+aff_quota)/500000
@@ -17,8 +17,10 @@ set -Eeuo pipefail
 [ "${1:-}" = import ] || { echo "usage: $0 import --state DIR"; exit 64; }
 : "${DOCKER:=docker}" "${NEWAPI_PG:?}" "${SOLD_PG:?}" "${T_PG:?}"
 gid=$(cat /root/drill/t-group-id)
-nq() { $DOCKER exec -i "$NEWAPI_PG" psql -q -U root -d new-api -At -F $'\t' -v ON_ERROR_STOP=1 "$@"; }
-sq() { $DOCKER exec -i "$SOLD_PG" psql -q -U sub2api -d sub2api -At -F $'\t' -v ON_ERROR_STOP=1 "$@"; }
+# Sources are read in read-only transactions (security L11): cutover.sh passes
+# SOURCE_PGOPTIONS='-c default_transaction_read_only=on'.
+nq() { $DOCKER exec -i -e PGOPTIONS="${SOURCE_PGOPTIONS:?}" "$NEWAPI_PG" psql -q -U root -d new-api -At -F $'\t' -v ON_ERROR_STOP=1 "$@"; }
+sq() { $DOCKER exec -i -e PGOPTIONS="${SOURCE_PGOPTIONS:?}" "$SOLD_PG" psql -q -U sub2api -d sub2api -At -F $'\t' -v ON_ERROR_STOP=1 "$@"; }
 tq() { $DOCKER exec -i "$T_PG" psql -q -U sub2api -d sub2api -At -F $'\t' -v ON_ERROR_STOP=1 "$@"; }
 admin_id=$(tq -c "select id from users where role='admin' and deleted_at is null order by id limit 1")
 [ -n "$admin_id" ] || { echo "T has no bootstrap admin"; exit 1; }

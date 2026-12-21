@@ -41,40 +41,46 @@
   - 演练容器和卷在 2026-12-21T12:28:49Z 销毁。
 - S-old 的完整恢复清单（表、外键、顺序、例外项、核对方法）见 [RESTORE-S-OLD.md](RESTORE-S-OLD.md)。
 
-## 2. 交接与回滚演练（T 方案，第 12 轮，15/15 通过）
+## 2. 交接与回滚演练（T 方案，第 16 轮，19/19 通过）
 
-- 运行：2026-12-21T16:12–16:18Z，`bash drill/run-drill.sh <repo>`。准备工作依次是 `setup.sh`、`compose.yml`、`seed-newapi.sql`、`sold-seed.sh`、`t-up.sh`。
-- 证据：[`drill/evidence/run12-*`](drill/evidence/)。包括：
-  - 结果行 `run12-results.txt`
-  - 两轮的发布日志 `run12-release.log`
-  - 两条交接记录
-  - 源快照
-  - 分来源对账 `run12-reconcile.txt`
-  - 47 条网址 `run12-urls.txt`
-  - H1 的逐请求记录 `run12-h1-load.txt`
+- 运行：2026-12-21T17:30–17:35Z，`bash drill/run-drill.sh <repo>`（提交时的候选文件，`artifacts.sha256` 26 项）。准备工作依次是 `setup.sh`、`compose.yml`、`seed-newapi.sql`、`sold-seed.sh`、`t-up.sh`。
+- 证据：[`drill/evidence/run16-*`](drill/evidence/)。包括：
+  - 结果行 `run16-results.txt`（19 行，每个实验一行）
+  - 两轮的发布日志 `run16-release.log`
+  - 两条交接记录（第一轮带 `reverse_*` 追平摘要）
+  - 源快照、分来源对账 `run16-reconcile.txt`
+  - 两个域名的 161 条网址 `run16-urls.txt`
+  - H1 的逐请求记录 `run16-h1-load.txt`
+  - 反向追平和守卫的摘要 `run16-reverse-and-guard.txt`（逐用户账只导出条数和 diff 行数，不导出邮箱和密码的 md5）
   - 每次执行 cutover 和 rollback 的输出
 
-  已脱敏：命中 `password|secret` 的只有「键名 + 长度」行，没有任何值。
-- 演练数据在 2026-12-21T16:19:02Z 销毁：两个 compose 项目 `down -v`（10 个容器、5 个卷、网络全部删除），状态目录、证据原件、演练密钥和演练 CA 一并删除。只保留渲染出来的 nginx 配置和静态站点副本，二者都不含数据。
+  已脱敏：命中 `password|secret` 的只有「键名 + 长度」行和日志里的单词 password；`sk-fgaudit-CANARY…` 是故意放进查询串的假 key。
+- 演练数据在 2026-12-21T17:36:26Z 销毁：两个 compose 项目 `down -v`（10 个容器、5 个卷），状态目录、证据原件、演练密钥和演练 CA 一并删除；17:36:37Z 删除残留的 T 网络（mock 经 `network connect` 接入，`down` 不删它）和 nginx 日志。只保留渲染出来的 nginx 配置和静态站点副本，二者都不含数据。
+- 第 12 轮此前记作「15/15」是笔误：那一轮共 14 个实验，`run12-results.txt` 14 行，全部 PASS。第 13 轮无效（演练前没有重新生成 `artifacts.sha256`，preflight 正确地拒绝了全部交接），第 14 轮 18/19（E2 的检查脚本先发了一次经 N-old 的请求、后读余额，多出 5250 quota；回滚本身正确），修正检查顺序后，第 15 轮 19/19；随后把 `reverse.done` 的字段名改掉（`newapi_caughtup_sha256` 会被 gitleaks 当成 API key），用改后的脚本重跑第 16 轮，19/19，证据取自第 16 轮。
 
-| 实验 | 验证什么 | 第 12 轮结果 |
+| 实验 | 验证什么 | 第 16 轮结果 |
 |---|---|---|
 | B | **停容器不等于刷盘**：在一个批量周期内扣费后立即 `docker stop` | PASS：logs 记账 6000 quota，`users.used_quota` 只变了 0（**丢失 6000**）。所以「改配置、固定 sleep、kill」都不算刷盘 |
 | P | preflight 在没有 PINS、闸门未关闭时拒绝 | PASS：退出码 1，没有留下阶段标记 |
-| G4 | T 在开放前外部不可达 | PASS：<br>• T 只发布 `127.0.0.1:18090`，数据库和 Redis 不发布端口<br>• `ss` 只见回环<br>• bridge 网络的容器连宿主机网关 18090：不通<br>• 从 N-old 的网络解析不到 T 的应用和数据库：不通<br>• 宿主机非回环地址 18090：不通<br>• 启用的 nginx 中没有任何站点引用 18090<br>• `t_isolated` 通过 |
-| H1 | **交接**：两个客户端持续压测；`cutover.sh handover` 在 backup 阶段完成后被 `kill -9`；重跑完成；第三次运行被拒（G5） | PASS：<br>• 第一次退出码 137，停在 `old_frozen`（已完成 preflight、freeze、drain、backup）<br>• 重跑退出码 0；第三次 handover 和单独的 preflight 都返回退出码 2（已完成）<br>• 只有**一条**交接记录（一个 `handover_id`、一个 `new_writable_at`）<br>• N-old、S-old 都是 `exited restart=no`<br>• 请求结果：N-old 应答 152 次 200 = N-old 日志 152 行 = S-old 用量 152 行；T 应答 163 次 200 = T 用量 163 行；维护 503 共 619 次；其他状态码 0<br>• **request_id 交集**：N-old 与 T 为 0，S-old 与 T 为 0<br>• 时间顺序：N-old 最后写入 16:13:11，S-old 最后写入 16:13:12，冻结 16:13:13，`new_writable_at` 16:13:45，T 首次写入 16:13:45<br>• N-old 封存后的账本：logs = used_quota = 额度下降 = token 用量 = 798,000 |
-| R | 分来源对账（verify 阶段的 `reconcile.sh`） | PASS，14 项全部 OK。<br>N-old → T：<br>• 导入用户 3、启用 key 3<br>• 余额增量 298.388 = N-old (quota+aff)/500000<br>• 负余额 0；冻结余额、累计充值增量 0<br>S-old → T：<br>• 历史用量 175 条 = S-old `usage_logs`<br>• 去重表、去重归档、计费流水、订阅、支付订单的新增行都是 0<br>其他：<br>• T 管理员 1 = S-old 管理员 1<br>• `users_pw_backup` 不存在 |
-| G2b | 逐用户：T 余额 + 开放后在 T 上的扣费 = N-old 封存时的 (quota+aff)/500000 | PASS：3 个导入用户逐一相等，0 个不同。开放后 T 上的扣费为 2 个用户、163 行、1.7115 美元；历史 175 行挂在 T 管理员名下，不产生扣费 |
-| G7 | 开放后管理域名指向 T，管理域名的 `/v1` 关闭，S-old 已停 | PASS：管理域名 `/v1/messages` 返回 404；`/api/v1/settings/public` 返回 200（由 T 应答）；T 管理员经管理域名登录成功；S-old `exited restart=no`；T 端口仍只在回环 |
-| C | 切流后 47 条网址 | PASS：47/47（**路由演练通过，契约未验**，见 ROUTES.md） |
-| F | 访问日志不带查询串 | PASS：带 `CANARY` 的查询串在 access.log 中出现 0 次 |
-| G | fluxgate.tech 登录限流 | PASS：25 次登录中 17 次 429（8 次 401） |
+| G4 | T 在开放前外部不可达 | PASS：T 只发布 `127.0.0.1:18090`；数据库和 Redis 不发布端口；`ss` 只见回环；bridge 容器、N-old 网络、宿主机非回环地址都连不上；启用的 nginx 没有引用 18090；`t_isolated` 通过 |
+| H1 | **交接**：两个客户端持续压测；`cutover.sh handover` 在 backup 之后被 `kill -9`；重跑完成；第三次被拒（G5） | PASS：<br>• 第一次退出码 137，停在 `old_frozen`（已完成 preflight、freeze、drain、backup）；重跑 0；第三次 handover 和单独的 preflight 都是 2<br>• 只有**一条**交接记录（一个 `handover_id`、一个 `new_writable_at`）；N-old、S-old 都是 `exited restart=no`<br>• N-old 应答 167 次 200 = N-old 日志 167 行 = S-old 用量 167 行；T 应答 164 次 200 = T 用量 164 行；维护 503 共 1061 次；其他 0<br>• **request_id 交集**：N-old 与 T 为 0，S-old 与 T 为 0<br>• 时间顺序：N-old 最后写入 17:30:59、S-old 17:31:00 ≤ 冻结 17:31:01 < `new_writable_at` 17:31:57 ≤ T 首次写入 17:31:58<br>• N-old 封存账本：logs = used_quota = 额度下降 = token 用量 = 876,750 |
+| R | 分来源对账（verify 阶段的 `reconcile.sh`） | PASS，14 项全部 OK：导入用户 3、启用 key 3；余额增量 298.2305 = N-old (quota+aff)/500000；负余额 0；冻结余额、累计充值增量 0；历史用量 190 条 = S-old；去重表、去重归档、计费流水、订阅、支付订单新增 0；T 管理员 1 = S-old 管理员 1；`users_pw_backup` 不存在。导入后 N-old、S-old 与封存水位逐行相同（L11） |
+| G2b | 逐用户：T 余额 + 开放后在 T 上的扣费 = N-old 封存时的 (quota+aff)/500000 | PASS：3 个导入用户逐一相等。开放后 T 上的扣费 2 个用户、164 行、1.722 美元；历史 190 行挂在 T 管理员名下，不产生扣费 |
+| G7 | 开放后管理域名指向 T，管理域名的 `/v1` 关闭，S-old 已停 | PASS：管理域名 `/v1/messages` 404；`/api/v1/settings/public` 200（T 应答）；T 管理员经管理域名登录成功；S-old `exited restart=no` |
+| C | 切流后两个域名的全部网址（`cutover-urls.tsv`） | PASS：161/161。含：new-api 管理接口 31 条和 `/api/uptime/status`、`/api/perf-metrics*` 都是 404；`/v1beta/models?key=`、`/v1/realtime` 401；fluxgate.tech 上 30 条根路径模型接口 404（M1）；管理域名白名单 47 条（SPA、静态文件、`/health`、`/setup/status`、`/api/v1/*` 放行，`/v1`、根路径模型接口、扫描路径 404）；两个域名的 CSP 头带 nonce（L6）。**路由演练通过，契约未验** |
+| F | 日志不带查询串（L7） | PASS：带 `CANARY` 的查询串在 access.log 和 error.log 中都是 0 次；其中 15 次带 `?key=` 的登录请求有 8 次被 `limit_req` 拒绝（429），error.log 也没有记录 |
+| G | fluxgate.tech 登录限流 | PASS：25 次全部 429（F 已经用掉了配额） |
 | G2 | 管理域名登录限流 | PASS：25 次全部 429 |
-| H | CSP | PASS：只有一个 CSP 头，基于 nonce，不带 nonce 的内联脚本为 0。sub2api 自带的 CSP 允许第三方脚本域，交所有者和安全决定（README §9-11） |
-| E | T 有业务写入后回滚必须拒绝（G6） | PASS：<br>• 回滚退出码 3，状态停在 `new_frozen`，站点保持维护，N-old 仍封存<br>• 守卫列出的变化：`usage_logs` +163、`usage_billing_dedup` +163、余额合计下降<br>• 反向追平工具未交付，所以这里只能停住（README §4.7） |
-| D | 第二轮：T 重置后重新交接，然后在 T 没有业务写入时直接回滚 | PASS：<br>• handover 退出码 0，rollback 退出码 0，状态回到 `old_writable`<br>• 交接记录归档为 `handover.record.<id>`，没有活动记录<br>• S-old、N-old 与各自的封存水位一致<br>• 回滚后经 fluxgate.tech 调用返回 200，由 N-old 应答<br>• T `exited restart=no`，S-old、N-old 恢复原重启策略 |
+| H | CSP | PASS：只有一个 CSP 头，基于 nonce，不带 nonce 的内联脚本为 0。第三方脚本域交所有者和安全决定（README §9-11） |
+| M | 冻结期间的维护站点（I1c） | PASS：`/api/v1/desktop/me` 503（可重试，桌面端不会看到永久性的 404）；`/api/user/self` 404；支付回调 503；`/v1/messages` 503 |
+| E | T 有业务写入、**没有钉住反向追平工具**时，回滚必须拒绝（G6） | PASS：退出码 3，状态停在 `new_frozen`，站点保持维护，N-old 仍封存。守卫列出的变化：`usage_logs` +164、`usage_billing_dedup` +164、余额合计下降，以及 `users.fp`、`api_keys.fp`（开放后在 T 上停用了 1 个客户、改了 1 个 key 的到期） |
+| E2 | **回滚后半段**（M3）：在 E 的状态上钉住替身工具 `drill/fake-reverse.sh`，再运行 `rollback.sh` | PASS：<br>• 退出码 0，状态 `old_writable`，没有活动记录，交接文件移到 `archive.<id>/`<br>• 逐用户对账 3 个客户，`reverse-reconcile.diff` 为空（余额、状态、启用 key 和到期、密码、开放后扣费）<br>• T 开放后的扣费 164 次 = N-old 的追平消费日志 164 条<br>• 演练客户在 N-old 的 quota 合计 148,254,250 = T 余额折算 148,254,250<br>• 在 T 上停用的客户在 N-old 状态为 2（停用）；在 T 上设置的 key 到期已带回<br>• 回滚后经 fluxgate.tech 调用 200，由 N-old 应答；再次运行 `rollback.sh` 返回 0「没有可回滚的」<br>• T `exited restart=no`，N-old、S-old 恢复原重启策略 |
+| L1 | 第二轮：交接后在 T 上只停用 1 个客户（计数和合计都不变），直接回滚必须拒绝 | PASS：退出码 3，状态 `new_frozen`，变化的水位行只有 `users.fp`；恢复该客户状态后，下面 D 的回滚通过（登录、`updated_at` 不计入指纹） |
+| D | 第二轮：T 重置后重新交接，在 T 没有业务写入时直接回滚 | PASS：handover 0，rollback 0，状态 `old_writable`；交接记录归档为 `handover.record.<id>`；S-old、N-old 与封存水位一致（含内容指纹）；回滚后经 fluxgate.tech 调用 200，由 N-old 应答；T `exited restart=no` |
+| L2 | 回滚后人为放回全部阶段标记，再运行 `cutover.sh handover` | PASS：退出码 1（「state is old_writable … not complete」），状态不变，站点仍是切流前配置；不再打印「complete」 |
+| L3 | 删掉状态文件（记录和归档还在）；以及指向一个空的 `STATE_DIR` | PASS：rollback 1、preflight 1、`status` 显示 `state=missing`；空 `STATE_DIR` 上 rollback 1（不会说「没有可回滚的」）；状态文件放回后为 `old_writable` |
 
-第 9–11 轮是 T 方案的调试轮，日志在 `F:\fluxgate-build-tmp\cutover-95\reports\drill-run{9,10,11}.log`，暴露的问题见 §3 第 9–13 条。第 8 轮是旧方案（导入现网 S-old 库），该方案已被否决，证据 `drill/evidence/run8-*` 只作历史保留。
+第 9–11 轮是 T 方案的调试轮，日志在 `F:\fluxgate-build-tmp\cutover-95\reports\drill-run{9,10,11}.log`，暴露的问题见 §3 第 9–13 条；第 13、14 轮见上，问题见 §3 第 14–18 条。第 12 轮的证据 `drill/evidence/run12-*` 保留作对照。第 8 轮是旧方案（导入现网 S-old 库），该方案已被否决，证据 `drill/evidence/run8-*` 只作历史保留。
 
 ## 3. 演练中发现并已修进脚本的问题
 
@@ -91,11 +97,16 @@
 11. **（T 方案）sub2api 开启 URL allowlist 后拒绝 http 上游**（`invalid url scheme: http`）。处理：演练 mock 改为 https，用一次性演练 CA；生产 T 不受影响。
 12. **（T 方案）T 的网络里解析不到 mock**：mock 接入 T 的网络时缺少别名。处理：`docker network connect --alias mock-upstream`。只影响演练。
 13. **（演练导入替身）**：`docker exec -i` 吞掉了 `while read` 循环的输入，只导入了第一个用户；`insert … returning` 在 `psql -At` 下多输出一行命令标签。处理：循环内的调用加 `</dev/null`，psql 加 `-q`。**导入契约要求 gateway 的正式工具也做到幂等，并在演练里以 R、G2b 证明**。
+14. **（安全复核 PR41 后）同一次交接的旧文件会被下一次交接沿用**：`p_drain` 在 `sold-sealed.txt` 已存在时不重写，回滚后再次交接会拿上一轮的 S-old 封存水位做比对。处理：回滚成功后把这次交接的所有文件移到 `archive.<handover_id>/`，状态目录只留状态、记录和发布日志。
+15. **两个文件里有一个 GBK 字节**（`pool.hardened.conf`、`check.sh` 的「§」）：只影响注释，但不是合法 UTF-8。处理：改成 UTF-8，deploy-check 新增「套件内所有文件都是合法 UTF-8」的检查（用往返比对，因为演练机的 musl `iconv` 遇到非法字节不报错）。
+16. **第 13 轮无效**：改了候选文件后没有重新生成 `artifacts.sha256`，preflight 以「candidate artifact hash mismatch」拒绝了全部交接，后续实验连锁失败。这正是 preflight 该做的事；处理：每次改候选文件后先跑 `manifest.sh` 和 deploy-check，再跑演练。
+17. **第 14 轮 E2 的检查顺序**：先发了一次经 N-old 的调用（N-old 记账 5250 quota），再读演练客户的余额合计，于是和 T 的折算差 5250。逐用户对账本身为空（正确）。处理：先读余额、再发调用。
+18. **删除演练数据时残留 T 的网络**：mock 经 `docker network connect` 接入 T 的网络，`compose down` 不会删除仍被外部容器接入过的网络。处理：销毁脚本最后单独 `docker network rm`，并清空 nginx 日志。
 
 ## 4. 演练覆盖不到的部分（需要在 gateway 交付后补演）
 
 - **正式导入命令**（`GATE_IMPORTER`）：演练用的是替身。gateway 交付后，替换 `PIN_IMPORTER_PATH` 和 sha256，重跑 H1、R、G2b。在拿到这份证据前，闸门保持阻塞。
-- **反向追平**（`GATE_REVERSE_TOOL`）：工具未交付。交付后在 E 的状态（`new_frozen`，T 有写入）上接着跑回放和对账。在拿到证据前保持阻塞。
+- **反向追平**（`GATE_REVERSE_TOOL`）：正式工具未交付。`rollback.sh` 的后半段已接好，演练 E2 用替身 `drill/fake-reverse.sh` 跑通。替身不覆盖有限额 key 的剩余额度、订阅、支付订单、充值、兑换码、邀请账本和「在 T 上注册的用户」之外的身份绑定；正式工具交付后替换 `PIN_REVERSE_TOOL_PATH` 和 sha256，重跑 E、E2。在拿到这份证据前，闸门保持阻塞。
 - **上游 OAuth 在 T 上重新授权**：演练用 apikey 类型的 mock 账号代替，生产由所有者在 T 的管理端操作（README §4.6）。
 - **管理员合规确认**：演练里用的是只限演练的 fixture（`lib-drill.sh` 的 `s2_fixture_compliance`）；生产 T 须由所有者本人确认。
 - **Google 回调新增 → 并存 → 恢复**：需要测试用 OAuth 客户端和所有者的控制台操作（README §4.5）。

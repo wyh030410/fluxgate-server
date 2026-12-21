@@ -27,6 +27,8 @@ need() { isdone "$1" || die "phase $1 has not completed"; }
 
 p_preflight() {
   [ "$(hstate)" = old_writable ] || die "handover state is $(hstate); preflight only runs before the handover"
+  # First handover in this STATE_DIR: write the state explicitly (L3).
+  [ -e "$HSTATE" ] || { printf 'old_writable\n' > "$HSTATE.tmp" && mv -f "$HSTATE.tmp" "$HSTATE"; log "handover state initialised: old_writable"; }
   . "$PINS"
   # 1. baseline: anything drifted since review blocks the release (README §3)
   test "$($DOCKER inspect -f '{{.Image}}' "$NEWAPI_CTR")" = "$PIN_NEWAPI_IMAGE_ID" || die "N-old image drifted"
@@ -52,6 +54,9 @@ p_preflight() {
   done
   test "$($SUDO stat -c %a "$T_ENV")" = 600 || die "T .env is not 0600"
   $DOCKER inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$T_CTR" | grep -qx 'SECURITY_URL_ALLOWLIST_ENABLED=true' || die "T URL allowlist is off"
+  # L4: T bills (standard mode; simple mode skips billing) and sends its own CSP
+  $DOCKER inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$T_CTR" | grep -qx 'RUN_MODE=standard' || die "T RUN_MODE is not standard"
+  $DOCKER inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$T_CTR" | grep -qx 'SECURITY_CSP_ENABLED=true' || die "T CSP is not enabled"
   # 6. G4: T unreachable from outside and unused so far
   t_isolated || die "T is not isolated (G4)"
   done_ preflight
@@ -107,8 +112,18 @@ p_import() {
   # Importer contract (gateway, README §4.1): reads the sealed N-old and S-old
   # databases read-only, writes T only; excludes users_pw_backup; history usage
   # as records without billing (G2); idempotent on re-run (keyed by source ID).
+  # L11: every source connection uses SOURCE_PGOPTIONS (read-only transactions;
+  # `docker exec -e PGOPTIONS=...`), and both sources are proven unchanged after.
   NEWAPI_PG=$NEWAPI_PG SOLD_PG=$SOLD_PG T_PG=$T_PG T_CTR=$T_CTR DOCKER="$DOCKER" \
+  SOURCE_PGOPTIONS='-c default_transaction_read_only=on' \
     "$PIN_IMPORTER_PATH" import --state "$STATE_DIR" | tee "$STATE_DIR/import.out"
+  nb() { grep -E '^(users|tokens|logs|top_ups)\.' "$1"; }
+  sb() { grep -E '^(users|api_keys|usage_logs|usage_billing_dedup|groups|accounts)\.|^table\|' "$1"; }
+  diff <(nb "$STATE_DIR/newapi-sealed.txt") <(newapi_sql < "$SQL_DIR/newapi-counts.sql" | nb /dev/stdin) > "$STATE_DIR/newapi-post-import.diff" \
+    || die "L11: N-old changed during the import (newapi-post-import.diff)"
+  diff <(sb "$STATE_DIR/sold-sealed.txt") <(sold_sql < "$SQL_DIR/sub2api-counts.sql" | sb /dev/stdin) > "$STATE_DIR/sold-post-import.diff" \
+    || die "L11: S-old changed during the import (sold-post-import.diff)"
+  log "L11: N-old and S-old unchanged by the import"
   done_ import
 }
 p_verify() {
@@ -138,6 +153,7 @@ p_open() {
 }
 
 take_lock
+[ "$phase" = status ] || state_sane || die "handover state is not trustworthy (L3); refusing"
 # Done = T is the writer AND the sites point to it. new_writable without
 # phase.open.done means a kill between the state change and the site switch:
 # only "open" (or "handover") may run then, to finish the switch.
@@ -157,6 +173,8 @@ case "$phase" in
     for p in preflight freeze drain backup import verify open; do
       if isdone "$p"; then log "phase $p already done, skipping"; else "p_$p"; fi
     done
+    # L2: never report success from stale markers; the state must agree.
+    [ "$(hstate)" = new_writable ] && isdone open || die "handover loop ended but state is $(hstate) (stale phase markers?); not complete"
     log "handover complete: only T is writable" ;;
   status)
     echo "state=$(hstate)"; cat "$HRECORD" 2>/dev/null || true; ls "$STATE_DIR" | grep '^phase\.' || true ;;

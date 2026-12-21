@@ -20,9 +20,9 @@
 | [RESTORE-S-OLD.md](RESTORE-S-OLD.md) | S-old 恢复清单（脱敏） |
 | `target/` | T 的 compose 和 `.env.example`（只有键名） |
 | `scripts/` | `cutover.sh`（分阶段、可续跑）、`drain-proof.sh`、`backup-db.sh`、`restore-drill.sh`、`reconcile.sh`、`rollback.sh`、`switch-site.sh`、`lib.sh` |
-| `nginx/` | 候选 nginx：`fluxgate-sub2api.conf`（切流后）、`fluxgate-maintenance.conf`（冻结）、`pool.hardened.conf` / `pool.maintenance.conf`（管理域名）、`fluxgate-limits.conf`、snippets、`fluxgate-admin-allow.conf.example` |
-| `sql/` | 只输出计数和合计的对账 SQL，不输出行和个人信息 |
-| `drill/` | 本地隔离演练（compose、种子数据、导入替身、`run-drill.sh`、脱敏证据） |
+| `nginx/` | 候选 nginx：`fluxgate-sub2api.conf`（切流后）、`fluxgate-maintenance.conf`（冻结）、`pool.hardened.conf` / `pool.maintenance.conf`（管理域名）、`fluxgate-limits.conf`、snippets（含 `fluxgate-sub2api-rootapi.conf`）、`fluxgate-admin-allow.conf.example` |
+| `sql/` | 只输出计数、合计和内容指纹（md5）的对账 SQL，以及回滚后半段的逐用户账（邮箱只以 md5 出现），不输出行和个人信息 |
+| `drill/` | 本地隔离演练（compose、种子数据、导入替身 `fake-import.sh`、反向追平替身 `fake-reverse.sh`、`run-drill.sh`、脱敏证据） |
 | `PINS.env.example` | 发布时钉死的提交号、镜像、导入工具 hash、阻塞闸门 |
 | `baseline/live-files.sha256` | 现网 nginx 和静态文件 hash，preflight 时复核 |
 | `artifacts.sha256` | 本目录候选文件的 hash，preflight 时复核；`tools/deploy-check/check.sh` 也会检查 |
@@ -42,6 +42,7 @@
 4. 窗口前 24 小时内做过一次备份和恢复演练，计数一致（§8）。
 5. T 已按 §7 第 0 步就位：所有者本人完成 T 的管理员合规确认，上游账号已在 T 上重新授权，T 隔离检查通过。
 6. 回滚窗口内值守的人和时长已确定（所有者）。
+7. 管理域名的运维 IP 白名单（`pool.hardened.conf` 里注释掉的 `include snippets/fluxgate-admin-allow.conf;`）已按所有者的决定处理：要么填好地址并取消注释、`nginx -t` 通过，要么所有者书面确认不启用（§9-4，安全 L8）。在此之前管理域名只靠登录限流和路径白名单（§4.8）。
 
 所有者停止点（遇到就停下，报给协调者，不自行决定）：
 - 对账不一致（任一来源）
@@ -59,7 +60,7 @@
 | 本目录 | `PIN_CUTOVER_COMMIT` + `artifacts.sha256` | 本 PR 合入后的提交 |
 | T 的镜像 | `T_SUB2API_IMAGE`（digest）+ `PIN_T_IMAGE_ID` | 待 gateway 交付和验收（BASELINE.md §5 的第 4 项） |
 | 导入工具 | `PIN_IMPORTER_PATH` + `PIN_IMPORTER_SHA256` | 待 gateway 交付 |
-| 反向追平工具 | 同上（`GATE_REVERSE_TOOL`） | 待 gateway 交付 |
+| 反向追平工具 | `PIN_REVERSE_TOOL_PATH` + `PIN_REVERSE_TOOL_SHA256`（`GATE_REVERSE_TOOL`） | 待 gateway 交付；演练用 `drill/fake-reverse.sh` 替身（§5.2） |
 | 现网镜像 | `PIN_NEWAPI_IMAGE_ID` / `PIN_SOLD_IMAGE_ID` | 见 BASELINE.md §1 |
 
 不引入任何视觉改版分支。发布前确认 main 上没有，如果有，停下并报告。
@@ -68,6 +69,8 @@
 
 - 所有脚本都以 `ubuntu`（非 root）在主机上运行，需要提权的命令统一走 `sudo -n`（`lib.sh` 的 `SUDO`）。共用发布锁 `/home/ubuntu/staging/fluxgate-new-api-release.lock`，同一时刻只有一个发布在跑。
 - 导入工具在主机上以一次性容器运行：读 N-old 和 S-old（都已封存）用**只读**连接，只写 T。不在主机上编译，只传 gateway 构建好、钉了 hash 的产物。
+  - 只读的落实（安全 L11）：`cutover.sh import` 给导入工具传 `SOURCE_PGOPTIONS='-c default_transaction_read_only=on'`，工具对两个来源的每个连接都必须带上（`docker exec -e PGOPTIONS=…`，演练替身照此实现）。这是契约，不能阻止工具自己 `SET` 回去，所以导入后再**证明**：N-old 和 S-old 的计数、合计和内容指纹与封存水位逐行相同（`newapi-post-import.diff`、`sold-post-import.diff` 为空），否则 import 失败。
+  - 如果 gateway 的正式工具改用独立的只读数据库角色，需要在两个来源库上建角色，这是对封存库的写操作，须所有者批准后在窗口前做，并在发布日志记录。
 - T 的 `.env`（`/home/ubuntu/sub2api-t/.env`，0600）只含 T 自己生成的密钥：数据库和 Redis 密码、`JWT_SECRET`（T 自己生成，**不复用** S-old 的 `security_secrets`）、TOTP 加密密钥、管理员初始密码。preflight 只记录长度。
 - 生产主机只有 2 核、3.8 GB 内存、没有交换分区。dump 用 `nice -n19` 和 `ionice -c3`，不在高峰做。T 的资源估算见 §10.4。
 
@@ -79,7 +82,7 @@
 - `artifacts.sha256` 全部匹配
 
 人工复核：
-- **版本四元组**（BASELINE.md §5）：源码提交、上游标签、VERSION 文件、候选 digest。现网 S-old 是 0.2.26（`9494105`），仓库 `src/sub2api` 是 0.2.25。gateway 说明候选与 0.2.26 的差异（迁移、配置项、默认值）。
+- **版本四元组**（BASELINE.md §5）：源码提交、上游标签、VERSION 文件、候选 digest。现网 S-old 是 0.2.26；仓库 `src/sub2api` 的提交 `9494105` 就是上游标签 v0.2.26，只有其中的 `VERSION` 文件仍写 0.2.25（上游未更新该文件）。候选 digest 待 gateway 交付，gateway 说明候选与 0.2.26 的差异（迁移、配置项、默认值）。
 - 切流前在主机上再做一次 `sha256sum -c baseline/live-files.sha256`。任何人改过的文件都要先说明来由，再重做基线。
 
 ## §4 写入权交接（G5）、隔离（G4）、回滚追平（G6）
@@ -98,13 +101,18 @@ old_frozen   → old_writable                         开放前放弃（rollback
 
 - 交接记录 `$STATE_DIR/handover.record` 在第一次进入 `old_frozen` 时创建一次（`handover_id`、`started_at`、`operator`），到 `new_writable` 追加 `new_writable_at`，**从不重写**。回滚后追加 `rolled_back_at` 并改名为 `handover.record.<id>` 归档；再次交接是新的记录。
 - `cutover.sh handover` 依次执行 preflight → freeze → drain → backup → import → verify → open，已完成的阶段跳过，所以**中途被杀可以直接重跑**。状态已是 `new_writable` 时，任何阶段都以退出码 2「已完成」拒绝。演练 H1：第一次在 backup 之后 `kill -9`，重跑完成，第三次退出码 2，只有一条记录。
+- `handover` 结束时再断言状态是 `new_writable` 且 open 已完成，否则以退出码 1 失败，不打印「complete」（安全 L2）。回滚时先删阶段标记、再推进到 `old_writable`，所以被杀在两步之间也不会留下「状态 old_writable + 全部阶段标记」的组合。演练 L2：人为放回全部标记后，`handover` 退出码 1，状态不变。
+- **不放行缺失的状态**（安全 L3）：状态文件不存在时，只有在 `$STATE_DIR` 里也没有任何交接痕迹（记录、归档、阶段标记、开放水位）时才视为 `old_writable`，首次 preflight 会显式写入；有痕迹而缺状态文件时 `hstate` 返回 `missing`，cutover 和 rollback 都拒绝。rollback 还要求状态文件存在（`STATE_DIR` 指错时不会说「没有可回滚的」）。演练 L3。
+- 回滚完成后，这次交接的所有文件（水位、封存快照、diff、追平结果）移到 `$STATE_DIR/archive.<handover_id>/`，下一次交接从全新的水位开始（避免 drain 沿用上一次的 `sold-sealed.txt`）。
 
 ### §4.2 交接各阶段
 
 - **切流前**：N-old 是唯一的余额写入方。S-old 只经 N-old 的 channel 1 记用量（不是独立账本）。T 隔离（§4.4），不接受业务写入：支付渠道 0、有效优惠码 0（preflight 检查）。只有导入工具写 T。
 - **冻结**（`freeze`）：fluxgate.tech 和管理域名都切到维护配置。
-  - 全部入口返回 503，带 `Retry-After: 600` 和 `X-Fluxgate-Mode: maintenance`。
-  - 支付回调返回**可重试**的 503，**不返回 404**（现网支付配置为 0，§4.5）。
+  - 模型 API、登录页、控制台和其余入口返回 503，带 `Retry-After: 600` 和 `X-Fluxgate-Mode: maintenance`。
+  - `/api/v1/*`（new-api 的桌面接口和 `settings/public`）同样返回可重试的 503：404 可能被桌面端当成永久错误而让用户掉线（安全 I1c，演练 M）。
+  - 其余 `/api/*` 返回 **404** JSON：维护配置引入 `fluxgate-retired.conf`，它的 `/api/` 兜底对退役的 new-api 网页接口生效，与切流后一致。冻结期间任何 API 都不可写。静态页面和下载照常。
+  - 支付回调返回**可重试**的 503，**不返回 404**（retired.conf 里单独列出，现网支付配置为 0，§4.5）。管理域名整站 503。
 - **排空、刷盘证明与封存**（`drain`）：
   - N-old（`drain-proof.sh`）：
     1. 确认维护模式已生效。
@@ -129,10 +137,11 @@ old_frozen   → old_writable                         开放前放弃（rollback
 - **开放**（`open`）：
   1. 最后一次隔离检查。
   2. T 的在途 Redis 键为 0。
-  3. 写开放水位 `t-open-watermark.txt`。
-  4. fluxgate.tech 切到 `fluxgate.sub2api`，管理域名切到 `pool.hardened`（都反代 T）。
-  5. 状态 `old_frozen → new_writable`。
+  3. 写开放水位 `t-open-watermark.txt`（计数、合计和内容指纹，§5.1）。
+  4. 状态 `old_frozen → new_writable`（先改状态，后切流量；两步之间被杀，重跑 open 只补切站点）。
+  5. fluxgate.tech 切到 `fluxgate.sub2api`，管理域名切到 `pool.hardened`（都反代 T），连续 5 次探测都是新模式才算生效。
   6. 复查 T 的端口仍只在回环上。
+- preflight 还断言 T 容器的 `RUN_MODE=standard`（计费开启）和 `SECURITY_CSP_ENABLED=true`（安全 L4、L6）；compose 里两者固定，deploy-check 静态断言。
 - 有剩余额度、仍然有效的**有限额 key** 如果不能等价迁移，就推迟切流（`GATE_LIMITED_KEYS`）。现网 36 个 key 全部是 `unlimited_quota=true`，有限额 key 为 0，但开窗时要复查。
 
 ### §4.3 基线复核（漂移即暂停）
@@ -148,7 +157,7 @@ T 只在 `127.0.0.1:18090` 发布一个端口；数据库和 Redis 不发布端�
 - 开放前：`nginx -T` 里没有任何启用的站点指向 18090
 - 开放前：T 自己的访问日志里没有回环和 docker 网段以外的客户端
 
-外部探测（演练 G4，生产窗口前照做一次）：从 bridge 网络的容器连宿主机网关的 18090、从 N-old 的网络解析 T 的容器名、从宿主机非回环地址连 18090，都必须不通。DNS：fluxgate.tech 和 sub2api.fluxgate.tech 都解析到 52.196.145.150，没有任何指向 T 的记录（阶段 1 只读核对）。
+外部探测（演练 G4，生产窗口前照做一次）：从 bridge 网络的容器连宿主机网关的 18090、从 N-old 的网络解析 T 的容器名、从宿主机非回环地址连 18090，都必须不通。DNS：fluxgate.tech 和 sub2api.fluxgate.tech 都解析到生产主机的同一个公网地址，没有任何指向 T 的记录（阶段 1 只读核对）。
 
 ### §4.5 支付和 OAuth 回调
 
@@ -175,7 +184,17 @@ Google 回调**新增 → 并存 → 恢复**（控制台由所有者维护，re
 
 - **T 第一次业务写入之前**：可以直接回滚（§5.1）。
 - **之后**：不得从备份覆盖。只能把 T 上的增量按**稳定事件 ID 去重**回放到 N-old。反向追平工具由 gateway 提供。
-- **反向追平工具未就绪是切流的阻塞项**（`GATE_REVERSE_TOOL`）。工具交付后接入 `rollback.sh` 的 `new_frozen` 分支，并在隔离演练里跑「T 有写入后回滚」。占位：工具提交号和 sha256；事件 ID 规则；回放顺序；幂等证明；演练记录。
+- **反向追平工具未就绪是切流的阻塞项**（`GATE_REVERSE_TOOL`）。`rollback.sh` 的接入已完成（§5.2）：钉住 `PIN_REVERSE_TOOL_PATH` 和 `PIN_REVERSE_TOOL_SHA256` 就会调用，演练 E2 用替身跑通。正式工具交付时补：提交号和 sha256；事件 ID 规则；回放顺序；幂等证明；在演练 E2 上的运行记录。
+
+### §4.8 切流后对外开放的路径（安全 M1、L5、L6、L7）
+
+sub2api 0.2.26 除了 `/v1`、`/v1beta` 以外，还在根路径注册了一批模型接口（`routes/gateway.go` 的 rootRoute 别名、`/v3` 和 `/api/v3` 前缀、`/backend-api/codex`、`/antigravity`，`routes/mcp.go` 的 `/.well-known/oauth-*`）。2026-12-21 只读核对生产最近 14 天（nginx 访问日志和 S-old 的 http.access 日志，只看汇总）：这些路径**没有一次成功的外部调用**。S-old 14 天 485 条用量全部来自 `/v1/messages`；nginx 的 43 次 2xx 全是扫描器探测（`/v3/.env`、`/live/.env`、`.../cache.php` 等）拿到的 SPA 兜底页。所以直接关闭，不需要所有者决定：
+- **fluxgate.tech**（`fluxgate-sub2api.conf`）：snippet `fluxgate-sub2api-rootapi.conf` 对这些前缀返回 404 JSON；`/api/v3` 由 `/api/` 兜底返回 404。公开的模型 API 只有 `/v1/`、`/v1beta/`，都套 `fg_api` 限流。
+- **管理域名**（`pool.hardened.conf`）改成**白名单**：只把 `/api/v1/`（auth 套 `fg_auth`、admin 套 `fg_admin`、其余套 `fg_api`）、`/setup/status`、`/health`、`/assets/`、根目录静态文件和 SPA 的客户端路由转给 T；SPA 路由转发时路径改写成 `/`（不带参数），T 的任何网关处理器都匹配不到。其余一律 404，包括 `/v1`、`/v1beta`、全部根路径模型接口和扫描路径。
+- `tools/deploy-check/check.sh` 从 `src/sub2api` 源码读出根路径路由和前端路由：任何根路径路由没被 rootapi 关闭、任何 SPA 路由不在管理域名白名单里、或者二者冲突，都会失败。换 sub2api 版本时这一步会提示更新（ROUTES §5）。`cutover-urls.tsv` 两个域名各有这些路径的行（演练 C）。
+- **CSP**（L6）：由 sub2api 自己下发 nonce CSP，nginx 不再加第二个 CSP；`cutover-urls.tsv` 在两个域名上断言 `Content-Security-Policy` 头带 nonce。HSTS 由所有者决定（§9-16）。
+- **error_log 与查询串**（L7）：nginx 没有办法去掉 error_log 请求行里的参数。`limit_req_log_level warn` 让限流拒绝在默认的 error 级别下不写 error_log（最常见的情况）；上游错误（连 T 失败或超时）仍会以 error 级别写入带查询串的请求行，**这是接受的残余风险**：error.log 是 0640 `www-data:adm`，随 access.log 轮转。演练 F 同时检查 access.log 和 error.log 里没有 CANARY。
+- **日志轮转**（L5）：T 的三个容器都用 json-file，`max-size 20m`、`max-file 5`（每个容器最多约 100 MB），deploy-check 断言。
 
 ## §5 回滚
 
@@ -184,20 +203,29 @@ Google 回调**新增 → 并存 → 恢复**（控制台由所有者维护，re
 ### §5.1 直接回滚（T 没有业务写入）
 
 1. 两个站点切到维护配置，等生效。状态 `new_writable → new_frozen`。
-2. 守卫：用开放水位 `t-open-watermark.txt` 和此刻的水位比对 T 的业务表：用户、key、用量、计费、支付、订阅、兑换、身份、幂等等，以及全部合计。**有差异就以退出码 3 拒绝，状态停在 `new_frozen`，站点保持维护。**
+2. 守卫：用开放水位 `t-open-watermark.txt` 和此刻的水位比对 T 的业务表：用户、key、用量、计费、支付、订阅、兑换、身份、幂等等，以及全部合计。水位里还有**内容指纹**（安全 L1，`sql/sub2api-counts.sql`）：对 users（状态、邮箱、密码哈希、余额、角色、并发等）、api_keys（状态、额度、已用、到期、分组、IP 名单）、groups、accounts（配置和凭据的哈希，不含运行时调度字段）、user_subscriptions、user_allowed_groups 各算一个 md5。所以计数和合计不变的改动（例如在 T 上封禁一个用户、改 key 到期、两笔方向相反的余额调整）也会被看到。只在登录或读取时变化的列（`last_login_at`、`last_used_at`、`updated_at`）不计入，登录不会挡住回滚。基线缺失或为空时直接拒绝（L3）。**有差异就进入 §5.2。**
 3. 封存 T。
-4. 启动 S-old（`unless-stopped`），等健康，核对它与 `sold-sealed.txt` 一致。
-5. 启动 N-old（`always`），等健康，核对 users / tokens / logs / top_ups 与 `newapi-sealed.txt` 一致。
-6. 切回 `fluxgate.pre-cutover` 和 `pool.pre-cutover`。
-7. 状态推进到 `old_writable`，交接记录归档，清除阶段标记。
+4. 启动 S-old（`unless-stopped`），等健康，核对它与 `sold-sealed.txt` 一致（计数、合计，以及 users、api_keys、groups、accounts 的内容指纹）。
+5. 启动 N-old（`always`），等健康，核对 users / tokens / logs / top_ups 的计数、合计和指纹与基线一致（`newapi-sealed.txt`，追平后是 `newapi-caughtup.txt`）。
+6. 切回 `fluxgate.pre-cutover` 和 `pool.pre-cutover`，连续 5 次探测都不是维护模式才算生效。
+7. 先清除阶段标记，再把状态推进到 `old_writable`（L2）；交接记录归档，这次交接的文件移到 `archive.<id>/`。
 
-演练 D（允许）和 E（拒绝）均通过。
+演练 D（允许）、L1（只改用户状态也拒绝）、E（无工具时拒绝）均通过。
 
-### §5.2 T 已有业务写入
+### §5.2 T 已有业务写入：回滚的后半段（安全 M3）
 
-脚本停在维护模式，状态 `new_frozen`。此后二选一，所有者决定：
-- 用 gateway 的反向追平工具回放增量（§4.7）
-- 向前修复 T，然后重新开放（`new_frozen` 下不会再次导入）
+守卫发现差异后，`rollback.sh` 走下面的流程。**反向追平工具没有钉住时（生产现状，`GATE_REVERSE_TOOL` 保持阻塞），第 1 步之前就以退出码 3 拒绝**，站点保持维护、状态停在 `new_frozen`，由所有者决定向前修复 T，或等工具交付。
+
+1. **冻结 T**：封存 T 的应用（数据库保持运行，只供工具读取），写 `t-final-watermark.txt`，并确认此后 T 不再变化。
+2. **N-old 未被动过**：N-old 的应用仍是封存状态；核对它与 `newapi-sealed.txt` 一致，再写逐用户的「追平前」账 `reverse-n-before.txt`（`sql/newapi-user-ledger.sql`）。
+3. **反向追平**：运行钉死路径和 sha256 的工具 `PIN_REVERSE_TOOL_PATH catch-up --state $STATE_DIR`。契约（gateway）：
+   - 只读 T（只读事务），只写 N-old 的库，不碰 S-old；在一个事务里完成；幂等，被杀后重跑会收敛。
+   - 按客户回放开放后的变化：余额（`quota + aff_quota = round(T 余额 × 500000)`）、状态、邮箱、在 T 上改过的密码、删除；导入 key 的状态和到期、在 T 上新建的 key；T 自己的扣费写成 N-old 的消费日志（type 2，`request_id = reverse:<T 的 request_id>`）并计入 `used_quota`；在 T 上注册的用户在 N-old 新建。
+   - 有限额 key 的剩余额度（`GATE_LIMITED_KEYS`）、订阅、支付订单、充值、兑换码、邀请账本由正式工具补齐；演练替身不覆盖。
+4. **逐用户对账**（`reverse-reconcile.diff` 必须为空）：用 `sql/t-user-ledger.sql` 和 `sql/newapi-user-ledger.sql` 两边各出一行一客户（键是 `md5(lower(email))`，不落个人信息），比对余额、状态（含 L1 的停用和封禁）、启用的 key 集合及到期、密码，以及「T 开放后的扣费 = N-old `used_quota` 和消费日志条数的增量」。在 T 上没改过的密码（导入占位）按 N-old 原值比对。不一致就以退出码 1 停下，状态 `new_frozen`。
+5. **新基线**：写 `newapi-caughtup.txt` 和标记 `reverse.done`（两份水位的 sha256）。此后守卫以 `t-final-watermark.txt` 为基线，N-old 以 `newapi-caughtup.txt` 为基线；中途被杀后重跑 `rollback.sh` 会从这里继续，不会重复追平。然后接着做 §5.1 的第 3–7 步。
+
+演练 E2 用 `drill/fake-reverse.sh` 替身把这条路径完整跑通（T 上 1 个客户被停用、1 个 key 改了到期、164 次扣费）；重跑 `rollback.sh` 返回 0「没有可回滚的」。
 
 **不从备份覆盖。**
 
@@ -221,7 +249,7 @@ Google 回调**新增 → 并存 → 恢复**（控制台由所有者维护，re
 | 闸门 | 负责 | 现状 |
 |---|---|---|
 | `GATE_IMPORTER` | gateway | 未就绪。正式导入命令（两个来源、来源前缀、历史只作记录、管理员映射）交付后接入 `cutover.sh import`，在隔离演练拿到证据前保持阻塞。演练用 `drill/fake-import.sh` 替身实现了同一契约 |
-| `GATE_REVERSE_TOOL` | gateway | 未就绪（§4.7） |
+| `GATE_REVERSE_TOOL` | gateway | 未就绪。`rollback.sh` 的后半段已接好接口并用替身演练通过（§5.2，演练 E2）；正式工具交付并在演练 E2 上拿到证据前保持阻塞 |
 | `GATE_DESKTOP` | gateway + 桌面 | 桌面登录全部端点在 sub2api 上尚无实现；`/api/v1/settings/public` 字段不兼容（ROUTES §4、§5） |
 | `GATE_PUBLIC_PRICING` | gateway + web | `/api/pricing`、`/api/status` 无契约 |
 | `GATE_WEB_AUTH` | web + gateway | 首页 / fg-auth 改接 T 未交付；T 的注册行为须与现网一致（ROUTES #13） |
@@ -235,13 +263,13 @@ Google 回调**新增 → 并存 → 恢复**（控制台由所有者维护，re
 
 | 步 | 命令 | 判定 |
 |---|---|---|
-| 0a | 复制 `PINS.env`；`sha256sum -c artifacts.sha256`；在 conf.d 安装 `fluxgate-limits.conf`；放好 snippets 和 `sites-available/fluxgate.{maintenance,sub2api,pre-cutover}`、`pool.{maintenance,hardened,pre-cutover}`（pre-cutover 是当前文件的副本）；`nginx -t`。**不启用**任何指向 18090 的站点 | 通过 |
+| 0a | 复制 `PINS.env`；`sha256sum -c artifacts.sha256`；在 conf.d 安装 `fluxgate-limits.conf`；放好 snippets（含 `fluxgate-sub2api-rootapi.conf`）和 `sites-available/fluxgate.{maintenance,sub2api,pre-cutover}`、`pool.{maintenance,hardened,pre-cutover}`（pre-cutover 是当前文件的副本）；`nginx -t`。**不启用**任何指向 18090 的站点 | 通过 |
 | 0b | 起 T：`/home/ubuntu/sub2api-t/` 放 `docker-compose.yml` 和 `.env`（0600，键名见 `target/.env.example`，值在主机上现生成）；`docker compose -p fluxgate-sub2api-t up -d` | `docker port sub2api-t` 只有 `127.0.0.1:18090`；健康 |
 | 0c | 经 SSH 隧道（`ssh -N -L 18090:127.0.0.1:18090 fluxgate`）登录 T 的管理端：**所有者本人**完成管理员合规确认（release 不代为确认）；在 T 上重新授权上游账号（§4.6）；不开支付、不建优惠码 | 所有者确认；T 无业务数据 |
 | 0d | 外部探测（§4.4） | 全部不通 |
 | 1 | `cutover.sh handover`（或按 preflight、freeze、drain、backup、import、verify、open 逐步执行） | 每一阶段的判定见 §4.2；任一失败就停在当前状态，修复后重跑同一命令 |
 | 2 | `cutover.sh status` | `state=new_writable`，一条交接记录 |
-| 3 | `sh tools/deploy-check/cutover-urls.sh https://fluxgate.tech --resolve fluxgate.tech:443:127.0.0.1` | 47/47（路由演练，契约另验） |
+| 3 | `sh tools/deploy-check/cutover-urls.sh https://fluxgate.tech https://sub2api.fluxgate.tech --resolve fluxgate.tech:443:127.0.0.1 --resolve sub2api.fluxgate.tech:443:127.0.0.1` | 全部 ok（`cutover-urls.tsv` 的全部行，含管理域名；路由演练，契约另验） |
 | 4 | §11 冒烟、§12 网站检查 | 全部通过 |
 
 **N-old 和 S-old 退役**分阶段进行：
@@ -260,8 +288,9 @@ Google 回调**新增 → 并存 → 恢复**（控制台由所有者维护，re
 | 私钥 | 不在生产主机上；不和备份放在同一台机器或同一目录。保管人和位置由所有者决定（§9） |
 | 一致性 | `--serializable-deferrable`，dump 前后业务计数逐行相同 |
 | 证据 | MANIFEST：UTC 时间、大小、密文和明文 sha256、指纹、一致性 |
-| 恢复演练 | 只在 F: 盘：`restore-drill.sh`，`--internal` 网络、无端口、无出网；每次记录网络配置；演练数据目录用完销毁并记录（路径、时间、方式）。S-old 的恢复只在内部无出网网络上做（RESTORE-S-OLD.md） |
+| 恢复演练 | 只在 F: 盘：`restore-drill.sh`，`--internal` 网络、无端口、无出网；每次记录网络配置；退出时（包括出错和中断）由 trap 删除演练容器、它的匿名卷和网络，并在 stderr 记录销毁时间（安全 L10）；演练数据目录用完销毁并记录（路径、时间、方式）。S-old 的恢复只在内部无出网网络上做（RESTORE-S-OLD.md） |
 | 保留 | 所有备份都是受保护的回滚备份。建议保留到回滚窗口结束后 30 天，**所有者决定** |
+| 日志 | access.log 不记查询串；error.log 里上游错误的请求行可能带查询串，接受为残余风险（§4.8，L7） |
 | 销毁 | 到期后由所有者批准：主机副本 `shred -u`，F: 副本删除，在发布日志记一行（文件名、sha256、时间、批准人）。本任务**不删除任何备份** |
 
 已完成的一次（r1）：`/home/ubuntu/backups/pre-sub2api-r1.J1epCdVp/`，数据见 REHEARSAL.md §1。
@@ -271,7 +300,7 @@ Google 回调**新增 → 并存 → 恢复**（控制台由所有者维护，re
 1. **T 的管理员合规确认**（`admin_compliance_acknowledgement`，v2026.06.10）：须所有者本人在 T 上确认，release 不代为接受。演练里用的是只限演练的 fixture。
 2. **法律文本和责任主体**：现网 `/user-agreement` `/privacy-policy` 是空壳（接口返回空串）；T 的协议页内容、`documentId` 和责任主体待定（ROUTES #37）。
 3. **备份私钥保管**：保管人、位置（不与备份同机同目录）；备份保留期和销毁时间。
-4. 管理域名 IP 白名单：运维入口实际只有一个稳定出口 IP（ROUTES §2），是否固定、填哪些地址。样例 `nginx/fluxgate-admin-allow.conf.example`，后门是 SSH 隧道。
+4. 管理域名 IP 白名单（§0 第 7 项，安全 L8）：运维入口实际只有一个稳定出口 IP（ROUTES §2），是否固定、填哪些地址。样例 `nginx/fluxgate-admin-allow.conf.example`，后门是 SSH 隧道。
 5. 价格政策（`GATE_PRICE_POLICY`）。现网页面显示的「比官方贵」百分比（opus-5 为 1541.5%）也请确认。
 6. S-old 的占位余额（管理员 Σ 1,000,994.63）不迁入 T；S-old 上游凭据和 S-old 一次性管理员密码是否轮换（G7）。
 7. `/home/ubuntu/backups/` 下的两个 0664 文件（`test-users-*.csv`、`options-pre-oidc-*.sql`）：是否 chmod 0600。**未改动。**
@@ -287,6 +316,8 @@ Google 回调**新增 → 并存 → 恢复**（控制台由所有者维护，re
 13. Google 控制台回调的新增和最终删除旧地址（§4.5）。
 14. 支付：确认外部支付平台后台没有指向 new-api 回调的配置。
 15. 遗留容器 `no11-wallet-66b2` 的处理。
+16. **HSTS**（安全 L6）：fluxgate.tech 和管理域名现在都不发 `Strict-Transport-Security`。是否启用、`max-age` 多长、是否带 `includeSubDomains`（会影响所有子域）由所有者决定；启用后很难撤回。
+17. 备份密文和私钥同处一台工作站（安全 M2）：由所有者处理，release 不动这些文件。
 
 ## §10 方案：新建独立实例 T（唯一方案）
 
@@ -358,7 +389,7 @@ N-old 的用户、key、余额全部来自 N-old 账本；**同一笔钱不会�
 - 管理端批量操作
 - 压测
 
-`cutover-urls.sh` 还会核对 47 条网址：旧接口 404、待定接口 503、支付回调 503、跳转目标。这只证明路由（「路由演练通过，契约未验」）。
+`cutover-urls.sh` 还会核对 `cutover-urls.tsv` 里两个域名的全部网址：旧接口和 new-api 管理接口 404、根路径模型接口 404、管理域名白名单、待定接口 503、支付回调 503、跳转目标、CSP 头。这只证明路由（「路由演练通过，契约未验」）。
 
 ## §12 网站检查（web/ 迁到 sub2api 之后）
 
@@ -372,20 +403,20 @@ N-old 的用户、key、余额全部来自 N-old 账本；**同一笔钱不会�
 
 | # | 项 | 覆盖 | 证据 |
 |---|---|---|---|
-| 1 | 手册与演练记录 | 本文件 + REHEARSAL.md | 演练第 12 轮（T 方案） |
+| 1 | 手册与演练记录 | 本文件 + REHEARSAL.md | 演练第 16 轮（T 方案，19/19） |
 | 2 | 加密备份、0600、位置、保留与销毁、保管 | §8，`backup-db.sh` | r1 MANIFEST；保留期和私钥保管**待所有者** |
-| 3 | 新 nginx：不代理 3000、网址清单断言、日志无查询串、`limit_req`、CSP、扩展 deploy-check | `nginx/*`，`tools/deploy-check/check.sh`，`cutover-urls.sh` | 演练 C、F、G、G2、H；deploy-check。CSP 由 sub2api 下发，第三方域待定（§9-11） |
+| 3 | 新 nginx：不代理 3000、网址清单断言、日志无查询串、`limit_req`、CSP、扩展 deploy-check；根路径模型 API 关闭、管理域名白名单（M1） | `nginx/*`，`tools/deploy-check/check.sh`，`cutover-urls.sh`，§4.8 | 演练 C、F、G、G2、H；deploy-check。CSP 由 sub2api 下发，第三方域待定（§9-11），HSTS 待定（§9-16） |
 | 4 | compose 密钥必填、URL allowlist 开启 | `target/docker-compose.yml` 全部 `${T_*:?}`、allowlist 固定为 true；preflight 第 5 步（只记长度、0600） | deploy-check 缺任一密钥都渲染失败 |
 | 5 | 现网事实只读核对 | BASELINE.md、ROUTES.md §6 | 阶段 1 报告 |
 | 6 | 支付和 OAuth 回调的变更与回滚 | §4.5 | Google 控制台改动**需所有者** |
 | 7 | web/ 迁移后的网站检查 | §12 | — |
 | 8 | 现有 sub2api 实例的处理 | §10（T 方案，S-old 封存保留） | — |
 | 9 | 导出前冻结写入（BATCH_UPDATE 刷盘、Redis 在途为 0） | §4.2，`drain-proof.sh`，`redis_inflight_keys` | 演练 B、H1 |
-| 10 | 窗口内只有一个网关写余额 | §4.1 状态机，`rollback.sh` 守卫 | 演练 H1、D、E |
+| 10 | 窗口内只有一个网关写余额 | §4.1 状态机，`rollback.sh` 守卫（含内容指纹） | 演练 H1、D、L1、E、L2、L3 |
 | 11 | 发布日志 | `$STATE_DIR/release.log`（每一步 UTC 时间戳）+ §14 | 演练证据 `drill/evidence/` |
 | G4 | T 开放前不可达 | §4.4，`t_isolated`，deploy-check | 演练 G4 |
 | G5 | 单向状态机、重跑只有一条记录、`request_id` 交集为空 | §4.1 | 演练 H1 |
-| G6 | 回滚状态机 + 反向追平 | §5，§4.7 | 演练 D、E；工具**待 gateway** |
+| G6 | 回滚状态机 + 反向追平 | §5，§4.7 | 演练 D、E、E2（替身）；正式工具**待 gateway** |
 | G7 | 开放后管理域名指向 T，S-old 停用，凭据轮换由所有者定 | §2 ROUTES，§4.6 | 演练 G7 |
 
 ## §14 发布日志
@@ -396,5 +427,9 @@ N-old 的用户、key、余额全部来自 N-old 账本；**同一笔钱不会�
 | 2026-12-21T12:23:09Z | 两库加密备份 r1 | 成功，`consistent=yes` | `/home/ubuntu/backups/pre-sub2api-r1.J1epCdVp/MANIFEST` |
 | 2026-12-21T12:28:49Z | F: 隔离恢复演练 | 计数完全一致，演练容器已销毁 | REHEARSAL.md §1 |
 | 2026-12-21T13:20:05Z | 演练第 8 轮（旧方案：导入现网 S-old 库） | 11/11 通过；方案已被否决，保留作历史 | `drill/evidence/run8-*` |
-| 2026-12-21T16:18:05Z | 演练第 12 轮（T 方案：交接中途 kill 后重跑、两轮回滚） | 15/15 通过；演练数据于 16:19:02Z 销毁 | `drill/evidence/run12-*` |
+| 2026-12-21T16:18:05Z | 演练第 12 轮（T 方案：交接中途 kill 后重跑、两轮回滚） | 14/14 通过（此前记成 15/15 是笔误：该轮共 14 个实验，`run12-results.txt` 14 行）；演练数据于 16:19:02Z 销毁 | `drill/evidence/run12-*` |
+| 2026-12-21T17:24Z | 演练第 13、14 轮（安全复核修复后） | 第 13 轮无效（未重生成 `artifacts.sha256`，preflight 拒绝）；第 14 轮 18/19（E2 检查顺序问题，回滚本身正确） | `F:\fluxgate-build-tmp\cutover-95\reports\run13-*`、`run14-*`（不入库） |
+| 2026-12-21T17:23:50Z | 演练第 15 轮（T 方案 + 安全复核 M1、M3、L1–L11、I1c） | 19/19 通过；演练数据于 17:25:33Z 销毁。之后改了 `reverse.done` 的字段名（gitleaks），证据改用第 16 轮 | 不入库 |
+| 2026-12-21T17:35:06Z | 演练第 16 轮（同上，提交时的脚本） | 19/19 通过；演练数据于 17:36:26Z 销毁，残留网络和 nginx 日志于 17:36:37Z 删除 | `drill/evidence/run16-*` |
+| 2026-12-21 | 安全复核 M1 只读核对（生产 14 天日志，只看汇总） | 根路径模型接口 0 次成功的外部调用；43 次 2xx 全是扫描器拿到 SPA 兜底页；S-old 485 条用量全部来自 `/v1/messages` | `F:\fluxgate-build-tmp\cutover-95\reports\m1-root-paths-summary.md`（不入库） |
 | — | 阶段 4 生产切流 | **未执行**，等待通知 | — |

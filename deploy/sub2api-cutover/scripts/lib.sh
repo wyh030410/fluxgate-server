@@ -76,7 +76,18 @@ unseal_ctr() { $DOCKER update --restart="${2:-unless-stopped}" "$1" >/dev/null; 
 # is created once, at the first old_writable -> old_frozen, and never rewritten.
 HSTATE="$STATE_DIR/handover.state"
 HRECORD="$STATE_DIR/handover.record"
-hstate() { cat "$HSTATE" 2>/dev/null || echo old_writable; }
+# A missing state file means "no handover ever ran here" only if nothing else of a
+# handover is there either; otherwise it is "missing" and every caller refuses
+# (security L3: never fail open to old_writable).
+handover_traces() { ls "$STATE_DIR"/handover.record* "$STATE_DIR"/phase.*.done "$STATE_DIR"/t-open-watermark.txt >/dev/null 2>&1 || ls -d "$STATE_DIR"/archive.* >/dev/null 2>&1; }
+hstate() { if [ -e "$HSTATE" ]; then cat "$HSTATE"; elif handover_traces; then echo missing; else echo old_writable; fi; }
+state_sane() {
+  case "$(hstate)" in
+    old_writable|old_frozen|new_writable|new_frozen) return 0 ;;
+    missing) log "L3: $HSTATE is missing but handover records, markers or watermarks exist in $STATE_DIR"; return 1 ;;
+    *) log "L3: invalid handover state '$(hstate)' in $HSTATE"; return 1 ;;
+  esac
+}
 advance() { # from to
   local cur; cur=$(hstate)
   [ "$cur" = "$1" ] || die "handover state is $cur, expected $1 (refusing $1 -> $2)"

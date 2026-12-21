@@ -6,7 +6,7 @@
 
 | 容器 | 现网镜像（`docker inspect .Image`） | 仓库 / 候选 | 差异 |
 |---|---|---|---|
-| sub2api | `weishaw/sub2api@sha256:2fae951d1050f0e0d4d62c1691af9ff919439201f3fec0b5ab7f4aefee83a8fa`，label version **0.2.26**，revision `9494105c7e350937a61bd78b3f913a5a10867f58` | `deploy/sub2api/docker-compose.yml` 钉的是同一个 digest；`src/sub2api` 源码是 **0.2.25**；gateway PR #35 基于 0.2.25 | 二进制是 0.2.26，源码是 0.2.25。gateway 的候选必须说明是重建 0.2.26，还是在 0.2.25 上改；无论哪种，都要钉新 digest 写进 `PINS.env`，再交 QA 和安全验收 |
+| sub2api | `weishaw/sub2api@sha256:2fae951d1050f0e0d4d62c1691af9ff919439201f3fec0b5ab7f4aefee83a8fa`，label version **0.2.26**，revision `9494105c7e350937a61bd78b3f913a5a10867f58` | `deploy/sub2api/docker-compose.yml` 钉的是同一个 digest；`src/sub2api` 源码的提交就是 `9494105`（上游标签 v0.2.26），只有 `VERSION` 文件仍写 0.2.25 | 源码与现网二进制同为 0.2.26（更正：此前写成「源码是 0.2.25」，依据是 VERSION 文件，不对）。gateway 的候选要钉新 digest 写进 `PINS.env`，再交 QA 和安全验收 |
 | new-api | `fluxgate/new-api:usage-costs-843cd08-no11-rc-local`，image `sha256:2967eaa1ef75d2d0a9d0596f5ba5d88ac3f3aef0e716965951e305176fa611e4`，二进制 sha256 `1f63760f928899cd70624f128ab7522b1a502350fbbce0944d0e4326b0edac36` | 本地构建，tag 指向分支 `no11` 的 rc | 演练用的就是这个二进制（`fgdrill/new-api:prod-1f63760f`） |
 | new-api postgres | `postgres:15` `sha256:868b5ee2…` | 同 | — |
 | sub2api postgres | `postgres:17-alpine` `sha256:f9cf3e1f…` | 同 | — |
@@ -54,7 +54,7 @@
 |---|---|---|---|
 | 1 | 源码提交（现网二进制） | `9494105c7e350937a61bd78b3f913a5a10867f58` | 现网镜像的 revision label（阶段 1 只读核对） |
 | 2 | 上游标签 | `0.2.26` | 现网镜像 label version |
-| 3 | 仓库 VERSION 文件 | `0.2.25` | `src/sub2api/backend/cmd/server/VERSION` |
+| 3 | 仓库 VERSION 文件 | `0.2.25`（上游在 v0.2.26 标签上没有更新这个文件；仓库源码提交就是 `9494105`，即 0.2.26） | `src/sub2api/backend/cmd/server/VERSION` |
 | 4 | T 候选 digest | **待 gateway 交付**；验收后写入 T 的 `.env`（`T_SUB2API_IMAGE`）和 `PINS.env`（`PIN_SUB2API_CANDIDATE_DIGEST`、`PIN_T_IMAGE_ID`） | gateway |
 
 四项都要在发布日志里记一次。候选与 0.2.26 的差异（迁移、配置项、默认值）由 gateway 说明。演练里的 T 用的是现网同一 digest（`2fae951d…`），只为验证流程，不代表候选。

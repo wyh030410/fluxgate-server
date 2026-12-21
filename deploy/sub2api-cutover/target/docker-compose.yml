@@ -5,13 +5,21 @@
 #   - postgres and redis publish no port
 #   - own network only; never joined to new-api_default
 #   - every secret required (${X:?}); outbound URL allowlist on
+#   - RUN_MODE=standard (billing on) and sub2api's own CSP on
+#   - json-file logs capped per container (security L5: 2-core, 3.8 GB, no swap)
 # No nginx site may point to 18090 before `cutover.sh open`.
 # Install: /home/ubuntu/sub2api-t/{docker-compose.yml,.env (0600)}; see .env.example.
 name: fluxgate-sub2api-t
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
 services:
   sub2api:
     image: ${T_SUB2API_IMAGE:?pinned candidate digest (PINS.env PIN_T_IMAGE_ID)}
     container_name: sub2api-t
+    logging: *logging
     restart: unless-stopped
     ports:
       - "127.0.0.1:18090:8080"
@@ -36,6 +44,7 @@ services:
       - ADMIN_PASSWORD=${T_ADMIN_PASSWORD:?}
       - JWT_SECRET=${T_JWT_SECRET:?}
       - TOTP_ENCRYPTION_KEY=${T_TOTP_ENCRYPTION_KEY:?}
+      - SECURITY_CSP_ENABLED=true
       - SECURITY_URL_ALLOWLIST_ENABLED=true
       - SECURITY_URL_ALLOWLIST_UPSTREAM_HOSTS=${T_UPSTREAM_HOSTS:?}
       - SECURITY_URL_ALLOWLIST_ALLOW_PRIVATE_HOSTS=${T_ALLOW_PRIVATE_HOSTS:-false}
@@ -54,6 +63,7 @@ services:
   postgres:
     image: postgres:17-alpine
     container_name: sub2api-t-postgres
+    logging: *logging
     restart: unless-stopped
     volumes:
       - t-pgdata:/var/lib/postgresql/data
@@ -69,6 +79,7 @@ services:
   redis:
     image: redis:8-alpine
     container_name: sub2api-t-redis
+    logging: *logging
     restart: unless-stopped
     command: ["redis-server", "--appendonly", "yes", "--requirepass", "${T_REDIS_PASSWORD:?}"]
     volumes:

@@ -76,6 +76,54 @@ grep -Eo '\$\{[A-Z_]*(PASSWORD|SECRET|KEY)[^}]*\}' "$CUT/drill/compose.yml" | gr
 grep -q 'SECURITY_URL_ALLOWLIST_ENABLED=true' "$CUT/drill/compose.yml" || bad "drill compose: URL allowlist off"
 # The URL expectation table is well-formed (6 tab-separated columns).
 awk -F'\t' '!/^#/ && NF && NF!=6 {print FILENAME": line "NR; e=1} END{exit e}' "$ROOT/tools/deploy-check/cutover-urls.tsv" || bad "cutover-urls.tsv malformed"
+# Every file of the cutover kit is UTF-8 (a GBK byte once slipped into two files).
+kit=$(cd "$ROOT" && git ls-files deploy/sub2api-cutover tools/deploy-check 2>/dev/null) || kit=$(cd "$ROOT" && find deploy/sub2api-cutover tools/deploy-check -type f)
+command -v iconv >/dev/null || bad "iconv missing (needed for the UTF-8 check)"
+for f in $kit; do
+  case "$f" in *.png|*.ico) continue ;; esac
+  iconv -f UTF-8 -t UTF-8 "$ROOT/$f" 2>/dev/null | cmp -s - "$ROOT/$f" || bad "$f is not valid UTF-8"
+done
+# M1: the sub2api model API is only /v1 and /v1beta. Every other path the
+# backend registers on the root engine must be closed on fluxgate.tech (by
+# fluxgate-sub2api-rootapi.conf or the /api/ catch-all) and on the admin host
+# (path allow-list ending in a 404 catch-all). Routes are read from the source.
+RT="$ROOT/src/sub2api/backend/internal/server/routes"
+grep -q 'include snippets/fluxgate-sub2api-rootapi.conf;' "$CUT/nginx/fluxgate-sub2api.conf" || bad "fluxgate.sub2api: root model API snippet not included"
+rx=$(sed -n 's/^location ~ \(.*\) {$/\1/p' "$CUT/nginx/fluxgate-sub2api-rootapi.conf" | head -1)
+test -n "$rx" || bad "rootapi: regex location not found"
+grep -Eq '^location \^~ /\.well-known/oauth- \{' "$CUT/nginx/fluxgate-sub2api-rootapi.conf" || bad "rootapi: /.well-known/oauth- not closed"
+roots=$( { grep -ho 'rootRoute(http\.Method[A-Za-z]*, "/[^"]*"' "$RT/gateway.go" | sed 's/.*"\(\/[^"]*\)"/\1/'
+           grep -ho 'prefix+"/[^"]*"' "$RT/gateway.go" | sed 's/prefix+"\(\/[^"]*\)"/\1/' | sed 'h; s#^#/v3#; p; g; s#^#/api/v3#'
+           grep -hoE '\br\.(GET|POST|PUT|PATCH|DELETE|Any|Group)\("/[^"]*"' "$RT/gateway.go" "$RT/mcp.go" | sed 's/.*("\(\/[^"]*\)"/\1/'
+         } | sort -u | grep -vE '^/(v1|v1beta)(/|$)' || true)
+test "$(printf '%s\n' "$roots" | grep -c .)" -gt 20 || bad "could not read sub2api root routes from $RT"
+for p in $roots; do
+  case "$p" in /api/*|/.well-known/oauth-*) continue ;; esac
+  printf '%s\n' "$p" | grep -Eq "$rx" || bad "root route $p is not closed by fluxgate-sub2api-rootapi.conf"
+done
+PH="$CUT/nginx/pool.hardened.conf"
+grep -Eq '^[[:space:]]*location / \{ default_type application/json; return 404' "$PH" || bad "pool.hardened: catch-all location / must return 404 (allow-list, M1)"
+grep -E 'location / \{' "$PH" | grep -q 'fluxgate-sub2api-proxy' && bad "pool.hardened: location / proxies to T"
+grep -A1 'location \^~ /api/v1/ {' "$PH" | grep -q 'limit_req zone=fg_api' || bad "pool.hardened: /api/v1/ without limit_req fg_api"
+grep -E '^[^#]*location[^{]*/v1(beta)?/' "$PH" | grep -q 'proxy' && bad "pool.hardened: model API proxied"
+grep -q 'rewrite \^ /? break;' "$PH" || bad "pool.hardened: SPA routes must reach T as / only"
+spa=$(sed -n 's/^[[:space:]]*location ~ ^\/(\([a-z|-]*\))(\/|\$) {$/\1/p' "$PH")
+test -n "$spa" || bad "pool.hardened: SPA route allow-list not found"
+for seg in $(grep -hoE "path: '/[a-z][a-z0-9-]*" "$ROOT"/src/sub2api/frontend/src/router/*.ts | sed "s#path: '/##" | sort -u); do
+  [ "$seg" = setup ] && continue
+  printf '%s\n' "$spa" | tr '|' '\n' | grep -qx "$seg" || bad "pool.hardened: SPA route /$seg is not allow-listed (recheck ROUTES.md ยง5)"
+  printf '/%s\n' "$seg" | grep -Eq "$rx" && bad "SPA route /$seg collides with the closed root model API"
+done
+# L6: sub2api sends the nonce CSP itself; nginx adds none on the sub2api sites,
+# and the URL table asserts the header on both hosts.
+grep -Eqi '^[^#]*add_header[[:space:]]+Content-Security-Policy' "$CUT/nginx/fluxgate-sub2api.conf" "$PH" && bad "nginx adds a CSP on a sub2api site"
+[ "$(grep -c 'hdr:^content-security-policy:.*nonce-' "$ROOT/tools/deploy-check/cutover-urls.tsv")" -ge 2 ] || bad "cutover-urls.tsv: CSP header rows missing for both hosts"
+# L9: the URL table covers the admin host.
+[ "$(grep -c '	admin:/' "$ROOT/tools/deploy-check/cutover-urls.tsv")" -ge 30 ] || bad "cutover-urls.tsv: admin host rows missing"
+# I1c: during the freeze the desktop API (/api/v1/) is a retryable 503, not 404.
+grep -A4 'location \^~ /api/v1/ {' "$CUT/nginx/fluxgate-maintenance.conf" | grep -q 'return 503' || bad "maintenance: /api/v1/ must answer a retryable 503"
+# L7: limit_req rejections are not written to error_log at the default level.
+grep -Eq '^limit_req_log_level warn;' "$CUT/nginx/fluxgate-limits.conf" || bad "fluxgate-limits.conf: limit_req_log_level warn missing (L7)"
 # G4: T (new isolated sub2api) compose and no pre-open nginx path to it.
 TC="$CUT/target/docker-compose.yml"
 grep -q '^name: fluxgate-sub2api-t$' "$TC" || bad "T compose: project name must be fixed to fluxgate-sub2api-t"
@@ -88,6 +136,10 @@ nloop=$(printf '%s\n' "$trender" | grep -c 'host_ip: 127.0.0.1' || true)
 printf '%s\n' "$trender" | grep -q 'published: "18090"' || bad "T compose: published port must be 18090"
 printf '%s\n' "$trender" | grep -q 'new-api_default' && bad "T compose: joined to new-api_default"
 printf '%s\n' "$trender" | grep -q 'SECURITY_URL_ALLOWLIST_ENABLED: "true"' || bad "T compose: URL allowlist not on"
+printf '%s\n' "$trender" | grep -q 'RUN_MODE: standard' || bad "T compose: RUN_MODE must be standard (L4)"
+printf '%s\n' "$trender" | grep -q 'SECURITY_CSP_ENABLED: "true"' || bad "T compose: sub2api CSP must be on (L6)"
+tsvc=$(printf '%s\n' "$trender" | awk '/^[a-z]/{f=($0=="services:")} f')
+[ "$(printf '%s\n' "$tsvc" | grep -c 'max-size: 20m')" = 3 ] && [ "$(printf '%s\n' "$tsvc" | grep -c 'driver: json-file')" = 3 ] || bad "T compose: every service needs capped json-file logging (L5)"
 for v in T_POSTGRES_PASSWORD T_REDIS_PASSWORD T_JWT_SECRET T_TOTP_ENCRYPTION_KEY T_ADMIN_PASSWORD T_SUB2API_IMAGE; do
   (env $tdummy env -u "$v" docker compose --env-file /dev/null -f "$TC" config -q) >/dev/null 2>&1 && bad "T compose renders without $v"
 done
@@ -98,7 +150,7 @@ done
 grep -Eq '^proxy_pass http://127\.0\.0\.1:18090;' "$CUT/nginx/fluxgate-sub2api-proxy.conf" || bad "post-open proxy snippet must point to T (127.0.0.1:18090)"
 grep -Eq '^[^#]*proxy_pass http://127\.0\.0\.1:8080;' "$CUT/nginx/pool.live.conf" || bad "pool.live.conf (S-old site, rollback target) must keep 8080"
 # artifacts.sha256 is current (preflight re-checks it on the host).
-(cd "$CUT" && sha256sum -c --quiet artifacts.sha256) || bad "deploy/sub2api-cutover/artifacts.sha256 is stale (regenerate: see README ก์1)"
+(cd "$CUT" && sha256sum -c --quiet artifacts.sha256) || bad "deploy/sub2api-cutover/artifacts.sha256 is stale (regenerate: see README ยง1)"
 test "$fail" = 0 || exit 1
 
 echo "== nginx -t: cutover site configs ($NGINX_IMAGE)"
@@ -116,6 +168,7 @@ for site in fluxgate-sub2api.conf fluxgate-maintenance.conf; do
       -v "$CUT/nginx/fluxgate-static.conf:/etc/nginx/snippets/fluxgate-static.conf:ro" \
       -v "$CUT/nginx/fluxgate-retired.conf:/etc/nginx/snippets/fluxgate-retired.conf:ro" \
       -v "$CUT/nginx/fluxgate-sub2api-proxy.conf:/etc/nginx/snippets/fluxgate-sub2api-proxy.conf:ro" \
+      -v "$CUT/nginx/fluxgate-sub2api-rootapi.conf:/etc/nginx/snippets/fluxgate-sub2api-rootapi.conf:ro" \
       -v "$le2:/etc/letsencrypt:ro" \
       "$NGINX_IMAGE" nginx -t -q
   done
@@ -130,6 +183,7 @@ docker run --rm \
   -v "$CUT/nginx/fluxgate-static.conf:/etc/nginx/snippets/fluxgate-static.conf:ro" \
   -v "$CUT/nginx/fluxgate-retired.conf:/etc/nginx/snippets/fluxgate-retired.conf:ro" \
   -v "$CUT/nginx/fluxgate-sub2api-proxy.conf:/etc/nginx/snippets/fluxgate-sub2api-proxy.conf:ro" \
+  -v "$CUT/nginx/fluxgate-sub2api-rootapi.conf:/etc/nginx/snippets/fluxgate-sub2api-rootapi.conf:ro" \
   -v "$CUT/nginx/fluxgate-admin-allow.conf.example:/etc/nginx/snippets/fluxgate-admin-allow.conf:ro" \
   -v "$le2:/etc/letsencrypt:ro" \
   "$NGINX_IMAGE" nginx -t -q

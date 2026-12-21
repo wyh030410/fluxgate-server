@@ -1,0 +1,21 @@
+# reverse.done
+t_final_watermark_sha256=eaa6cfa1574e3db2c92692617645dd4c4c7598063e19f6b3e205e2edf9f87760
+nold_caughtup_watermark_sha256=f4543c851d7009452ae0db5a8f8e3673d36434c78edda010234ea2fc71213b14
+users=3
+at=2026-12-21T17:32:35Z
+# reverse.out (stub tool)
+reverse catch-up: customers 3, keys 3, T charges 164, N-old reverse logs 164
+# reverse-reconcile.diff: 0 lines; customers reconciled: 3
+# E: T watermark lines changed since opening (round 1, before the reverse catch-up)
+table|usage_billing_dedup|164
+table|usage_logs|354
+users.sum_balance|296.50850000
+usage_logs.max_id|354
+usage_logs.max_created_at_utc|2026-12-21T17:32:06Z
+usage_logs.sum_actual_cost|3.6855000000
+usage_billing_dedup.count|164
+usage_logs.count|354
+users.fp|04f971cc7fa54c111199306f21e06ad7
+api_keys.fp|83f1117f64e9c68e3b882515aa9d28fd
+# L1: T watermark lines changed by disabling one customer on T (round 2)
+users.fp (the only changed line; counts and totals equal) - from run16-results.txt, RESULT L1

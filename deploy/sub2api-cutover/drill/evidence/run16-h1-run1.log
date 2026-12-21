@@ -1,0 +1,23 @@
+2026-12-21T17:30:56Z T .env T_POSTGRES_PASSWORD length=64
+2026-12-21T17:30:56Z T .env T_REDIS_PASSWORD length=64
+2026-12-21T17:30:56Z T .env T_JWT_SECRET length=64
+2026-12-21T17:30:56Z T .env T_TOTP_ENCRYPTION_KEY length=64
+2026-12-21T17:30:56Z T .env T_ADMIN_PASSWORD length=28
+2026-12-21T17:30:59Z G4: T isolated (8080/tcp -> 127.0.0.1:18090)
+2026-12-21T17:30:59Z phase preflight done
+2026-12-21T17:30:59Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.pre-cutover -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
+2026-12-21T17:30:59Z site pool: /root/drill/nginx/sites-available/pool.pre-cutover -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
+2026-12-21T17:31:01Z phase freeze done
+2026-12-21T17:31:04Z drain: no open connection to new-api at 2026-12-21T17:31:04.399307533Z
+2026-12-21T17:31:17Z flush: store empty (silent tick after drain); last batch line: 2026-12-21T17:31:03.512034673Z [SYS] 2026/12/21 - 17:31:03 | batch update finished
+2026-12-21T17:31:25Z sealed: new-api stopped, restart=no; watermark users.sum_quota|149115250 logs.max_id|171
+2026-12-21T17:31:27Z S-old Redis: 0 in-flight reservation/slot keys
+2026-12-21T17:31:29Z S-old sealed: users.sum_balance|998.03650000 usage_logs.max_id|190
+2026-12-21T17:31:29Z handover state old_writable -> old_frozen (20261221T173129Z-847494)
+2026-12-21T17:31:29Z phase drain done
+label=cutover-20261221T173129Z (drill: hashed, not stored)
+newapi consistent=yes created=20261221T173130Z plain_sha256=0b7dfe8be13719eff88141377aefc30a32ed060f786f98ac55e70199b8d77999
+sub2api consistent=yes created=20261221T173131Z plain_sha256=1a316f24d3526b39f69afceb082437f1f0a77565a3a6224bbbd60f81be11801e
+BACKUP_DIR=none (drill)
+2026-12-21T17:31:31Z source snapshot (handover 20261221T173129Z-847494);newapi consistent=yes created=20261221T173130Z plain_sha256=0b7dfe8be13719eff88141377aefc30a32ed060f786f98ac55e70199b8d77999;sub2api consistent=yes created=20261221T173131Z plain_sha256=1a316f24d3526b39f69afceb082437f1f0a77565a3a6224bbbd60f81be11801e;BACKUP_DIR=none (drill);N-old sealed watermark sha256=27ba343bd92e2794c21363f134a45bcb091f616df641351539ff8eb9e47c5ef2 users.sum_quota|149115250 tokens.sum_used_quota|884750 logs.max_id|171 ;S-old sealed watermark sha256=f63a0e5e82671fdb20666430db76b1d400ab3f5d475196ebc6a947218befa956 users.sum_balance|998.03650000 usage_logs.max_id|190 usage_logs.count|190 ;
+2026-12-21T17:31:31Z phase backup done

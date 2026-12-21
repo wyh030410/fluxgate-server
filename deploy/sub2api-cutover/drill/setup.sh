@@ -54,7 +54,7 @@ render "$here/nginx/fluxgate-maintenance.conf"            > "$D/nginx/sites-avai
 render "$here/nginx/fluxgate-sub2api.conf"                > "$D/nginx/sites-available/fluxgate.sub2api"
 render "$here/nginx/pool.maintenance.conf"                > "$D/nginx/sites-available/pool.maintenance"
 render "$here/nginx/pool.hardened.conf"                   > "$D/nginx/sites-available/pool.hardened"
-for s in fluxgate-static fluxgate-retired fluxgate-sub2api-proxy; do render "$here/nginx/$s.conf" > "$D/nginx/snippets/$s.conf"; done
+for s in fluxgate-static fluxgate-retired fluxgate-sub2api-proxy fluxgate-sub2api-rootapi; do render "$here/nginx/$s.conf" > "$D/nginx/snippets/$s.conf"; done
 render "$here/nginx/fluxgate-limits.conf"                 > "$D/nginx/conf.d/fluxgate-limits.conf"
 cat > "$D/nginx/nginx.conf" <<NGX
 worker_processes 1;

@@ -1,0 +1,6 @@
+source snapshot (handover 20261221T173129Z-847494)
+newapi consistent=yes created=20261221T173130Z plain_sha256=0b7dfe8be13719eff88141377aefc30a32ed060f786f98ac55e70199b8d77999
+sub2api consistent=yes created=20261221T173131Z plain_sha256=1a316f24d3526b39f69afceb082437f1f0a77565a3a6224bbbd60f81be11801e
+BACKUP_DIR=none (drill)
+N-old sealed watermark sha256=27ba343bd92e2794c21363f134a45bcb091f616df641351539ff8eb9e47c5ef2 users.sum_quota|149115250 tokens.sum_used_quota|884750 logs.max_id|171
+S-old sealed watermark sha256=f63a0e5e82671fdb20666430db76b1d400ab3f5d475196ebc6a947218befa956 users.sum_balance|998.03650000 usage_logs.max_id|190 usage_logs.count|190
