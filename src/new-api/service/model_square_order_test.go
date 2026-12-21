@@ -19,7 +19,7 @@ import (
 func TestGetPublicCacheTokenStatsFailsClosedOnCrossAccountOverflow(t *testing.T) {
 	database, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, database.AutoMigrate(&model.QuotaData{}))
+	require.NoError(t, database.AutoMigrate(&model.QuotaData{}, &model.Task{}))
 	previousDB, previousExport := model.DB, common.DataExportEnabled
 	previousSetting := *operation_setting.GetPublicCacheTokenStatsSetting()
 	model.DB, common.DataExportEnabled = database, true
@@ -30,6 +30,10 @@ func TestGetPublicCacheTokenStatsFailsClosedOnCrossAccountOverflow(t *testing.T)
 		InvalidatePublicCacheTokenStatsCache()
 	})
 	*operation_setting.GetPublicCacheTokenStatsSetting() = operation_setting.PublicCacheTokenStatsSetting{MinAccounts: 1, MaxAccountContributionPercent: 100}
+	var reasons []string
+	previousRecord := recordPublicCacheTokenStatsRefreshFailure
+	recordPublicCacheTokenStatsRefreshFailure = func(reason string) { reasons = append(reasons, reason) }
+	t.Cleanup(func() { recordPublicCacheTokenStatsRefreshFailure = previousRecord })
 	now := time.Now().UTC().Truncate(time.Hour)
 	require.NoError(t, database.Create([]model.QuotaData{
 		{UserID: 1, CreatedAt: now.Add(-time.Hour).Unix(), CacheTokenDenominator: math.MaxInt64, CacheTokenStatsVersion: model.CacheTokenStatsVersionNormalizedInput},
@@ -39,12 +43,13 @@ func TestGetPublicCacheTokenStatsFailsClosedOnCrossAccountOverflow(t *testing.T)
 	require.NoError(t, err)
 	assert.False(t, stats.Available)
 	assert.True(t, publicCacheTokenStatsCache.queryFailed)
+	assert.Equal(t, []string{"aggregation_overflow"}, reasons)
 }
 
 func TestGetPublicCacheTokenStatsCachesDatabaseFailureAsUnavailable(t *testing.T) {
 	database, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, database.AutoMigrate(&model.QuotaData{}))
+	require.NoError(t, database.AutoMigrate(&model.QuotaData{}, &model.Task{}))
 	previousDB, previousExport := model.DB, common.DataExportEnabled
 	previousSetting := *operation_setting.GetPublicCacheTokenStatsSetting()
 	model.DB, common.DataExportEnabled = database, true
@@ -55,6 +60,10 @@ func TestGetPublicCacheTokenStatsCachesDatabaseFailureAsUnavailable(t *testing.T
 		InvalidatePublicCacheTokenStatsCache()
 	})
 	*operation_setting.GetPublicCacheTokenStatsSetting() = operation_setting.PublicCacheTokenStatsSetting{MinAccounts: 1, MaxAccountContributionPercent: 100}
+	var reasons []string
+	previousRecord := recordPublicCacheTokenStatsRefreshFailure
+	recordPublicCacheTokenStatsRefreshFailure = func(reason string) { reasons = append(reasons, reason) }
+	t.Cleanup(func() { recordPublicCacheTokenStatsRefreshFailure = previousRecord })
 	require.NoError(t, database.Exec("DROP TABLE quota_data").Error)
 	queries := 0
 	require.NoError(t, database.Callback().Query().Before("gorm:query").Register("count-cache-stat-failure", func(*gorm.DB) { queries++ }))
@@ -69,6 +78,7 @@ func TestGetPublicCacheTokenStatsCachesDatabaseFailureAsUnavailable(t *testing.T
 	assert.False(t, stats.Available)
 	assert.Equal(t, firstQueries, queries, "the failure must be merged by the short TTL")
 	assert.True(t, publicCacheTokenStatsCache.queryFailed)
+	assert.Equal(t, []string{"query_failed"}, reasons)
 }
 
 func TestBuildModelSquareOrder(t *testing.T) {

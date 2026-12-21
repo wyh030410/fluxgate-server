@@ -48,6 +48,20 @@ var publicCacheTokenStatsCache struct {
 	queryFailed bool
 }
 
+// recordPublicCacheTokenStatsRefreshFailure is deliberately fixed-category
+// only: public aggregate refresh failures must not leak database errors,
+// accounts, or request data into observability.
+var recordPublicCacheTokenStatsRefreshFailure = func(reason string) {
+	common.SysError(common.LogText("public_cache_token_stats_refresh_failed reason=%s", reason))
+}
+
+func publicCacheTokenStatsFailureReason(err error) string {
+	if err != nil && strings.Contains(strings.ToLower(err.Error()), "overflow") {
+		return "aggregation_overflow"
+	}
+	return "query_failed"
+}
+
 // GetPublicCacheTokenStats reports a rolling seven-day aggregate when the
 // optional quota-data export is enabled. A disabled export is unavailable,
 // rather than a misleading all-zero rate.
@@ -74,6 +88,7 @@ func GetPublicCacheTokenStats(now time.Time) (PublicCacheTokenStats, error) {
 	// query without adding a query to every anonymous hot hit.
 	pending, err := model.GetPendingTerminalUsageTasks(1)
 	if err != nil {
+		recordPublicCacheTokenStatsRefreshFailure(publicCacheTokenStatsFailureReason(err))
 		stats.Available = false
 		cachePublicCacheTokenStats(stats, now, setting, true)
 		return stats, nil
@@ -86,6 +101,7 @@ func GetPublicCacheTokenStats(now time.Time) (PublicCacheTokenStats, error) {
 	start, end := asOf.Add(-publicCacheTokenWindow).Unix(), asOf.Unix()-1
 	accounts, err := model.GetCacheTokenUsageByAccount(start, end)
 	if err != nil {
+		recordPublicCacheTokenStatsRefreshFailure(publicCacheTokenStatsFailureReason(err))
 		// Query and checked-aggregate errors must fail closed just like a
 		// database outage; never expose the optimistic export-enabled value.
 		stats.Available = false
@@ -94,6 +110,7 @@ func GetPublicCacheTokenStats(now time.Time) (PublicCacheTokenStats, error) {
 	}
 	total, err := model.GetCacheTokenUsageTotal(start, end)
 	if err != nil {
+		recordPublicCacheTokenStatsRefreshFailure(publicCacheTokenStatsFailureReason(err))
 		stats.Available = false
 		cachePublicCacheTokenStats(stats, now, setting, true)
 		return stats, nil
