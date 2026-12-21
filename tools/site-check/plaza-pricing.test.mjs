@@ -106,3 +106,29 @@ test('model cards show group-scaled USD for every duration and both sides of the
   }
   assert.match(render(dynamic('tier("unknown", other())'), 2), /输入<\/dt><dd>\?/)
 })
+
+test('comparison dialog replays tiered pricing at the complete-input boundary and never exposes fallback tiers', () => {
+  const explicit = { name: 'qa-haiku', vendor: 'QA', base: dynamic(haiku), pricingConfigStatus: 'explicit', endpoints: [] }
+  const fallback = { name: 'qa-fallback-37.5', vendor: 'QA', base: dynamic(haiku), pricingConfigStatus: 'fallback', endpoints: [] }
+  const channel = { id: 'qa', title: 'QA', ratio: 2 }
+  const dialog = { innerHTML: '', classList: { add() {} } }
+  const view = Object.create(widget.prototype)
+  Object.assign(view, {
+    root: { querySelector: () => dialog },
+    picks: new Map([['explicit', { m: explicit, c: channel }], ['fallback', { m: fallback, c: channel }]]),
+    perf: new Map(), site: { price: 7.3 }, official: { fx: { CNY: 7.3 }, models: {} },
+    getAttribute: (name) => ({ topup: '7.3', fx: '7.3' })[name] ?? null,
+  })
+  view.openCompare()
+  // The card's parser makes <= 100000 base and 100001 long; the long values below are hand-calculated USD/1M × QA ratio.
+  for (const value of ['$0.274', '$1.37', '$0.027', '$0.342']) assert.ok(dialog.innerHTML.includes(value), value)
+  for (const label of ['缓存写入（短时）', '缓存写入（1 小时）', '缓存写入（12 小时）']) assert.ok(dialog.innerHTML.includes(label), label)
+  assert.match(dialog.innerHTML, /long/)
+  for (const label of ['输入 / 1M', '输出 / 1M', '缓存写入（短时） / 1M', '缓存写入（1 小时） / 1M', '缓存写入（12 小时） / 1M']) {
+    const row = new RegExp(`<th scope="row">${label}</th><td[^>]*>[^<]+</td><td[^>]*>—</td>`)
+    assert.match(dialog.innerHTML, row, `fallback long tier must stay unavailable for ${label}`)
+  }
+  assert.equal(explicit.base.tiers[0].maxLen, 100000)
+  assert.equal(explicit.base.tiers[1].p * channel.ratio, 2 / 7.3)
+  assert.equal(explicit.base.tiers[1].cc12h * channel.ratio, 2.5 / 7.3)
+})
