@@ -257,7 +257,13 @@ func (s *AuthService) updateBoundEmailIdentityWithClient(
 	if err != nil {
 		return ErrServiceUnavailable
 	}
-	currentUser.Email = updatedUser.Email
+	// Email is nullable for imported username-only accounts. Keep the legacy
+	// in-memory string representation empty when no email identity exists.
+	if updatedUser.Email == nil {
+		currentUser.Email = ""
+	} else {
+		currentUser.Email = *updatedUser.Email
+	}
 	currentUser.PasswordHash = updatedUser.PasswordHash
 	currentUser.Balance = updatedUser.Balance
 	currentUser.Concurrency = updatedUser.Concurrency
