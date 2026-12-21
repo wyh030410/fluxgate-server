@@ -1,0 +1,48 @@
+# method	path	expected status	expected X-Fluxgate-Mode (- = any)	body must contain (- = skip)	why
+GET	/	200	-	Fluxgate	static home
+GET	/models.html	200	-	model-plaza	static
+GET	/docs.html	200	-	-	static
+GET	/plaza/official.json	200	-	-	static
+GET	/brand/fg-nav.js	200	-	-	static
+GET	/download/Fluxgate-Setup-latest-x64.exe	200	-	-	static download
+GET	/pricing	302	-	-	legacy redirect -> /models.html
+GET	/console	302	sub2api	-	legacy console -> /dashboard
+GET	/console/topup	302	sub2api	-	legacy -> /purchase
+GET	/console/token	302	sub2api	-	legacy -> /dashboard
+GET	/sign-up	302	sub2api	-	-> /register
+GET	/wallet	302	sub2api	-	-> /purchase
+GET	/usage-logs	302	sub2api	-	-> /usage
+GET	/oauth/oidc	302	sub2api	-	old OIDC callback -> /login
+GET	/oauth/desktop/authorize	503	sub2api	pending_contract	PENDING desktop contract
+GET	/login	200	sub2api	-	sub2api SPA
+GET	/register	200	sub2api	-	sub2api SPA (registration flag decides)
+GET	/dashboard	200	sub2api	-	sub2api SPA
+GET	/api/user/self	404	sub2api	not_found	retired new-api API, never SPA 200
+GET	/api/setup	404	sub2api	not_found	setup must never be reachable
+GET	/api/channel/	404	sub2api	not_found	new-api admin API retired
+GET	/api/token/	404	sub2api	not_found	new-api admin API retired
+GET	/api/oauth/state	404	sub2api	not_found	new-api OAuth state retired
+GET	/api/pricing	503	sub2api	pending_contract	PENDING public pricing contract
+GET	/api/status	503	sub2api	pending_contract	PENDING public status contract
+POST	/api/v1/desktop/token	503	sub2api	pending_contract	PENDING desktop contract
+POST	/api/user/epay/notify	503	sub2api	retry	payment callback: retryable, never 404
+POST	/api/subscription/epay/notify	503	sub2api	retry	payment callback
+POST	/api/stripe/webhook	503	sub2api	retry	payment callback
+POST	/api/creem/webhook	503	sub2api	retry	payment callback
+POST	/api/waffo/webhook	503	sub2api	retry	payment callback
+POST	/api/waffo-pancake/webhook/prod	503	sub2api	retry	payment callback
+POST	/pg/chat/completions	404	sub2api	not_found	new-api playground relay retired
+POST	/mj/submit/imagine	404	sub2api	not_found	midjourney retired
+POST	/fast/mj/submit/imagine	404	sub2api	not_found	/:mode/mj retired
+GET	/dashboard/billing/usage	404	sub2api	not_found	OpenAI billing compat retired
+GET	/v1/dashboard/billing/usage	404	sub2api	not_found	OpenAI billing compat retired
+GET	/setup	404	sub2api	not_found	sub2api setup wizard closed
+GET	/setup/status	200	sub2api	needs_setup	SPA bootstrap probe
+GET	/v1/models	401	sub2api	-	sub2api model API (no key)
+POST	/v1/messages	401	sub2api	-	sub2api Anthropic API (no key)
+POST	/v1/chat/completions	401	sub2api	-	sub2api OpenAI API (no key)
+GET	/v1beta/models	401	sub2api	-	sub2api Gemini API (no key)
+GET	/api/v1/settings/public	200	sub2api	-	sub2api anonymous settings
+GET	/api/v1/auth/me	401	sub2api	-	sub2api auth
+GET	/api/v1/admin/users	401	sub2api	-	sub2api admin needs auth
+GET	/health	200	sub2api	-	sub2api health

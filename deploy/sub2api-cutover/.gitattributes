@@ -1,0 +1,3 @@
+# Hashes in artifacts.sha256 and baseline/ are over LF bytes; keep every checkout LF.
+* text eol=lf
+*.asc text eol=lf

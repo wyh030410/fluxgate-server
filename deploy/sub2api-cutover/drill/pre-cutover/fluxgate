@@ -1,0 +1,131 @@
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    '' close;
+}
+server {
+    server_name fluxgate.tech;
+    client_max_body_size 100m;
+    location /plaza/ {
+        alias /var/www/fluxgate/plaza/; add_header Access-Control-Allow-Origin * always;
+        expires 1h;
+    }
+    location ~ ^/(models|home|docs)\.html$ {
+        root /var/www/fluxgate;
+    }
+    # added on server: root-level static assets referenced by home/docs/models pages
+    location ~ ^/(theme\.css|theme\.js|docs\.js)$ {
+        root /var/www/fluxgate;
+        expires 1h;
+    }
+    # added on server: certbot webroot renewal
+    location ^~ /.well-known/acme-challenge/ {
+        root /var/www/html;
+    }
+    include snippets/fluxgate-public.conf;
+    location = /pricing {
+        return 302 /models.html;
+    }
+    location ^~ /pricing/ { return 302 /models.html; }
+    location = /rankings { return 302 /; }
+    location = /about { return 302 /; }
+    location = /console { return 302 /dashboard; }
+    location = /console/topup { return 302 /wallet; }
+    location ^~ /console/ { return 302 /dashboard; }
+    location = /register { return 302 /sign-up; }
+    location = /purchase { return 302 /wallet; }
+    location = /plans { return 302 /wallet; }
+    location = /terms { return 302 /user-agreement; }
+    location /brand/ {
+        alias /var/www/fluxgate/brand/;
+        expires 1d;
+    }
+    # added on server: serve the Fluxgate favicon instead of new-api's built-in one
+    location = /favicon.ico {
+        alias /var/www/fluxgate/brand/favicon.ico;
+        expires 1d;
+    }
+    # Desktop client installers (Fluxgate Agent). Files live in /var/www/fluxgate/download/.
+    location ^~ /download/ {
+        root /var/www/fluxgate;
+        autoindex off;
+        default_type application/octet-stream;
+        add_header Cache-Control "public, max-age=300" always;
+        location ~* \.exe$ {
+            root /var/www/fluxgate;
+            add_header Content-Disposition "attachment" always;
+            add_header Cache-Control "public, max-age=300" always;
+        }
+    }
+    # added on server: serve the static home page at "/" as a top-level document instead of
+    # new-api's SPA, which loads it in a sandboxed iframe without allow-downloads (the
+    # Windows download button did nothing there). Exact match only: every other path,
+    # including /console, /login, /sign-up and /api/*, still goes to new-api below.
+    # try_files serves the file inside this location (no internal redirect to the
+    # *.html regex location), so the sub_filter below applies. No upstream here, so the
+    # Accept-Encoding workaround used for the proxy is not needed.
+    # Query strings are retained for the static document; home.html stores affiliate codes.
+    location = / {
+        root /var/www/fluxgate;
+        try_files /home.html =404;
+        # home.html loads the shared nav and auth itself; inject only the gate here.
+        sub_filter '</head>' '<script src="/brand/gate-v2.js?v=3"></script></head>';
+        sub_filter_once on;
+    }
+    # Same proxy settings as `location /` below. Keep the two blocks in sync.
+    location @newapi {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_set_header Accept-Encoding "";
+sub_filter '</head>' '<script src="/brand/gate-v2.js?v=3"></script><script src="/brand/fg-nav.js?v=5"></script><script src="/brand/fg-auth.js?v=5"></script></head>';
+        sub_filter_once on;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_read_timeout 600s;
+        proxy_send_timeout 600s;
+    }
+    location / {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_set_header Accept-Encoding "";
+sub_filter '</head>' '<script src="/brand/gate-v2.js?v=3"></script><script src="/brand/fg-nav.js?v=5"></script><script src="/brand/fg-auth.js?v=5"></script></head>';
+        sub_filter_once on;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_read_timeout 600s;
+        proxy_send_timeout 600s;
+    }
+
+    listen [::]:443 ssl ipv6only=on; # managed by Certbot
+    listen 443 ssl; # managed by Certbot
+    ssl_certificate /etc/letsencrypt/live/fluxgate.tech/fullchain.pem; # managed by Certbot
+    ssl_certificate_key /etc/letsencrypt/live/fluxgate.tech/privkey.pem; # managed by Certbot
+    include /etc/letsencrypt/options-ssl-nginx.conf; # managed by Certbot
+    ssl_dhparam /etc/letsencrypt/ssl-dhparams.pem; # managed by Certbot
+
+}
+
+server {
+    if ($host = fluxgate.tech) {
+        return 301 https://$host$request_uri;
+    } # managed by Certbot
+
+
+    listen 80;
+    listen [::]:80;
+    server_name fluxgate.tech;
+    return 404; # managed by Certbot
+
+
+}
