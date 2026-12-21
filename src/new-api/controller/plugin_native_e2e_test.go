@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -299,9 +300,15 @@ func TestDoubaoRelayedImageStreamSettlement(t *testing.T) {
 	model.CacheQuotaData = make(map[string]*model.QuotaData)
 	constant.TaskPluginProtocolTimeoutSeconds = 1
 	var failTaskInsert atomic.Bool
+	var failTerminalUsageClear atomic.Bool
 	require.NoError(t, database.Callback().Create().Before("gorm:create").Register("test:fail_task_insert", func(tx *gorm.DB) {
 		if failTaskInsert.Load() && tx.Statement.Schema != nil && tx.Statement.Schema.Name == "Task" {
 			_ = tx.AddError(errors.New("injected task insert failure"))
+		}
+	}))
+	require.NoError(t, database.Callback().Update().Before("gorm:update").Register("test:fail_terminal_usage_clear", func(tx *gorm.DB) {
+		if failTerminalUsageClear.Load() && tx.Statement.Schema != nil && tx.Statement.Schema.Name == "Task" {
+			_ = tx.AddError(errors.New("injected terminal usage marker clear failure"))
 		}
 	}))
 	const seedream = "doubao-seedream-5-0-lite-260128"
@@ -335,7 +342,7 @@ func TestDoubaoRelayedImageStreamSettlement(t *testing.T) {
 			w.(http.Flusher).Flush()
 		}
 		switch request.Prompt {
-		case "finished", "reserve_fails", "insert_fails":
+		case "finished", "pending_recovery", "reserve_fails", "insert_fails":
 			write(image + completed + "data: [DONE]\n\n")
 		case "broken":
 			write(image)
@@ -372,6 +379,7 @@ func TestDoubaoRelayedImageStreamSettlement(t *testing.T) {
 		wantQuota          int
 	}{
 		{"finished", image, 10_000},
+		{"pending_recovery", image, 10_000},
 		{"broken", image, 30_000},
 		{"unreadable", "data: {\"type\":\n\n", 30_000},
 		{"stalled", image, 30_000},
@@ -381,9 +389,12 @@ func TestDoubaoRelayedImageStreamSettlement(t *testing.T) {
 		{"insert_fails", image, 10_000},
 	} {
 		t.Run(tc.prompt, func(t *testing.T) {
+			require.NoError(t, database.Exec("DELETE FROM task_usage_deliveries").Error)
+			require.NoError(t, database.Exec("DELETE FROM quota_data").Error)
 			require.NoError(t, database.Model(&model.User{}).Where("id = ?", 7).Update("quota", 1_000_000).Error)
 			require.NoError(t, database.Where("type = ?", model.LogTypeConsume).Delete(&model.Log{}).Error)
 			failTaskInsert.Store(tc.prompt == "insert_fails")
+			failTerminalUsageClear.Store(tc.prompt == "pending_recovery")
 			recorder := httptest.NewRecorder()
 			c, _ := gin.CreateTestContext(recorder)
 			c.Request = httptest.NewRequest(http.MethodPost, "/api/v3/images/generations", strings.NewReader(`{"model":"`+seedream+`","prompt":"`+tc.prompt+`","stream":true,`+
@@ -430,6 +441,35 @@ func TestDoubaoRelayedImageStreamSettlement(t *testing.T) {
 			require.NoError(t, database.Where("type = ?", model.LogTypeConsume).Find(&consumeLogs).Error)
 			require.Len(t, consumeLogs, 1)
 			assert.Equal(t, tc.wantQuota, consumeLogs[0].Quota)
+			if tc.prompt == "pending_recovery" {
+				var pending model.Task
+				require.NoError(t, database.Last(&pending).Error)
+				require.True(t, pending.PrivateData.TerminalUsagePending)
+				require.NotNil(t, pending.PrivateData.TerminalUsage)
+				var deliveries, rows int64
+				require.NoError(t, database.Model(&model.TaskUsageDelivery{}).Count(&deliveries).Error)
+				require.NoError(t, database.Model(&model.QuotaData{}).Count(&rows).Error)
+				require.Zero(t, deliveries)
+				require.Zero(t, rows)
+
+				failTerminalUsageClear.Store(false)
+				previousFactory := service.GetTaskAdaptorFunc
+				service.GetTaskAdaptorFunc = func(constant.TaskPlatform) service.TaskPollingAdaptor { return nil }
+				defer func() { service.GetTaskAdaptorFunc = previousFactory }()
+				var wg sync.WaitGroup
+				for range 2 {
+					wg.Go(func() { service.RunTaskPollingOnce(context.Background(), nil) })
+				}
+				wg.Wait()
+				require.NoError(t, database.First(&pending, pending.ID).Error)
+				require.False(t, pending.PrivateData.TerminalUsagePending)
+				require.Nil(t, pending.PrivateData.TerminalUsage)
+				require.NoError(t, database.Model(&model.TaskUsageDelivery{}).Count(&deliveries).Error)
+				require.NoError(t, database.Model(&model.QuotaData{}).Count(&rows).Error)
+				require.EqualValues(t, 1, deliveries)
+				require.EqualValues(t, 1, rows)
+				assert.Equal(t, []string{"reserve", "settle"}, billing.events)
+			}
 			if tc.prompt == "finished" {
 				// The relayed Seedream completion has output usage but no trusted
 				// input/cache split.  It therefore creates exactly one durable
