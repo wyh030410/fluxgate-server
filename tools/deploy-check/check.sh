@@ -18,15 +18,19 @@ echo "== compose: deploy/new-api"
 
 echo "== compose: deploy/sub2api (base + override)"
 (cd "$ROOT/deploy/sub2api" && \
-  POSTGRES_PASSWORD=x \
+  POSTGRES_PASSWORD=x JWT_SECRET=x TOTP_ENCRYPTION_KEY=x \
+  SECURITY_URL_ALLOWLIST_UPSTREAM_HOSTS=api.openai.com \
   docker compose --env-file /dev/null -f docker-compose.yml -f docker-compose.override.yml config -q)
 
-echo "== compose: deploy/sub2api fails without POSTGRES_PASSWORD"
-if (cd "$ROOT/deploy/sub2api" && env -u POSTGRES_PASSWORD \
-  docker compose --env-file /dev/null -f docker-compose.yml -f docker-compose.override.yml config -q) 2>/dev/null; then
-  echo "expected a missing POSTGRES_PASSWORD to fail" >&2
-  exit 1
-fi
+for required in POSTGRES_PASSWORD JWT_SECRET TOTP_ENCRYPTION_KEY SECURITY_URL_ALLOWLIST_UPSTREAM_HOSTS; do
+  echo "== compose: deploy/sub2api fails without $required"
+  if (cd "$ROOT/deploy/sub2api" && \
+    POSTGRES_PASSWORD=x JWT_SECRET=x TOTP_ENCRYPTION_KEY=x SECURITY_URL_ALLOWLIST_UPSTREAM_HOSTS=api.openai.com \
+    env -u "$required" docker compose --env-file /dev/null -f docker-compose.yml -f docker-compose.override.yml config -q) 2>/dev/null; then
+    echo "expected a missing $required to fail" >&2
+    exit 1
+  fi
+done
 
 echo "== nginx -t ($NGINX_IMAGE)"
 le="$WORK/letsencrypt"
