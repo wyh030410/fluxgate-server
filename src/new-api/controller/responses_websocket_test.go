@@ -648,6 +648,37 @@ func TestResponsesWebSocketReusesConnectionAndSettlesEachRequest(t *testing.T) {
 	assert.Equal(t, 3000, user.UsedQuota)
 }
 
+// A live responses socket settles every completed response independently.  In
+// particular, the session-close reconciliation must not charge these three
+// already-settled responses a second time.
+func TestResponsesWebSocketWalletSettles505070OnceAcrossClose(t *testing.T) {
+	charges := []int{50, 50, 70}
+	fixture := newResponsesWSBillingTest(t, `tier("base", p * 2)`, func(ws *websocket.Conn, _ *http.Request) {
+		for index, charge := range charges {
+			_, _, err := ws.ReadMessage()
+			if !assert.NoError(t, err) {
+				return
+			}
+			event := fmt.Sprintf(`{"type":"response.completed","response":{"id":"wallet-%d","status":"completed","model":"ws-billing","output":[],"usage":{"input_tokens":%d,"output_tokens":0,"total_tokens":%d}}}`, index, charge, charge)
+			if !assert.NoError(t, ws.WriteMessage(websocket.TextMessage, []byte(event))) {
+				return
+			}
+		}
+		_, _, _ = ws.ReadMessage()
+	})
+
+	for index := range charges {
+		require.NoError(t, fixture.client.WriteMessage(websocket.TextMessage, []byte(fmt.Sprintf(`{"type":"response.create","model":"ws-billing","input":"event-%d"}`, index))))
+		event := readResponsesWSTestEvent(t, fixture.client)
+		require.Equal(t, "response.completed", event["type"])
+	}
+	assertResponsesWSAccounting(t, fixture, charges)
+	fixture.closeAndWait(t)
+	// closeAndWait is deliberately followed by a second read of the durable
+	// projections: connection finalization must not replay the three debits.
+	assertResponsesWSAccounting(t, fixture, charges)
+}
+
 // Both transports must reach the same upstream target with the same
 // credential placement and settle identically for every supported channel type.
 func TestResponsesWebSocketDialsNativeResponsesChannelTypes(t *testing.T) {
