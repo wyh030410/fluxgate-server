@@ -773,7 +773,7 @@ func truncateBase64(s string) string {
 //
 // 表达式求值失败会保留预扣额度，因此也视为已接管，避免错误全退。
 func settleTaskBillingOnComplete(ctx context.Context, adaptor TaskPollingAdaptor, task *model.Task, taskResult *relaycommon.TaskInfo) bool {
-	recordTerminalTaskUsage(ctx, task, taskResult)
+	cacheEvidenceNeutral := recordTerminalTaskUsage(ctx, task, taskResult) && taskCacheEvidenceIsReliableOrNotApplicable(taskResult)
 	if bc := task.PrivateData.BillingContext; bc != nil && bc.TieredSnapshot != nil {
 		// 用量表达式结算只适用于成功任务；失败任务由调用方全额退款。
 		if task.Status == model.TaskStatusFailure {
@@ -789,7 +789,7 @@ func settleTaskBillingOnComplete(ctx context.Context, adaptor TaskPollingAdaptor
 		}
 		bc.TieredSnapshot.UsageFacts = usageFacts
 		bc.TieredSnapshot.EstimatedTier = result.MatchedTier
-		RecalculateTaskQuota(ctx, task, result.ActualQuotaAfterGroup, common.NewMessage("Settled by the task usage expression"), result.Clamp)
+		recalculateTaskQuotaWithUsage(ctx, task, result.ActualQuotaAfterGroup, common.NewMessage("Settled by the task usage expression"), 0, cacheEvidenceNeutral, result.Clamp)
 		return true
 	}
 	// 按次计费的成功任务保持预扣；失败任务由调用方全额退款。
@@ -799,7 +799,7 @@ func settleTaskBillingOnComplete(ctx context.Context, adaptor TaskPollingAdaptor
 	}
 	// 优先让 adaptor 决定最终额度。
 	if actualQuota := adaptor.AdjustBillingOnComplete(task, taskResult); actualQuota > 0 {
-		RecalculateTaskQuota(ctx, task, actualQuota, common.NewMessage("Adjusted by the channel adaptor"))
+		recalculateTaskQuotaWithUsage(ctx, task, actualQuota, common.NewMessage("Adjusted by the channel adaptor"), 0, cacheEvidenceNeutral)
 		return true
 	}
 	// 回退到 token 重算。
@@ -808,9 +808,20 @@ func settleTaskBillingOnComplete(ctx context.Context, adaptor TaskPollingAdaptor
 		tokens = taskResult.CompletionTokens
 	}
 	if tokens > 0 {
-		return RecalculateTaskQuotaByTokens(ctx, task, tokens)
+		return recalculateTaskQuotaByTokens(ctx, task, tokens, cacheEvidenceNeutral)
 	}
 	return false
+}
+
+func taskCacheEvidenceIsReliableOrNotApplicable(result *relaycommon.TaskInfo) bool {
+	if result == nil {
+		return false
+	}
+	if result.CacheInputNotApplicable {
+		return result.InputTokens == nil && result.CacheReadTokens == nil
+	}
+	return result.InputTokens != nil && result.CacheReadTokens != nil &&
+		*result.InputTokens >= 0 && *result.CacheReadTokens >= 0 && *result.CacheReadTokens <= *result.InputTokens
 }
 
 // recordTerminalTaskUsage persists one dashboard contribution for a logical

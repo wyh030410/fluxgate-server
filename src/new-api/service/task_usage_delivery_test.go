@@ -52,3 +52,38 @@ func TestSettleTaskBillingDeliversUsageOnceWithEvidenceStates(t *testing.T) {
 		})
 	}
 }
+
+func TestSettleTaskBillingKeepsPureAdjustmentNeutralOnlyAfterTrustedEvidence(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		result   relaycommon.TaskInfo
+		reliable bool
+	}{
+		{name: "trusted", result: func() relaycommon.TaskInfo {
+			input, read := 200, 30
+			return relaycommon.TaskInfo{InputTokens: &input, CacheReadTokens: &read}
+		}(), reliable: true},
+		{name: "not-applicable", result: relaycommon.TaskInfo{CacheInputNotApplicable: true}, reliable: true},
+		{name: "unknown", result: relaycommon.TaskInfo{}, reliable: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			truncate(t)
+			previousExport := common.DataExportEnabled
+			common.DataExportEnabled = true
+			t.Cleanup(func() { common.DataExportEnabled = previousExport })
+			seedUser(t, 601, 10_000)
+			seedToken(t, 601, 601, "sk-cache-adjust", 10_000)
+			seedChannel(t, 601)
+			task := makeTask(601, 601, 500, 601, BillingSourceWallet, 0)
+			task.ID = 6001
+			task.TaskID = "cache-adjust-" + tc.name
+			settleTaskBillingOnComplete(context.Background(), &mockAdaptor{adjustReturn: 600}, task, &tc.result)
+			total, err := model.GetCacheTokenUsageTotal(0, 0)
+			require.NoError(t, err)
+			require.Equal(t, tc.reliable, total.Reliable)
+			if tc.reliable {
+				require.Equal(t, model.CacheTokenStatsVersionNormalizedInput, total.Version)
+			}
+		})
+	}
+}

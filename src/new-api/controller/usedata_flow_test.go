@@ -117,6 +117,53 @@ func TestGetUserFlowQuotaDatesRestrictsToAuthenticatedUser(t *testing.T) {
 	require.Empty(t, payload.Data[0].ChannelName)
 }
 
+func TestUsageEndpointsHideCacheEvidenceOnlyRows(t *testing.T) {
+	setupFlowControllerTestDB(t)
+	// A cache-evidence-only delivery deliberately has no legacy traffic,
+	// request count, or quota. It must not become a blank dashboard row.
+	require.NoError(t, model.DB.Create(&model.QuotaData{
+		UserID: 1, Username: "", NodeName: "", TokenID: 0, UseGroup: "default",
+		ChannelID: 0, ModelName: "", CreatedAt: 1100,
+		CacheTokenDenominator: 200, CacheReadTokens: 30,
+		CacheTokenStatsVersion: model.CacheTokenStatsVersionNormalizedInput,
+	}).Error)
+
+	users := httptest.NewRecorder()
+	usersCtx, _ := gin.CreateTestContext(users)
+	usersCtx.Request = httptest.NewRequest(http.MethodGet, "/api/data/users?start_timestamp=1000&end_timestamp=2000", nil)
+	GetQuotaDatesByUser(usersCtx)
+	var userPayload struct {
+		Success bool              `json:"success"`
+		Data    []model.QuotaData `json:"data"`
+	}
+	require.Equal(t, http.StatusOK, users.Code)
+	require.NoError(t, common.Unmarshal(users.Body.Bytes(), &userPayload))
+	require.True(t, userPayload.Success)
+	require.Len(t, userPayload.Data, 2)
+
+	self := httptest.NewRecorder()
+	selfCtx, _ := gin.CreateTestContext(self)
+	selfCtx.Set("id", 1)
+	selfCtx.Request = httptest.NewRequest(http.MethodGet, "/api/data/self?start_timestamp=1000&end_timestamp=2000", nil)
+	GetUserQuotaDates(selfCtx)
+	var selfPayload struct {
+		Success bool              `json:"success"`
+		Data    []model.QuotaData `json:"data"`
+	}
+	require.Equal(t, http.StatusOK, self.Code)
+	require.NoError(t, common.Unmarshal(self.Body.Bytes(), &selfPayload))
+	require.True(t, selfPayload.Success)
+	require.Len(t, selfPayload.Data, 1)
+
+	flow := httptest.NewRecorder()
+	flowCtx, _ := gin.CreateTestContext(flow)
+	flowCtx.Set("role", common.RoleRootUser)
+	flowCtx.Request = httptest.NewRequest(http.MethodGet, "/api/data/flow?start_timestamp=1000&end_timestamp=2000&username=alice", nil)
+	GetAllFlowQuotaDates(flowCtx)
+	flowPayload := decodeFlowQuotaResponse(t, flow)
+	require.Len(t, flowPayload.Data, 1)
+}
+
 func TestGetUserFlowQuotaDatesRejectsInvalidTimeRange(t *testing.T) {
 	setupFlowControllerTestDB(t)
 

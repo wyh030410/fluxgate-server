@@ -24,6 +24,7 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	pluginruntime "github.com/QuantumNous/new-api/pkg/jsplugin"
+	"github.com/QuantumNous/new-api/pluginkit"
 	"github.com/QuantumNous/new-api/plugins"
 	"github.com/QuantumNous/new-api/relay/channel"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
@@ -3025,6 +3026,39 @@ export function buildContentRequest(ctx) {
 			assert.EqualValues(t, 0, descriptor.ContentPath[2])
 			assert.Equal(t, "bytesBase64Encoded", descriptor.ContentPath[3])
 			assert.Equal(t, "video/mp4", descriptor.MimeType)
+		})
+	}
+}
+
+func TestApplyTaskCacheEvidenceRejectsUnsafeAndKeepsUnknownDistinct(t *testing.T) {
+	value := func(v float64) *float64 { return &v }
+	truth := true
+	for _, tc := range []struct {
+		name   string
+		parsed pluginkit.TaskResult
+		known  bool
+	}{
+		{"trusted", pluginkit.TaskResult{InputTokens: value(200), CacheReadTokens: value(30)}, true},
+		{"explicit-not-applicable", pluginkit.TaskResult{CacheInputNotApplicable: &truth}, true},
+		{"missing-is-unknown", pluginkit.TaskResult{TotalTokens: 200}, false},
+		{"overflow-is-unknown", pluginkit.TaskResult{InputTokens: value(math.MaxFloat64), CacheReadTokens: value(1)}, false},
+		{"contradictory-is-unknown", pluginkit.TaskResult{InputTokens: value(20), CacheReadTokens: value(30)}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			result := &relaycommon.TaskInfo{}
+			applyTaskCacheEvidence(result, &tc.parsed)
+			if !tc.known {
+				require.Nil(t, result.InputTokens)
+				require.Nil(t, result.CacheReadTokens)
+				require.False(t, result.CacheInputNotApplicable)
+				return
+			}
+			if tc.parsed.CacheInputNotApplicable != nil {
+				require.True(t, result.CacheInputNotApplicable)
+				return
+			}
+			require.NotNil(t, result.InputTokens)
+			require.NotNil(t, result.CacheReadTokens)
 		})
 	}
 }

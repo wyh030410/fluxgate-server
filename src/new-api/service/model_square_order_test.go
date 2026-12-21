@@ -215,6 +215,41 @@ func TestGetPublicCacheTokenStatsUsesCompleteUTCHours(t *testing.T) {
 	assert.Equal(t, 0.15, *stats.CacheReadTokenRate)
 }
 
+func TestGetPublicCacheTokenStatsUnknownExpiresOnlyAfterSevenDayWindow(t *testing.T) {
+	database, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, database.AutoMigrate(&model.QuotaData{}))
+	previousDB, previousExport := model.DB, common.DataExportEnabled
+	previousSetting := *operation_setting.GetPublicCacheTokenStatsSetting()
+	model.DB, common.DataExportEnabled = database, true
+	InvalidatePublicCacheTokenStatsCache()
+	t.Cleanup(func() {
+		model.DB, common.DataExportEnabled = previousDB, previousExport
+		*operation_setting.GetPublicCacheTokenStatsSetting() = previousSetting
+		InvalidatePublicCacheTokenStatsCache()
+	})
+	*operation_setting.GetPublicCacheTokenStatsSetting() = operation_setting.PublicCacheTokenStatsSetting{MinAccounts: 10, MaxAccountContributionPercent: 25}
+	now := time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
+	for userID := 1; userID <= 10; userID++ {
+		require.NoError(t, database.Create(&model.QuotaData{UserID: userID, CreatedAt: now.Add(-time.Hour).Unix(), CacheTokenDenominator: 100, CacheReadTokens: 15, CacheTokenStatsVersion: model.CacheTokenStatsVersionNormalizedInput}).Error)
+		require.NoError(t, database.Create(&model.QuotaData{UserID: userID, CreatedAt: now.Add(168 * time.Hour).Unix(), CacheTokenDenominator: 100, CacheReadTokens: 15, CacheTokenStatsVersion: model.CacheTokenStatsVersionNormalizedInput}).Error)
+	}
+	// This unknown is inside [asOf-168h, asOf), so it blocks the whole window.
+	require.NoError(t, database.Create(&model.QuotaData{UserID: 1, CreatedAt: now.Add(-167 * time.Hour).Unix()}).Error)
+	stats, err := GetPublicCacheTokenStats(now)
+	require.NoError(t, err)
+	assert.False(t, stats.Available)
+
+	// At the next closed hour past its 168-hour boundary it is outside the
+	// window; the same reliable population becomes publishable again.
+	InvalidatePublicCacheTokenStatsCache()
+	stats, err = GetPublicCacheTokenStats(now.Add(168*time.Hour + time.Hour))
+	require.NoError(t, err)
+	assert.True(t, stats.Available)
+	require.NotNil(t, stats.CacheReadTokenRate)
+	assert.InDelta(t, 0.15, *stats.CacheReadTokenRate, 0.000001)
+}
+
 func TestGetPublicCacheTokenStatsRequiresDiverseAccountsAndRefreshesOnConfigChange(t *testing.T) {
 	database, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)

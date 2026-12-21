@@ -1044,7 +1044,12 @@ func applyTaskCacheEvidence(result *relaycommon.TaskInfo, parsed *pluginkit.Task
 		return
 	}
 	input, read := *parsed.InputTokens, *parsed.CacheReadTokens
-	if math.IsNaN(input) || math.IsInf(input, 0) || math.IsNaN(read) || math.IsInf(read, 0) || input < 0 || read < 0 || read > input || math.Trunc(input) != input || math.Trunc(read) != read {
+	// TaskInfo stores host ints. Bound plugin floats before conversion so a
+	// malicious or corrupt plugin cannot wrap an input count and contaminate
+	// subsequent hourly sums. The host-int bound is intentionally the only
+	// cap: valid providers are not assigned an invented token limit here.
+	maxHostInt := float64(int(^uint(0) >> 1))
+	if math.IsNaN(input) || math.IsInf(input, 0) || math.IsNaN(read) || math.IsInf(read, 0) || input < 0 || read < 0 || read > input || input > maxHostInt || read > maxHostInt || math.Trunc(input) != input || math.Trunc(read) != read {
 		return
 	}
 	inputTokens, readTokens := int(input), int(read)

@@ -317,10 +317,10 @@ func RefundTaskQuota(ctx context.Context, task *model.Task, reason string) bool 
 // reason 写入日志内容（例如按 token 重算或 adaptor 调整）。
 // clamps 可选：若计算 actualQuota 时发生额度饱和，将其记入日志 admin_info（仅管理员可见）。
 func RecalculateTaskQuota(ctx context.Context, task *model.Task, actualQuota int, reason *common.Message, clamps ...*common.QuotaClamp) {
-	recalculateTaskQuotaWithUsage(ctx, task, actualQuota, reason, 0, clamps...)
+	recalculateTaskQuotaWithUsage(ctx, task, actualQuota, reason, 0, false, clamps...)
 }
 
-func recalculateTaskQuotaWithUsage(ctx context.Context, task *model.Task, actualQuota int, reason *common.Message, usageTokens int, clamps ...*common.QuotaClamp) {
+func recalculateTaskQuotaWithUsage(ctx context.Context, task *model.Task, actualQuota int, reason *common.Message, usageTokens int, cacheEvidenceNeutral bool, clamps ...*common.QuotaClamp) {
 	// Kept for callers that calculate actual usage for billing. Dashboard token
 	// totals continue to follow the original task-log contract.
 	_ = usageTokens
@@ -397,7 +397,8 @@ func recalculateTaskQuotaWithUsage(ctx context.Context, task *model.Task, actual
 		// Task billing logs retain the main branch's zero traffic total. Verified
 		// cache evidence is delivered independently and must not reinterpret this
 		// historical dashboard field.
-		UsageTokens: 0,
+		UsageTokens:          0,
+		CacheEvidenceNeutral: cacheEvidenceNeutral,
 	})
 }
 
@@ -405,6 +406,10 @@ func recalculateTaskQuotaWithUsage(ctx context.Context, task *model.Task, actual
 // 当任务成功且返回了 totalTokens 时，根据模型倍率和分组倍率重新计算实际扣费额度，
 // 与预扣费的差额进行补扣或退还。支持钱包和订阅计费来源。
 func RecalculateTaskQuotaByTokens(ctx context.Context, task *model.Task, totalTokens int) bool {
+	return recalculateTaskQuotaByTokens(ctx, task, totalTokens, false)
+}
+
+func recalculateTaskQuotaByTokens(ctx context.Context, task *model.Task, totalTokens int, cacheEvidenceNeutral bool) bool {
 	if totalTokens <= 0 {
 		return false
 	}
@@ -455,7 +460,7 @@ func RecalculateTaskQuotaByTokens(ctx context.Context, task *model.Task, totalTo
 		"group_ratio":      fmt.Sprintf("%.2f", finalGroupRatio),
 		"other_multiplier": fmt.Sprintf("%.4f", otherMultiplier),
 	})
-	recalculateTaskQuotaWithUsage(ctx, task, actualQuota, reason, totalTokens, clamp)
+	recalculateTaskQuotaWithUsage(ctx, task, actualQuota, reason, totalTokens, cacheEvidenceNeutral, clamp)
 	return true
 }
 

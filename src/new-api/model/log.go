@@ -466,7 +466,10 @@ type RecordTaskBillingLogParams struct {
 	Group       string
 	Other       *LogOther
 	UsageTokens int
-	NodeName    string // 任务发起节点；为空时回退当前节点
+	// CacheEvidenceNeutral is only for a pure accounting adjustment whose
+	// terminal task evidence was separately persisted and validated.
+	CacheEvidenceNeutral bool
+	NodeName             string // 任务发起节点；为空时回退当前节点
 }
 
 func RecordTaskBillingLog(params RecordTaskBillingLogParams) {
@@ -505,6 +508,10 @@ func RecordTaskBillingLog(params RecordTaskBillingLogParams) {
 		if nodeName == "" {
 			nodeName = common.NodeName
 		}
+		cacheVersion := 0
+		if params.CacheEvidenceNeutral {
+			cacheVersion = CacheTokenStatsVersionNormalizedInput
+		}
 		LogQuotaData(QuotaDataLogParams{
 			UserID:    params.UserId,
 			Username:  username,
@@ -518,7 +525,7 @@ func RecordTaskBillingLog(params RecordTaskBillingLogParams) {
 			TokenUsed: params.UsageTokens,
 			// TaskInfo totals can include output; without a normalized input
 			// breakdown this contribution is deliberately unknown (v0).
-			CacheTokenStatsVersion: 0,
+			CacheTokenStatsVersion: cacheVersion,
 		})
 	}
 }
