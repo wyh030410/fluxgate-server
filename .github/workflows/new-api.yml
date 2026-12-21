@@ -76,6 +76,54 @@ jobs:
       - name: go test (all modules)
         run: make test
 
+  router-subscription-settlement:
+    name: router subscription settlement (${{ matrix.dialect }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        dialect: [mysql, postgres]
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_DATABASE: fluxgate_test
+          MYSQL_ROOT_PASSWORD: root
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h localhost -proot"
+          --health-interval=10s --health-timeout=5s --health-retries=10
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: fluxgate_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d fluxgate_test"
+          --health-interval=10s --health-timeout=5s --health-retries=10
+    defaults:
+      run:
+        working-directory: src/new-api
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: src/new-api/go.mod
+          cache-dependency-path: src/new-api/go.sum
+      - name: Create frontend embed placeholder
+        run: mkdir -p web/dist && touch web/dist/index.html
+      - name: Run named router settlement regression
+        env:
+          TEST_RELAY_DB_DIALECT: ${{ matrix.dialect }}
+          TEST_MYSQL_DSN: root:root@tcp(127.0.0.1:3306)/fluxgate_test?charset=utf8mb4&parseTime=True&loc=Local
+          TEST_POSTGRES_DSN: postgres://postgres:postgres@127.0.0.1:5432/fluxgate_test?sslmode=disable
+        run: go test -json -count=1 ./router -run '^TestSubscriptionRelayHTTPProjectsPartialSettlement$'
+
   frontend-typecheck:
     name: new-api web typecheck
     runs-on: ubuntu-latest

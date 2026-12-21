@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/i18n"
@@ -16,6 +17,10 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/driver/mysql"
+	"gorm.io/driver/postgres"
+	"gorm.io/gorm"
+	"gorm.io/gorm/schema"
 )
 
 func TestListModelsSupportsOpenAIAndGeminiAuthentication(t *testing.T) {
@@ -159,10 +164,35 @@ func setupRelayRouterTestDB(t *testing.T) {
 
 	common.IsMasterNode = false
 	common.RedisEnabled = false
+	dialect := common.DatabaseType(os.Getenv("TEST_RELAY_DB_DIALECT"))
+	if dialect == "" {
+		dialect = common.DatabaseTypeSQLite
+	}
 	common.SQLitePath = fmt.Sprintf("file:%s?mode=memory&cache=shared", strings.ReplaceAll(t.Name(), "/", "_"))
-	common.SetDatabaseTypes(common.DatabaseTypeSQLite, common.DatabaseTypeSQLite)
-	require.NoError(t, os.Setenv("SQL_DSN", "local"))
-	require.NoError(t, model.InitDB())
+	common.SetDatabaseTypes(dialect, dialect)
+	if dialect == common.DatabaseTypeSQLite {
+		require.NoError(t, os.Setenv("SQL_DSN", "local"))
+		require.NoError(t, model.InitDB())
+	} else {
+		var dsn string
+		var driver gorm.Dialector
+		switch dialect {
+		case common.DatabaseTypeMySQL:
+			dsn = os.Getenv("TEST_MYSQL_DSN")
+			require.NotEmpty(t, dsn, "TEST_MYSQL_DSN must select a real MySQL service")
+			driver = mysql.Open(dsn)
+		case common.DatabaseTypePostgreSQL:
+			dsn = os.Getenv("TEST_POSTGRES_DSN")
+			require.NotEmpty(t, dsn, "TEST_POSTGRES_DSN must select a real PostgreSQL service")
+			driver = postgres.New(postgres.Config{DSN: dsn, PreferSimpleProtocol: true})
+		default:
+			t.Fatalf("unsupported TEST_RELAY_DB_DIALECT %q", dialect)
+		}
+		var err error
+		model.DB, err = gorm.Open(driver, &gorm.Config{NamingStrategy: schema.NamingStrategy{TablePrefix: fmt.Sprintf("relay_%d_", time.Now().UnixNano())}})
+		require.NoError(t, err)
+		t.Logf("relay database engine: %s", dialect)
+	}
 	model.LOG_DB = model.DB
 	require.NoError(t, model.DB.AutoMigrate(&model.User{}, &model.Token{}, &model.Ability{}))
 
