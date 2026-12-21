@@ -1822,13 +1822,14 @@
               .map((c) => ({ c, p: m.pricingConfigStatus === 'explicit' ? scale(m.base, c.ratio) : {}, cmp: this.compare(m, c.ratio) }))
               .sort((a, b) => (a.p.input ?? a.p.perCall) - (b.p.input ?? b.p.perCall))
             const best = priced[0]
+            const lowestText = best ? this.money(best.p.input ?? best.p.perCall) : m.pricingConfigStatus === 'fallback' ? '未定价' : '未知'
             const max = Math.max(...priced.map((x) => x.p.input ?? x.p.perCall)) || 1
             const perf = this.perf.get(m.name)
             return `<li class="${open ? 'open' : ''}">
               <button class="ch" data-open="${esc(m.name)}" aria-expanded="${open}">
                 <span class="t"><strong style="font-family:var(--mono);font-size:15px">${esc(m.name)}</strong>${best && best.cmp ? this.saveBadge(best.cmp, '最高') : ''}<span class="count">${m.channels.length} 渠道${perf && perf.success != null ? ` · 成功率 ${num(perf.success)}%` : ''}</span></span>
                 <span class="d">${m.base.dynamic ? '动态计费' : m.base.perCall != null ? '按次计费' : '按量计费'}</span>
-                <span class="r"><span class="f">最低</span><br><span class="x" style="font-size:17px">${best ? this.money(best.p.input ?? best.p.perCall) : '未知'}</span></span>
+                <span class="r"><span class="f">最低</span><br><span class="x" style="font-size:17px">${lowestText}</span></span>
               </button>
               ${
                 open

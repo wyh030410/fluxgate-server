@@ -12,8 +12,10 @@ const view = (models) => Object.assign(Object.create(Widget.prototype), { vendor
 test('model view never renders fallback or unknown rates as a lowest price', () => {
   for (const states of [ [['unknown', 'unknown', 37.5]], [['fallback', 'fallback', 37.5]], [['unknown', undefined, 37.5]], [['fallback', 'fallback', 37.5], ['explicit', 'explicit', 0]], [['fallback', 'fallback', 37.5], ['same-value-explicit', 'explicit', 37.5]] ]) {
     const v = view(states); const html = v.modelTree(v.vendors[0])
-    if (states.some((x) => x[1] === 'explicit')) assert.match(html, /最低/)
+    if (states.some((x) => x[1] === 'explicit')) assert.match(html, /\$0|\$75/)
     else assert.doesNotMatch(html, /最低\$75|最低.*\$75/)
+    if (states.length === 1 && states[0][1] === 'fallback') assert.match(html, /未定价/)
+    if (states.length === 1 && states[0][1] !== 'fallback') assert.match(html, /未知/)
     assert.doesNotMatch(html, /fallback.*\$75/)
   }
 })
