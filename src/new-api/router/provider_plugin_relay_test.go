@@ -1193,6 +1193,32 @@ func TestPluginConverterMapsVendorErrors(t *testing.T) {
 	}
 }
 
+// The three public relay protocols must all traverse TokenAuth, the relay
+// middleware chain and the upstream exactly once.  This is intentionally a
+// real HTTP test rather than invoking a converter directly.
+func TestAuthenticatedRelayProtocolsForwardOnce(t *testing.T) {
+	protocols := map[string]struct {
+		path string
+		body string
+	}{
+		"messages":  {"/v1/messages", `{"model":"` + relayTestModel + `","max_tokens":32,"messages":[{"role":"user","content":"hello"}]}`},
+		"chat":      {"/v1/chat/completions", relayTestBody},
+		"responses": {"/v1/responses", `{"model":"` + relayTestModel + `","input":"hello"}`},
+	}
+	for name, protocol := range protocols {
+		t.Run(name, func(t *testing.T) {
+			harness := newRelayHarness(t)
+			registerRelayPlugin(t, strings.ReplaceAll(vendorPlugin, "%KEY%", "relay-success-"+name))
+			harness.upstream.respond = respondWith(http.StatusOK, "application/json", `{"text":"hello"}`)
+			harness.install(t, harness.pluginChannel("relay-success-"+name, "sk-static"))
+
+			outcome := harness.post(t, protocol.path, protocol.body)
+			require.Equal(t, http.StatusOK, outcome.status, outcome.body)
+			assert.Len(t, harness.upstream.captured(), 1)
+		})
+	}
+}
+
 func TestPluginStreamErrors(t *testing.T) {
 	streamBody := strings.Replace(relayTestBody, `"max_tokens"`, `"stream":true,"max_tokens"`, 1)
 	newVendor := func(t *testing.T) *relayHarness {
