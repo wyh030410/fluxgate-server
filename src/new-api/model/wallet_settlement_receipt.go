@@ -124,6 +124,13 @@ func SettleSubscriptionWalletRequest(p SubscriptionWalletSettlementParams) (*Wal
 
 var walletSettlementBeforeCommit func() error
 
+// SetWalletSettlementBeforeCommitForTest installs the transaction-boundary
+// failure hook used by integration tests.  It is deliberately a no-op unless
+// a test supplies a hook; production callers never configure it.
+func SetWalletSettlementBeforeCommitForTest(hook func() error) {
+	walletSettlementBeforeCommit = hook
+}
+
 // SettleWalletRequest atomically debits the authenticated user's available
 // balance and writes its receipt.  A wallet undercharge may be larger than the
 // remaining balance: the receipt records the amount actually paid and the

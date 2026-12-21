@@ -1,6 +1,7 @@
 package service
 
 import (
+	"errors"
 	"net/http/httptest"
 	"sync"
 	"testing"
@@ -205,4 +206,66 @@ func TestBillingSessionWalletUnderchargePersistsPartialPayment(t *testing.T) {
 	var count int64
 	require.NoError(t, model.DB.Model(&model.WalletSettlementReceipt{}).Where("user_id = ? AND request_id = ?", userID, info.RequestId).Count(&count).Error)
 	require.Equal(t, int64(1), count)
+}
+
+// A trusted wallet can reach settlement with no reservation at all.  It still
+// uses the same durable request identity: only the actually available balance
+// is paid and the remainder is explicitly pending, rather than being silently
+// treated as a successful full debit.
+func TestBillingSessionTrustedWalletUnderchargePersistsPartialPayment(t *testing.T) {
+	truncate(t)
+	const userID = 8_241
+	seedUser(t, userID, 20)
+	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	info := &relaycommon.RelayInfo{UserId: userID, RequestId: "trusted-wallet-partial-due", IsPlayground: true, BillingSource: BillingSourceWallet}
+	session := &BillingSession{relayInfo: info, funding: &WalletFunding{userId: userID}, trusted: true}
+	info.Billing = session
+
+	require.NoError(t, SettleBilling(ctx, info, 50))
+	var receipt model.WalletSettlementReceipt
+	require.NoError(t, model.DB.Where("user_id = ? AND request_id = ?", userID, info.RequestId).First(&receipt).Error)
+	require.Equal(t, 50, receipt.Due)
+	require.Equal(t, 20, receipt.Charged)
+	require.Equal(t, 30, receipt.Outstanding)
+	quota, err := model.GetUserQuota(userID, false)
+	require.NoError(t, err)
+	require.Zero(t, quota)
+
+	raw, ok := ctx.Get(model.WalletSettlementKey)
+	require.True(t, ok)
+	settlement, ok := raw.(model.WalletSettlement)
+	require.True(t, ok)
+	require.Equal(t, 50, settlement.Due)
+	require.Equal(t, 20, settlement.Charged)
+	require.Equal(t, 30, settlement.Outstanding)
+}
+
+func TestBillingSessionWalletUnderchargeRollsBackAndRetries(t *testing.T) {
+	truncate(t)
+	const userID = 8_242
+	seedUser(t, userID, 20)
+	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	info := &relaycommon.RelayInfo{UserId: userID, RequestId: "wallet-partial-retry", IsPlayground: true, BillingSource: BillingSourceWallet, FinalPreConsumedQuota: 100}
+	session := &BillingSession{relayInfo: info, funding: &WalletFunding{userId: userID, consumed: 100}, preConsumedQuota: 100}
+	info.Billing = session
+
+	model.SetWalletSettlementBeforeCommitForTest(func() error { return errors.New("temporary settlement database failure") })
+	t.Cleanup(func() { model.SetWalletSettlementBeforeCommitForTest(nil) })
+	require.Error(t, SettleBilling(ctx, info, 150))
+	var count int64
+	require.NoError(t, model.DB.Model(&model.WalletSettlementReceipt{}).Where("user_id = ? AND request_id = ?", userID, info.RequestId).Count(&count).Error)
+	require.Zero(t, count, "failed settlement must not leave a success receipt")
+	quota, err := model.GetUserQuota(userID, false)
+	require.NoError(t, err)
+	require.Equal(t, 20, quota, "failed settlement must roll back the available balance")
+	_, ok := ctx.Get(model.WalletSettlementKey)
+	require.False(t, ok, "failed settlement must not publish a success log projection")
+
+	model.SetWalletSettlementBeforeCommitForTest(nil)
+	require.NoError(t, SettleBilling(ctx, info, 150))
+	require.NoError(t, model.DB.Model(&model.WalletSettlementReceipt{}).Where("user_id = ? AND request_id = ?", userID, info.RequestId).Count(&count).Error)
+	require.Equal(t, int64(1), count)
+	quota, err = model.GetUserQuota(userID, false)
+	require.NoError(t, err)
+	require.Zero(t, quota)
 }
