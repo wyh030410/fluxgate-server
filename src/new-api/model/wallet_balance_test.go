@@ -292,7 +292,10 @@ func TestWalletLedgerIsolationDatabaseMatrix(t *testing.T) {
 				}
 				driver = postgres.New(postgres.Config{DSN: dsn, PreferSimpleProtocol: true})
 			}
-			prefix := fmt.Sprintf("wallet_ledger_%d_", time.Now().UnixNano())
+			// MySQL limits identifiers to 64 bytes and GORM appends index names.
+			// Keep the per-run prefix bounded while retaining a unique, isolated
+			// namespace for all three engines.
+			prefix := fmt.Sprintf("wl%x_", time.Now().UnixNano())
 			db, err := gorm.Open(driver, &gorm.Config{NamingStrategy: schema.NamingStrategy{TablePrefix: prefix}})
 			require.NoError(t, err)
 			sqlDB, err := db.DB()
