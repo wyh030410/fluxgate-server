@@ -142,7 +142,11 @@ func newRelayHarness(t *testing.T) *relayHarness {
 		common.MemoryCacheEnabled, common.LogConsumeEnabled, common.BatchUpdateEnabled, constant.StreamingTimeout = previousMemory, previousLog, previousBatch, previousTimeout
 	})
 	service.InitHttpClient()
+	// Relay accounting cases assert post-request wallet reconciliation.  Keep
+	// that contract explicit now that production defaults to absorbing an
+	// undercharge unless the account opted in before the request.
 	user := model.User{Username: "provider-relay", Status: common.UserStatusEnabled, Group: "default", Quota: 100_000_000}
+	user.SetSetting(dto.UserSetting{ChargeUnderestimatedUsage: true})
 	require.NoError(t, model.DB.Create(&user).Error)
 	token := model.Token{UserId: user.Id, Key: relayTestToken, Status: common.TokenStatusEnabled, ExpiredTime: -1, RemainQuota: 100_000_000, Group: "default"}
 	require.NoError(t, model.DB.Create(&token).Error)
