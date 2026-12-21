@@ -7,7 +7,6 @@ import (
 	"os"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/i18n"
@@ -20,7 +19,6 @@ import (
 	"gorm.io/driver/mysql"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
-	"gorm.io/gorm/schema"
 )
 
 func TestListModelsSupportsOpenAIAndGeminiAuthentication(t *testing.T) {
@@ -189,7 +187,10 @@ func setupRelayRouterTestDB(t *testing.T) {
 			t.Fatalf("unsupported TEST_RELAY_DB_DIALECT %q", dialect)
 		}
 		var err error
-		model.DB, err = gorm.Open(driver, &gorm.Config{NamingStrategy: schema.NamingStrategy{TablePrefix: fmt.Sprintf("relay_%d_", time.Now().UnixNano())}})
+		// The CI service database is disposable. Do not use a naming prefix here:
+		// token authentication intentionally resolves its legacy column names via
+		// the model table name, which must remain the production table name.
+		model.DB, err = gorm.Open(driver, &gorm.Config{})
 		require.NoError(t, err)
 		t.Logf("relay database engine: %s", dialect)
 	}
