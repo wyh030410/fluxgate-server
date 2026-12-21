@@ -5,6 +5,9 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -18,8 +21,10 @@ import (
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/bytedance/gopkg/util/gopool"
+	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 )
 
 type taskPollingFetchAdaptor struct {
@@ -1267,4 +1272,70 @@ func TestTaskReportsOnceAtTheFinalState(t *testing.T) {
 	sweepTimedOutTasks(context.Background())
 	sweepTimedOutTasks(context.Background())
 	assert.Equal(t, []string{"report_once:SUCCESS", "fails:FAILURE", "times_out:FAILURE"}, reported)
+}
+
+func TestPendingTerminalUsageProcessFixture(t *testing.T) {
+	if phase := os.Getenv("FLUXGATE_PENDING_PROCESS_PHASE"); phase != "" {
+		pendingTerminalUsageProcessHelper(t, phase, os.Getenv("FLUXGATE_PENDING_PROCESS_DB"))
+		return
+	}
+	path := filepath.Join(t.TempDir(), "pending-restart.db")
+	run := func(phase string) *exec.Cmd {
+		cmd := exec.Command(os.Args[0], "-test.run=^TestPendingTerminalUsageProcessFixture$", "-test.v")
+		cmd.Env = append(os.Environ(), "FLUXGATE_PENDING_PROCESS_PHASE="+phase, "FLUXGATE_PENDING_PROCESS_DB="+path)
+		return cmd
+	}
+	first := run("submit")
+	firstOut, err := first.CombinedOutput()
+	require.NoError(t, err, string(firstOut))
+	db, err := gorm.Open(sqlite.Open(path), &gorm.Config{})
+	require.NoError(t, err)
+	t.Cleanup(func() { sqlDB, _ := db.DB(); _ = sqlDB.Close() })
+	var pending model.Task
+	require.NoError(t, db.Where("task_id = ?", "process-pending").First(&pending).Error)
+	require.True(t, pending.PrivateData.TerminalUsagePending)
+	var receipts, rows int64
+	require.NoError(t, db.Model(&model.TaskUsageDelivery{}).Count(&receipts).Error)
+	require.NoError(t, db.Model(&model.QuotaData{}).Count(&rows).Error)
+	require.Zero(t, receipts)
+	require.Zero(t, rows)
+	second := run("recover")
+	secondOut, err := second.CombinedOutput()
+	require.NoError(t, err, string(secondOut))
+	pending = model.Task{}
+	require.NoError(t, db.Where("task_id = ?", "process-pending").First(&pending).Error)
+	require.False(t, pending.PrivateData.TerminalUsagePending)
+	require.NoError(t, db.Model(&model.TaskUsageDelivery{}).Count(&receipts).Error)
+	require.NoError(t, db.Model(&model.QuotaData{}).Count(&rows).Error)
+	require.EqualValues(t, 1, receipts)
+	require.EqualValues(t, 1, rows)
+}
+
+func pendingTerminalUsageProcessHelper(t *testing.T, phase, path string) {
+	require.NotEmpty(t, path)
+	db, err := gorm.Open(sqlite.Open(path), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	defer sqlDB.Close()
+	require.NoError(t, db.AutoMigrate(&model.Task{}, &model.TaskUsageDelivery{}, &model.QuotaData{}))
+	previousDB, previousLogDB := model.DB, model.LOG_DB
+	model.DB, model.LOG_DB = db, db
+	defer func() { model.DB, model.LOG_DB = previousDB, previousLogDB }()
+	previousExport, previousFactory := common.DataExportEnabled, GetTaskAdaptorFunc
+	common.DataExportEnabled = true
+	GetTaskAdaptorFunc = func(constant.TaskPlatform) TaskPollingAdaptor { return nil }
+	defer func() { common.DataExportEnabled, GetTaskAdaptorFunc = previousExport, previousFactory }()
+	switch phase {
+	case "submit":
+		require.NoError(t, db.Create(&model.Task{TaskID: "process-pending", Status: model.TaskStatusSuccess, PrivateData: model.TaskPrivateData{TerminalUsagePending: true, TerminalUsage: &relaycommon.TaskInfo{}}}).Error)
+	case "recover":
+		var observed error
+		taskPollingErrorObserver = func(err error) { observed = err }
+		defer func() { taskPollingErrorObserver = nil }()
+		RunTaskPollingOnce(context.Background(), nil)
+		require.NoError(t, observed)
+	default:
+		t.Fatalf("unknown helper phase %q", phase)
+	}
 }
