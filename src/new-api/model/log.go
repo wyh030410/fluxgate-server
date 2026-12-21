@@ -425,7 +425,9 @@ func RecordConsumeLog(c *gin.Context, userId int, params RecordConsumeLogParams)
 			// Do not add the 5m/1h breakdown again or infer tokens from prices.
 			cacheCreationTokens, _ = other.public["cache_write_tokens"].(int)
 		}
-		denominator := params.PromptTokens + params.CompletionTokens
+		// Public cache-read rate uses normalized input only; output tokens
+		// must never dilute it.
+		denominator := params.PromptTokens
 		usageSemantic := ""
 		if other != nil {
 			usageSemantic, _ = other.public["usage_semantic"].(string)
@@ -439,7 +441,7 @@ func RecordConsumeLog(c *gin.Context, userId int, params RecordConsumeLogParams)
 			ModelName:              params.ModelName,
 			Quota:                  params.Quota,
 			CreatedAt:              createdAt,
-			TokenUsed:              params.PromptTokens + params.CompletionTokens,
+			TokenUsed:              denominator,
 			CacheReadTokens:        int64(cacheReadTokens),
 			CacheCreationTokens:    int64(cacheCreationTokens),
 			CacheTokenDenominator:  int64(denominator),
@@ -503,27 +505,20 @@ func RecordTaskBillingLog(params RecordTaskBillingLogParams) {
 			nodeName = common.NodeName
 		}
 		LogQuotaData(QuotaDataLogParams{
-			UserID:                 params.UserId,
-			Username:               username,
-			ModelName:              params.ModelName,
-			Quota:                  params.Quota,
-			CreatedAt:              createdAt,
-			UseGroup:               params.Group,
-			TokenID:                params.TokenId,
-			ChannelID:              params.ChannelId,
-			NodeName:               nodeName,
-			TokenUsed:              max(0, params.UsageTokens),
-			CacheTokenDenominator:  max(0, int64(params.UsageTokens)),
-			CacheTokenStatsVersion: taskCacheTokenStatsVersion(params.UsageTokens),
+			UserID:    params.UserId,
+			Username:  username,
+			ModelName: params.ModelName,
+			Quota:     params.Quota,
+			CreatedAt: createdAt,
+			UseGroup:  params.Group,
+			TokenID:   params.TokenId,
+			ChannelID: params.ChannelId,
+			NodeName:  nodeName,
+			// TaskInfo totals can include output; without a normalized input
+			// breakdown this contribution is deliberately unknown (v0).
+			CacheTokenStatsVersion: 0,
 		})
 	}
-}
-
-func taskCacheTokenStatsVersion(usageTokens int) int {
-	if usageTokens > 0 {
-		return 1
-	}
-	return 0
 }
 
 // LogFilter is the usage-log search shared by the log list and the log export.

@@ -53,9 +53,9 @@ func TestRecordTaskBillingLogVersionsOnlyTrustedUsage(t *testing.T) {
 	SaveQuotaDataCache()
 	var trusted QuotaData
 	require.NoError(t, DB.Where("user_id = ?", 91).First(&trusted).Error)
-	require.Equal(t, 120, trusted.TokenUsed)
-	require.EqualValues(t, 120, trusted.CacheTokenDenominator)
-	require.Equal(t, 1, trusted.CacheTokenStatsVersion)
+	require.Zero(t, trusted.TokenUsed)
+	require.Zero(t, trusted.CacheTokenDenominator)
+	require.Zero(t, trusted.CacheTokenStatsVersion)
 
 	CacheQuotaData = make(map[string]*QuotaData)
 	RecordTaskBillingLog(RecordTaskBillingLogParams{UserId: 91, LogType: LogTypeConsume, ModelName: "unknown-task", Other: NewLogOther()})
