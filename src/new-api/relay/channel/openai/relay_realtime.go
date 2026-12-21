@@ -36,6 +36,11 @@ func OpenaiRealtimeHandler(c *gin.Context, info *relaycommon.RelayInfo) (*types.
 	usage := &dto.RealtimeUsage{}
 	localUsage := &dto.RealtimeUsage{}
 	sumUsage := &dto.RealtimeUsage{}
+	// response.done can be retransmitted on a live socket.  Keep the logical
+	// response identity (preferred) and the delivery identity (legacy
+	// fallback) separate from the usage values: two distinct responses are
+	// allowed to have identical token counts.
+	settledResponses := make(map[string]struct{})
 
 	// The request plugins answer the client and cancel upstream responses
 	// from either reader, so each socket takes one writer at a time.
@@ -173,6 +178,14 @@ func OpenaiRealtimeHandler(c *gin.Context, info *relaycommon.RelayInfo) (*types.
 				// quota is what a response.done was charged.
 				quota := 0
 				if realtimeEvent.Type == dto.RealtimeEventTypeResponseDone {
+					if eventKey, ok := realtimeSettlementEventKey(realtimeEvent); ok {
+						if _, alreadySettled := settledResponses[eventKey]; alreadySettled {
+							// Still relay the upstream retransmission, but it is not a
+							// second logical usage event.
+							goto relayRealtimeEvent
+						}
+						settledResponses[eventKey] = struct{}{}
+					}
 					realtimeUsage := realtimeEvent.Response.Usage
 					if realtimeUsage != nil {
 						usage.TotalTokens += realtimeUsage.TotalTokens
@@ -237,6 +250,7 @@ func OpenaiRealtimeHandler(c *gin.Context, info *relaycommon.RelayInfo) (*types.
 					localUsage.OutputTokenDetails.AudioTokens += audioToken
 				}
 
+			relayRealtimeEvent:
 				if plugins != nil {
 					var responseUsage *dto.RealtimeUsage
 					if realtimeEvent.Response != nil {
@@ -291,6 +305,28 @@ func preConsumeUsage(ctx *gin.Context, info *relaycommon.RelayInfo, usage *dto.R
 	totalUsage.InputTokenDetails.AudioTokens += usage.InputTokenDetails.AudioTokens
 	totalUsage.OutputTokenDetails.TextTokens += usage.OutputTokenDetails.TextTokens
 	totalUsage.OutputTokenDetails.AudioTokens += usage.OutputTokenDetails.AudioTokens
-	// clear usage
-	return service.PreWssConsumeQuota(ctx, info, usage)
+	quota, err := service.PreWssConsumeQuota(ctx, info, usage)
+	if err == nil {
+		// PreWssConsumeQuota is the legacy per-response debit.  The closing
+		// session settlement must only reconcile the remainder; otherwise every
+		// response is charged once here and again when the websocket closes.
+		info.FinalPreConsumedQuota += quota
+	}
+	return quota, err
+}
+
+// realtimeSettlementEventKey returns an identity, never a usage-derived key.
+// OpenAI's response.id is the logical response across retransmissions; older
+// payloads without it retain their delivery event_id as the narrow fallback.
+func realtimeSettlementEventKey(event *dto.RealtimeEvent) (string, bool) {
+	if event == nil {
+		return "", false
+	}
+	if event.Response != nil && event.Response.Id != "" {
+		return "response:" + event.Response.Id, true
+	}
+	if event.EventId != "" {
+		return "event:" + event.EventId, true
+	}
+	return "", false
 }

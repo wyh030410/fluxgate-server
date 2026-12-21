@@ -34,6 +34,10 @@ type RealtimeEvent struct {
 }
 
 type RealtimeResponse struct {
+	// Id is the upstream response identity.  response.done's event_id identifies
+	// a delivery, while response.id identifies the logical response; callers
+	// must retain both rather than inferring identity from usage quantities.
+	Id    string         `json:"id,omitempty"`
 	Usage *RealtimeUsage `json:"usage"`
 }
 
