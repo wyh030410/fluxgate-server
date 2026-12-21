@@ -57,6 +57,19 @@ type WalletBusinessReceipt struct {
 	CreatedAt        int64  `gorm:"autoCreateTime"`
 }
 
+// RelayIdempotencyReceipt is an isolation-only admission record for relay
+// requests.  It is intentionally separate from financial receipts: it is
+// acquired before selecting a channel, so duplicate delivery cannot create a
+// second upstream call, log, statistic, or pre-consume reservation.
+type RelayIdempotencyReceipt struct {
+	ID          int    `gorm:"primaryKey"`
+	UserID      int    `gorm:"uniqueIndex:idx_relay_idempotency_key,priority:1"`
+	Key         string `gorm:"type:varchar(191);uniqueIndex:idx_relay_idempotency_key,priority:2"`
+	Fingerprint string `gorm:"type:char(64);not null"`
+	Completed   bool   `gorm:"not null;default:false"`
+	CreatedAt   int64  `gorm:"autoCreateTime"`
+}
+
 // WalletCreditReceipt is an immutable, idempotency credential for a known
 // wallet credit.  Credential is globally unique because payment providers and
 // administrator tools must not credit the same event twice.
@@ -153,7 +166,7 @@ func PrepareWalletLedgerIsolation(db *gorm.DB) error {
 	if db == nil {
 		return errors.New("wallet ledger database is nil")
 	}
-	return db.AutoMigrate(&WalletBalance{}, &WalletCreditReceipt{}, &WalletDebitReceipt{}, &WalletDebitRefundReceipt{}, &WalletBalanceMigrationBatch{}, &WalletBalanceMigrationEvidence{}, &WalletLedgerIsolationMode{}, &WalletBusinessReceipt{})
+	return db.AutoMigrate(&WalletBalance{}, &WalletCreditReceipt{}, &WalletDebitReceipt{}, &WalletDebitRefundReceipt{}, &WalletBalanceMigrationBatch{}, &WalletBalanceMigrationEvidence{}, &WalletLedgerIsolationMode{}, &WalletBusinessReceipt{}, &RelayIdempotencyReceipt{})
 }
 
 // EnableWalletLedgerIsolation is intentionally explicit and intended only for

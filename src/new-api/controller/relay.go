@@ -1,6 +1,8 @@
 package controller
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -162,6 +164,53 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		return
 	}
 	relayInfo.SetRequestPluginIngress(ingressSteps, ingressRecord)
+
+	// Explicit wallet-ledger isolation treats Idempotency-Key as an
+	// account-scoped admission key before any channel or upstream work.  The
+	// body fingerprint makes accidental key reuse a clear conflict rather than
+	// silently replaying a different request.
+	idempotencyKey := strings.TrimSpace(c.GetHeader("Idempotency-Key"))
+	idempotencyAcquired := false
+	if model.WalletLedgerIsolationEnabled() && idempotencyKey != "" {
+		storage, storageErr := common.GetBodyStorage(c)
+		if storageErr != nil {
+			newAPIError = types.NewError(storageErr, types.ErrorCodeReadRequestBodyFailed, types.ErrOptionWithSkipRetry())
+			return
+		}
+		body, bodyErr := storage.Bytes()
+		if bodyErr != nil {
+			newAPIError = types.NewError(bodyErr, types.ErrorCodeReadRequestBodyFailed, types.ErrOptionWithSkipRetry())
+			return
+		}
+		sum := sha256.Sum256(append([]byte(c.Request.Method+":"+c.Request.URL.Path+":"), body...))
+		if idemErr := model.AcquireRelayIdempotency(relayInfo.UserId, idempotencyKey, hex.EncodeToString(sum[:])); idemErr != nil {
+			status := http.StatusConflict
+			code := types.ErrorCodeInvalidRequest
+			if errors.Is(idemErr, model.ErrRelayIdempotencyDuplicate) {
+				newAPIError = types.NewErrorWithStatusCode(errors.New("idempotent request already accepted"), code, status, types.ErrOptionWithSkipRetry(), types.ErrOptionWithNoRecordErrorLog())
+			} else if errors.Is(idemErr, model.ErrRelayIdempotencyConflict) {
+				newAPIError = types.NewErrorWithStatusCode(errors.New("idempotency key conflicts with different request parameters"), code, status, types.ErrOptionWithSkipRetry(), types.ErrOptionWithNoRecordErrorLog())
+			} else {
+				newAPIError = types.NewError(idemErr, types.ErrorCodeUpdateDataError, types.ErrOptionWithSkipRetry())
+			}
+			return
+		}
+		idempotencyAcquired = true
+		defer func() {
+			if !idempotencyAcquired {
+				return
+			}
+			if newAPIError != nil {
+				if err := model.ReleaseRelayIdempotency(relayInfo.UserId, idempotencyKey); err != nil {
+					common.SysError(common.LogText("failed to release relay idempotency key: %s", err.Error()))
+				}
+				return
+			}
+			if err := model.CompleteRelayIdempotency(relayInfo.UserId, idempotencyKey); err != nil {
+				common.SysError(common.LogText("failed to complete relay idempotency key: %s", err.Error()))
+			}
+		}()
+	}
 
 	defer func() {
 		recovered := recover()

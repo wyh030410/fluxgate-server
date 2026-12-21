@@ -2376,17 +2376,40 @@ func TestIsolatedWalletBillingThroughRelayRefundFromOriginalSource(t *testing.T)
 	assert.Equal(t, after.Quota, balance.PlatformRechargeQuota+balance.RechargeBonusQuota+balance.PlatformGrantQuota+balance.UnknownLegacyQuota)
 	assert.Equal(t, after.Quota, balance.PlatformRechargeQuota, "partial refund returns to the debited recharge source")
 
-	// Replaying the completed request key through the stored relay test token
-	// may call the upstream again, but must not write another debit or refund.
+	// A completed account-scoped key is rejected before channel selection and
+	// upstream relay.  It must not create another consume log, debit or refund.
 	second := harness.postWithIdempotencyKey(t, "/v1/chat/completions", body, "refund-source-retry-1")
-	require.Equal(t, http.StatusOK, second.status, second.body)
+	require.Equal(t, http.StatusConflict, second.status, second.body)
+	assert.Contains(t, second.body, "idempotent request already accepted")
 	harness.waitIdle(t)
+	assert.Len(t, harness.upstream.captured(), 1)
+	assert.Zero(t, second.quota)
+	assert.Zero(t, second.log.Id)
 	var retryDebits []model.WalletDebitReceipt
 	var retryRefunds []model.WalletDebitRefundReceipt
 	require.NoError(t, model.DB.Where("user_id = ?", user.Id).Find(&retryDebits).Error)
 	require.NoError(t, model.DB.Where("user_id = ?", user.Id).Find(&retryRefunds).Error)
 	assert.Len(t, retryDebits, 1)
 	assert.Len(t, retryRefunds, 1)
+}
+
+func TestIsolatedRelayIdempotencyRejectsDifferentParametersBeforeUpstream(t *testing.T) {
+	harness := newRelayHarness(t)
+	require.NoError(t, model.PrepareWalletLedgerIsolation(model.DB))
+	require.NoError(t, model.EnableWalletLedgerIsolation(model.DB))
+	harness.install(t, harness.newChannel(constant.ChannelTypeOpenAI, "sk-upstream"))
+
+	first := harness.postWithIdempotencyKey(t, "/v1/chat/completions", relayTestBody, "relay-conflict-key")
+	require.Equal(t, http.StatusOK, first.status, first.body)
+	harness.waitIdle(t)
+	require.Len(t, harness.upstream.captured(), 1)
+
+	conflictBody := strings.Replace(relayTestBody, `"hello there"`, `"goodbye there"`, 1)
+	conflict := harness.postWithIdempotencyKey(t, "/v1/chat/completions", conflictBody, "relay-conflict-key")
+	require.Equal(t, http.StatusConflict, conflict.status, conflict.body)
+	assert.Contains(t, conflict.body, "idempotency key conflicts with different request parameters")
+	assert.Len(t, harness.upstream.captured(), 1)
+	assert.Zero(t, conflict.quota)
 }
 
 // A Midjourney submission runs the request plugins' ingress: a rejection
