@@ -71,9 +71,13 @@ func TestCreditWalletSourceRequiresCredentialAndConservesBalance(t *testing.T) {
 	err := db.Transaction(func(tx *gorm.DB) error {
 		return CreditWalletSource(tx, user.Id, WalletSourcePlatformRecharge, 40, "payment:verified-001", 0)
 	})
-	require.Error(t, err, "a credential cannot credit twice")
+	require.NoError(t, err, "a matching credential retry must not credit twice")
 	require.NoError(t, db.First(&after, user.Id).Error)
 	assert.Equal(t, 140, after.Quota)
+	err = db.Transaction(func(tx *gorm.DB) error {
+		return CreditWalletSource(tx, user.Id, WalletSourcePlatformRecharge, 41, "payment:verified-001", 0)
+	})
+	require.Error(t, err, "a credential with conflicting facts must be rejected")
 
 	require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
 		return CreditWalletSource(tx, user.Id, WalletSourcePlatformGrant, 5, "admin:approval-001", 77)

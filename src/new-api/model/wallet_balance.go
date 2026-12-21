@@ -4,6 +4,7 @@ import (
 	"errors"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 const (
@@ -101,8 +102,19 @@ func CreditWalletSource(tx *gorm.DB, userID int, source string, quota int, crede
 		return err
 	}
 	receipt := &WalletCreditReceipt{UserID: userID, Source: source, Quota: quota, Credential: credential, OperatorID: operatorID}
-	if err := tx.Create(receipt).Error; err != nil {
-		return err
+	created := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "credential"}}, DoNothing: true}).Create(receipt)
+	if created.Error != nil {
+		return created.Error
+	}
+	if created.RowsAffected == 0 {
+		var existing WalletCreditReceipt
+		if err := tx.Where("credential = ?", credential).First(&existing).Error; err != nil {
+			return err
+		}
+		if existing.UserID != userID || existing.Source != source || existing.Quota != quota || existing.OperatorID != operatorID {
+			return ErrWalletSourceInvalid
+		}
+		return nil
 	}
 	if err := creditTopUpQuota(tx, userID, quota, nil); err != nil {
 		return err
