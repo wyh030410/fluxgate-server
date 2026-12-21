@@ -342,13 +342,26 @@ type RecordConsumeLogParams struct {
 const WalletSettlementKey = "wallet_settlement"
 
 type WalletSettlement struct {
-	UserID      int
-	Quota       int
-	Charged     int
-	QuotaPerUSD float64
+	UserID              int
+	Quota               int
+	Charged             int
+	Due                 int
+	Difference          int
+	Source              string
+	UnderchargeAbsorbed bool
+	RequestID           string
+	QuotaPerUSD         float64
 }
 
 func (s WalletSettlement) WriteTo(other *LogOther) {
+	other.SetPublic("settlement_due_quota", s.Due)
+	other.SetPublic("settlement_charged_quota", s.Charged)
+	other.SetPublic("settlement_difference_quota", s.Difference)
+	other.SetPublic("settlement_funding_source", s.Source)
+	other.SetPublic("settlement_undercharge_absorbed", s.UnderchargeAbsorbed)
+	if s.RequestID != "" {
+		other.SetPublic("settlement_request_id", s.RequestID)
+	}
 	if s.QuotaPerUSD > 0 {
 		other.SetPublic("wallet_quota_per_usd", s.QuotaPerUSD)
 		other.SetPublic("wallet_usd", float64(s.Charged)/s.QuotaPerUSD)

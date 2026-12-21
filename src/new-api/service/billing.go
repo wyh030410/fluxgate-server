@@ -68,10 +68,17 @@ func SettleBilling(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, actualQuo
 	defer func() {
 		if ctx != nil && (err == nil || fundingApplied) && common.QuotaPerUnit > 0 {
 			charged := actualQuota
+			preConsumed := relayInfo.FinalPreConsumedQuota
+			difference := actualQuota - preConsumed
+			source := relayInfo.BillingSource
+			absorbed := false
+			if session, ok := relayInfo.Billing.(*BillingSession); ok {
+				charged, difference, source, absorbed = session.settlementRecord(actualQuota)
+			}
 			if relayInfo.BillingSource == BillingSourceSubscription {
 				charged = 0
 			}
-			ctx.Set(model.WalletSettlementKey, model.WalletSettlement{UserID: relayInfo.UserId, Quota: actualQuota, Charged: charged, QuotaPerUSD: common.QuotaPerUnit})
+			ctx.Set(model.WalletSettlementKey, model.WalletSettlement{UserID: relayInfo.UserId, Quota: actualQuota, Charged: charged, Due: actualQuota, Difference: difference, Source: source, UnderchargeAbsorbed: absorbed, RequestID: relayInfo.RequestId, QuotaPerUSD: common.QuotaPerUnit})
 		}
 	}()
 

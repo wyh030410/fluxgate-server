@@ -28,17 +28,18 @@ import (
 // BillingSession 封装单次请求的预扣费/结算/退款生命周期。
 // 实现 relaycommon.BillingSettler 接口。
 type BillingSession struct {
-	relayInfo        *relaycommon.RelayInfo
-	funding          FundingSource
-	preConsumedQuota int    // 实际预扣额度（信任用户可能为 0）
-	tokenConsumed    int    // 令牌额度实际扣减量
-	extraReserved    int    // 发送前补充预扣的额度（订阅退款时需要单独回滚）
-	trusted          bool   // 是否命中信任额度旁路
-	fundingSettled   bool   // funding.Settle 已成功，资金来源已提交
-	settled          bool   // Settle 全部完成（资金 + 令牌）
-	refunded         bool   // Refund 已调用
-	lang             string // 请求声明的语言，为空表示未声明
-	mu               sync.Mutex
+	relayInfo           *relaycommon.RelayInfo
+	funding             FundingSource
+	preConsumedQuota    int  // 实际预扣额度（信任用户可能为 0）
+	tokenConsumed       int  // 令牌额度实际扣减量
+	extraReserved       int  // 发送前补充预扣的额度（订阅退款时需要单独回滚）
+	trusted             bool // 是否命中信任额度旁路
+	fundingSettled      bool // funding.Settle 已成功，资金来源已提交
+	settled             bool // Settle 全部完成（资金 + 令牌）
+	refunded            bool // Refund 已调用
+	underchargeAbsorbed bool
+	lang                string // 请求声明的语言，为空表示未声明
+	mu                  sync.Mutex
 }
 
 // Settle 根据实际消耗额度进行结算。
@@ -52,6 +53,11 @@ func (s *BillingSession) Settle(actualQuota int) error {
 	}
 	delta := actualQuota - s.preConsumedQuota
 	if delta == 0 {
+		s.settled = true
+		return nil
+	}
+	if delta > 0 && (s.funding.Source() != BillingSourceWallet || !s.relayInfo.UserSetting.ChargeUnderestimatedUsage) {
+		s.underchargeAbsorbed = true
 		s.settled = true
 		return nil
 	}
@@ -82,6 +88,17 @@ func (s *BillingSession) Settle(actualQuota int) error {
 	}
 	s.settled = true
 	return tokenErr
+}
+
+func (s *BillingSession) settlementRecord(actualQuota int) (chargedQuota int, difference int, source string, absorbed bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	difference = actualQuota - s.preConsumedQuota
+	chargedQuota = actualQuota
+	if difference > 0 && s.underchargeAbsorbed {
+		chargedQuota = s.preConsumedQuota
+	}
+	return chargedQuota, difference, s.funding.Source(), s.underchargeAbsorbed
 }
 
 // Refund 退还所有预扣费，幂等安全，异步执行。
