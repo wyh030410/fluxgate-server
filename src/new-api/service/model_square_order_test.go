@@ -2,6 +2,8 @@ package service
 
 import (
 	"math"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -355,6 +357,56 @@ func TestGetPublicCacheTokenStatsFailsClosedForPendingTerminalUsageUntilWindowEx
 	require.True(t, stats.Available)
 	require.NotNil(t, stats.CacheReadTokenRate)
 	require.InDelta(t, 0.15, *stats.CacheReadTokenRate, 0.000001)
+}
+
+func TestGetPublicCacheTokenStatsConcurrentTTLRefreshRunsOneQuerySet(t *testing.T) {
+	database, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, database.AutoMigrate(&model.QuotaData{}, &model.Task{}))
+	previousDB, previousExport := model.DB, common.DataExportEnabled
+	previousSetting := *operation_setting.GetPublicCacheTokenStatsSetting()
+	model.DB, common.DataExportEnabled = database, true
+	InvalidatePublicCacheTokenStatsCache()
+	t.Cleanup(func() {
+		model.DB, common.DataExportEnabled = previousDB, previousExport
+		*operation_setting.GetPublicCacheTokenStatsSetting() = previousSetting
+		InvalidatePublicCacheTokenStatsCache()
+	})
+	*operation_setting.GetPublicCacheTokenStatsSetting() = operation_setting.PublicCacheTokenStatsSetting{MinAccounts: 10, MaxAccountContributionPercent: 25}
+	now := time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
+	for userID := 1; userID <= 10; userID++ {
+		require.NoError(t, database.Create(&model.QuotaData{UserID: userID, CreatedAt: now.Add(-time.Hour).Unix(), CacheTokenDenominator: 100, CacheReadTokens: 25, CacheTokenStatsVersion: model.CacheTokenStatsVersionNormalizedInput}).Error)
+	}
+	var queries atomic.Int64
+	require.NoError(t, database.Callback().Query().Before("gorm:query").Register("count-concurrent-cache-stat-refresh", func(tx *gorm.DB) {
+		if tx.Statement.Table == "tasks" || tx.Statement.Table == "quota_data" {
+			queries.Add(1)
+		}
+	}))
+
+	var wg sync.WaitGroup
+	stats := make(chan PublicCacheTokenStats, 6)
+	for range 6 {
+		wg.Go(func() {
+			got, getErr := GetPublicCacheTokenStats(now)
+			require.NoError(t, getErr)
+			stats <- got
+		})
+	}
+	wg.Wait()
+	close(stats)
+	for got := range stats {
+		require.True(t, got.Available)
+		require.NotNil(t, got.CacheReadTokenRate)
+		assert.InDelta(t, 0.25, *got.CacheReadTokenRate, 0.000001)
+	}
+	assert.EqualValues(t, 3, queries.Load(), "one refresher executes pending plus two aggregate queries")
+
+	queries.Store(0)
+	statsAfterTTL, err := GetPublicCacheTokenStats(now.Add(publicCacheTokenStatsTTL + time.Second))
+	require.NoError(t, err)
+	require.True(t, statsAfterTTL.Available)
+	assert.EqualValues(t, 3, queries.Load(), "the next TTL crossing also refreshes once")
 }
 
 func TestGetPublicCacheTokenStatsRequiresDiverseAccountsAndRefreshesOnConfigChange(t *testing.T) {
