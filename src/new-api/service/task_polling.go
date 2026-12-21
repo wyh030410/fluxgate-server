@@ -854,6 +854,14 @@ func recordTerminalTaskUsage(ctx context.Context, task *model.Task, result *rela
 	params := terminalTaskUsageParams(task, result)
 	if err := model.DeliverTaskUsage(params); err != nil {
 		logger.LogError(ctx, common.LogText("failed to persist task usage delivery for task %s: %s", task.TaskID, err.Error()))
+		// Preserve the terminal result for the normal poller.  Delivery itself
+		// is idempotent and its later replay clears this marker transactionally.
+		task.PrivateData.TerminalUsagePending = true
+		task.PrivateData.TerminalUsage = result
+		if saveErr := model.DB.Model(task).Update("private_data", task.PrivateData).Error; saveErr != nil {
+			logger.LogError(ctx, common.LogText("failed to persist pending task usage for task %s: %s", task.TaskID, saveErr.Error()))
+		}
+		InvalidatePublicCacheTokenStatsCache()
 		return false
 	}
 	return true
