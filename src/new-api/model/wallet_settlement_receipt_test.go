@@ -47,3 +47,14 @@ func TestSettleWalletRequestRollsBackBeforeCommitAndRetries(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 60, quota)
 }
+
+func TestSettleSubscriptionWalletRequestDefaultsToOutstanding(t *testing.T) {
+	truncateTables(t)
+	require.NoError(t, DB.Create(&User{Id: 9320, Username: "sub-user", Quota: 5000}).Error)
+	require.NoError(t, DB.Create(&UserSubscription{Id: 9320, UserId: 9320, AmountTotal: 11, AmountUsed: 0}).Error)
+	r, err := SettleSubscriptionWalletRequest(SubscriptionWalletSettlementParams{UserID: 9320, RequestID: "due-3320", SubscriptionID: 9320, Due: 3320})
+	require.NoError(t, err)
+	require.Equal(t, int64(11), r.SubscriptionCharged)
+	require.Zero(t, r.WalletCharged)
+	require.Equal(t, 3309, r.Outstanding)
+}

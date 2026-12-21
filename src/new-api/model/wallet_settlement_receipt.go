@@ -13,11 +13,87 @@ import (
 // WalletSettlementReceipt makes an authenticated request settlement durable
 // and idempotent across process restarts.
 type WalletSettlementReceipt struct {
-	Id        int    `gorm:"primaryKey"`
-	UserId    int    `gorm:"uniqueIndex:idx_wallet_settlement_request,priority:1"`
-	RequestId string `gorm:"type:varchar(191);uniqueIndex:idx_wallet_settlement_request,priority:2"`
-	Charged   int    `gorm:"not null"`
-	CreatedAt int64  `gorm:"bigint"`
+	Id                  int    `gorm:"primaryKey"`
+	UserId              int    `gorm:"uniqueIndex:idx_wallet_settlement_request,priority:1"`
+	RequestId           string `gorm:"type:varchar(191);uniqueIndex:idx_wallet_settlement_request,priority:2"`
+	Charged             int    `gorm:"not null"`
+	Due                 int    `gorm:"not null;default:0"`
+	SubscriptionCharged int64  `gorm:"not null;default:0"`
+	WalletCharged       int    `gorm:"not null;default:0"`
+	Outstanding         int    `gorm:"not null;default:0"`
+	WalletAuthorized    bool   `gorm:"not null"`
+	SubscriptionId      int    `gorm:"index"`
+	CreatedAt           int64  `gorm:"bigint"`
+}
+
+type SubscriptionWalletSettlementParams struct {
+	UserID           int
+	RequestID        string
+	SubscriptionID   int
+	Due              int
+	WalletAuthorized bool
+}
+
+func SettleSubscriptionWalletRequest(p SubscriptionWalletSettlementParams) (*WalletSettlementReceipt, error) {
+	if p.UserID <= 0 || p.SubscriptionID <= 0 || p.Due <= 0 || strings.TrimSpace(p.RequestID) == "" {
+		return nil, errors.New("invalid subscription settlement")
+	}
+	var out WalletSettlementReceipt
+	err := DB.Transaction(func(tx *gorm.DB) error {
+		var old WalletSettlementReceipt
+		if err := tx.Where("user_id = ? AND request_id = ?", p.UserID, p.RequestID).First(&old).Error; err == nil {
+			if old.Due != p.Due || old.SubscriptionId != p.SubscriptionID || old.WalletAuthorized != p.WalletAuthorized {
+				return errors.New("wallet settlement request conflict")
+			}
+			out = old
+			return nil
+		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+		var sub UserSubscription
+		if err := lockForUpdate(tx).Where("id = ? AND user_id = ?", p.SubscriptionID, p.UserID).First(&sub).Error; err != nil {
+			return err
+		}
+		var user User
+		if err := lockForUpdate(tx).Where("id = ?", p.UserID).First(&user).Error; err != nil {
+			return err
+		}
+		remain := sub.AmountTotal - sub.AmountUsed
+		if sub.AmountTotal <= 0 {
+			remain = int64(p.Due)
+		}
+		subCharge := min(int64(p.Due), max(int64(0), remain))
+		due := p.Due - int(subCharge)
+		wallet := 0
+		if p.WalletAuthorized {
+			wallet = min(due, max(0, user.Quota))
+		}
+		row := WalletSettlementReceipt{UserId: p.UserID, RequestId: p.RequestID, Charged: int(subCharge) + wallet, Due: p.Due, SubscriptionCharged: subCharge, WalletCharged: wallet, Outstanding: due - wallet, WalletAuthorized: p.WalletAuthorized, SubscriptionId: p.SubscriptionID, CreatedAt: common.GetTimestamp()}
+		if err := tx.Create(&row).Error; err != nil {
+			return err
+		}
+		if subCharge > 0 {
+			if err := tx.Model(&sub).Update("amount_used", gorm.Expr("amount_used + ?", subCharge)).Error; err != nil {
+				return err
+			}
+		}
+		if wallet > 0 {
+			if err := tx.Model(&user).Update("quota", gorm.Expr("quota - ?", wallet)).Error; err != nil {
+				return err
+			}
+		}
+		if walletSettlementBeforeCommit != nil {
+			if err := walletSettlementBeforeCommit(); err != nil {
+				return err
+			}
+		}
+		out = row
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
 }
 
 var walletSettlementBeforeCommit func() error
