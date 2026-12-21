@@ -24,11 +24,37 @@ import (
 	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/driver/mysql"
+	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 )
 
 func TestMain(m *testing.M) {
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	// TEST_TASK_DB_DIALECT selects an explicitly provisioned test database.
+	// SQLite remains the default; external DSNs must name an empty, disposable
+	// database owned by this test run.
+	dialect := common.DatabaseType(os.Getenv("TEST_TASK_DB_DIALECT"))
+	var driver gorm.Dialector
+	switch dialect {
+	case "", common.DatabaseTypeSQLite:
+		dialect = common.DatabaseTypeSQLite
+		driver = sqlite.Open(":memory:")
+	case common.DatabaseTypeMySQL:
+		dsn := os.Getenv("TEST_MYSQL_DSN")
+		if dsn == "" {
+			panic("TEST_MYSQL_DSN is required when TEST_TASK_DB_DIALECT=mysql")
+		}
+		driver = mysql.Open(dsn)
+	case common.DatabaseTypePostgreSQL:
+		dsn := os.Getenv("TEST_POSTGRES_DSN")
+		if dsn == "" {
+			panic("TEST_POSTGRES_DSN is required when TEST_TASK_DB_DIALECT=postgres")
+		}
+		driver = postgres.New(postgres.Config{DSN: dsn, PreferSimpleProtocol: true})
+	default:
+		panic("unsupported TEST_TASK_DB_DIALECT: " + string(dialect))
+	}
+	db, err := gorm.Open(driver, &gorm.Config{})
 	if err != nil {
 		panic("failed to open test db: " + err.Error())
 	}
@@ -36,12 +62,14 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		panic("failed to get sql.DB: " + err.Error())
 	}
-	sqlDB.SetMaxOpenConns(1)
+	if dialect == common.DatabaseTypeSQLite {
+		sqlDB.SetMaxOpenConns(1)
+	}
 
 	model.DB = db
 	model.LOG_DB = db
 
-	common.SetDatabaseTypes(common.DatabaseTypeSQLite, common.DatabaseTypeSQLite)
+	common.SetDatabaseTypes(dialect, dialect)
 	common.RedisEnabled = false
 	common.BatchUpdateEnabled = false
 	common.LogConsumeEnabled = true
