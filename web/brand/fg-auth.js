@@ -179,6 +179,7 @@
   }
 
   var statusPromise = null;
+  var statusRetryTimer = null;
   function retryAfter(value) {
     var seconds = Number(value);
     if (isFinite(seconds) && seconds >= 0) return Math.ceil(seconds);
@@ -187,11 +188,14 @@
   }
   function getStatus() {
     if (!statusPromise) {
+      var store = window.FluxgateContractRetry, blockedUntil = store && store.deadline('/api/status');
+      if (blockedUntil) return Promise.resolve({ __fgStatusUnavailable: true, retryAt: blockedUntil });
       statusPromise = fetch('/api/status', { credentials: 'same-origin' })
         .then(function (r) { return r.json().catch(function () { return null; }).then(function (j) {
-          if (r.ok) return (j && j.data) || {};
+          if (r.ok) { if (window.FluxgateContractRetry) FluxgateContractRetry.clear('/api/status'); return (j && j.data) || {}; }
           if (r.status === 503 && j && j.error === 'pending_contract') {
-            return { __fgStatusUnavailable: true, retryAfter: retryAfter(r.headers.get('Retry-After')) };
+            var until = window.FluxgateContractRetry ? FluxgateContractRetry.remember('/api/status', r.headers.get('Retry-After')) : Date.now() + retryAfter(r.headers.get('Retry-After')) * 1000;
+            return { __fgStatusUnavailable: true, retryAt: until };
           }
           throw new Error('status unavailable');
         }); })
@@ -508,9 +512,12 @@
     var R = S.refs;
     S.status = st || {};
     if (st && st.__fgStatusUnavailable) {
-      var later = st.retryAfter == null ? '请稍后重试。' : '请在 ' + st.retryAfter + ' 秒后重试。';
+      var seconds = st.retryAt ? Math.max(0, Math.ceil((st.retryAt - Date.now()) / 1000)) : null;
+      var later = seconds == null ? '请稍后重试。' : '请在 ' + seconds + ' 秒后重试。';
       R.notice.hidden = false;
       R.ntext.textContent = '站点状态暂不可用，登录方式和开放状态未确认。' + later;
+      clearTimeout(statusRetryTimer);
+      if (st.retryAt) statusRetryTimer = setTimeout(function () { statusPromise = null; if (S.open) getStatus().then(applyStatus); }, Math.max(0, st.retryAt - Date.now()) + 20);
       return;
     }
     var oidc = !!(st && st.oidc_enabled && st.oidc_client_id && st.oidc_authorization_endpoint);

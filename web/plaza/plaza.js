@@ -1244,22 +1244,30 @@
         const at = Date.parse(value || '')
         return Number.isFinite(at) ? Math.max(0, Math.ceil((at - Date.now()) / 1000)) : null
       }
+      const retryStore = window.FluxgateContractRetry
+      const pendingError = (label, until) => {
+        const wait = until ? Math.max(0, Math.ceil((until - Date.now()) / 1000)) : null
+        const later = wait == null ? '请稍后重试。' : `请在 ${wait} 秒后重试。`
+        const omitted = label === '站点状态' ? '状态未显示。' : '未显示任何参考价。'
+        const e = new Error(`${label}暂不可用：接口契约尚未就绪，${omitted}${later}`)
+        e.pendingContract = true; e.retryAt = until || 0; return e
+      }
       // Keep the response distinction: a pending contract is not an empty price list.
-      const json = (url, label) => (url ? fetch(url).then(async (r) => {
+      const json = (url, label) => {
+        if (!url) return Promise.resolve(null)
+        const blockedUntil = retryStore && retryStore.deadline(url)
+        if (blockedUntil) return Promise.reject(pendingError(label, blockedUntil))
+        return fetch(url).then(async (r) => {
         let body = null
         try { body = await r.json() } catch (_) {}
-        if (r.ok) return body
+        if (r.ok) { if (retryStore) retryStore.clear(url); return body }
         if (r.status === 503 && body && body.error === 'pending_contract') {
-          const wait = retryAfter(r.headers.get('Retry-After'))
-          const later = wait == null ? '请稍后重试。' : `请在 ${wait} 秒后重试。`
-          const omitted = label === '站点状态' ? '状态未显示。' : '未显示任何参考价。'
-          const e = new Error(`${label}暂不可用：接口契约尚未就绪，${omitted}${later}`)
-          e.pendingContract = true
-          e.retryAfter = wait
-          throw e
+          const until = retryStore ? retryStore.remember(url, r.headers.get('Retry-After')) : Date.now() + (retryAfter(r.headers.get('Retry-After')) || 0) * 1000
+          throw pendingError(label, until)
         }
         throw new Error(`${label}读取失败（HTTP ${r.status}）`)
-      }) : Promise.resolve(null))
+        })
+      }
       const soft = (p) => p.catch((error) => ({ __fgError: error }))
       try {
         const officialUrl = attr('official', SCRIPT_SRC ? new URL('official.json', SCRIPT_SRC).href : 'official.json')
@@ -1288,7 +1296,14 @@
         this.data = raw
         this.checkAdmin()
       } catch (e) {
-        this.root.innerHTML = `<style>${CSS}</style><div class="state">价格读取失败：${esc(e.message)}</div>`
+        const retryAt = e && e.retryAt
+        const seconds = retryAt ? Math.max(0, Math.ceil((retryAt - Date.now()) / 1000)) : null
+        this.root.innerHTML = `<style>${CSS}</style><div class="state">价格读取失败：${esc(e.message)}${retryAt ? `<br><button data-contract-retry ${seconds > 0 ? 'disabled' : ''}>${seconds > 0 ? `将在 ${seconds} 秒后可重试` : '重试'}</button>` : ''}</div>`
+        const retry = this.root.querySelector('[data-contract-retry]')
+        if (retry) {
+          retry.addEventListener('click', () => this.load())
+          if (seconds > 0) setTimeout(() => { retry.disabled = false; retry.textContent = '重试'; }, Math.max(0, retryAt - Date.now()) + 20)
+        }
       }
     }
 
