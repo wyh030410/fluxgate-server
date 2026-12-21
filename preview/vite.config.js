@@ -15,5 +15,5 @@ export default defineConfig({
     }
   }],
   base: '/preview/',
-  build: { outDir: 'dist', emptyOutDir: true },
+  build: { outDir: 'dist', emptyOutDir: true, rollupOptions: { input: { index: 'index.html', models: 'models.html', docs: 'docs.html' } } },
 })
