@@ -7,6 +7,36 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestRecordTaskBillingLogVersionsOnlyTrustedUsage(t *testing.T) {
+	truncateTables(t)
+	require.NoError(t, DB.Exec("DELETE FROM quota_data").Error)
+	previousExport := common.DataExportEnabled
+	previousCache := CacheQuotaData
+	common.DataExportEnabled = true
+	CacheQuotaData = make(map[string]*QuotaData)
+	t.Cleanup(func() {
+		common.DataExportEnabled = previousExport
+		CacheQuotaData = previousCache
+	})
+	require.NoError(t, DB.Create(&User{Id: 91, Username: "task-user"}).Error)
+
+	RecordTaskBillingLog(RecordTaskBillingLogParams{UserId: 91, LogType: LogTypeConsume, ModelName: "task-model", Other: NewLogOther(), UsageTokens: 120})
+	SaveQuotaDataCache()
+	var trusted QuotaData
+	require.NoError(t, DB.Where("user_id = ?", 91).First(&trusted).Error)
+	require.Equal(t, 120, trusted.TokenUsed)
+	require.EqualValues(t, 120, trusted.CacheTokenDenominator)
+	require.Equal(t, 1, trusted.CacheTokenStatsVersion)
+
+	CacheQuotaData = make(map[string]*QuotaData)
+	RecordTaskBillingLog(RecordTaskBillingLogParams{UserId: 91, LogType: LogTypeConsume, ModelName: "unknown-task", Other: NewLogOther()})
+	SaveQuotaDataCache()
+	var unknown QuotaData
+	require.NoError(t, DB.Where("model_name = ?", "unknown-task").First(&unknown).Error)
+	require.Zero(t, unknown.CacheTokenDenominator)
+	require.Zero(t, unknown.CacheTokenStatsVersion)
+}
+
 func seedFlowQuotaData(t *testing.T, quotaData QuotaData) {
 	t.Helper()
 	require.NoError(t, DB.Create(&quotaData).Error)

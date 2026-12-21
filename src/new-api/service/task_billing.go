@@ -317,6 +317,10 @@ func RefundTaskQuota(ctx context.Context, task *model.Task, reason string) bool 
 // reason 写入日志内容（例如按 token 重算或 adaptor 调整）。
 // clamps 可选：若计算 actualQuota 时发生额度饱和，将其记入日志 admin_info（仅管理员可见）。
 func RecalculateTaskQuota(ctx context.Context, task *model.Task, actualQuota int, reason *common.Message, clamps ...*common.QuotaClamp) {
+	recalculateTaskQuotaWithUsage(ctx, task, actualQuota, reason, 0, clamps...)
+}
+
+func recalculateTaskQuotaWithUsage(ctx context.Context, task *model.Task, actualQuota int, reason *common.Message, usageTokens int, clamps ...*common.QuotaClamp) {
 	if actualQuota < 0 {
 		return
 	}
@@ -377,16 +381,17 @@ func RecalculateTaskQuota(ctx context.Context, task *model.Task, actualQuota int
 		attachQuotaSaturationToOther(other, clamp)
 	}
 	model.RecordTaskBillingLog(model.RecordTaskBillingLogParams{
-		UserId:    task.UserId,
-		LogType:   logType,
-		Content:   []*common.Message{reason},
-		ChannelId: task.ChannelId,
-		ModelName: taskModelName(task),
-		Quota:     logQuota,
-		TokenId:   task.PrivateData.TokenId,
-		Group:     task.Group,
-		Other:     other,
-		NodeName:  task.PrivateData.NodeName,
+		UserId:      task.UserId,
+		LogType:     logType,
+		Content:     []*common.Message{reason},
+		ChannelId:   task.ChannelId,
+		ModelName:   taskModelName(task),
+		Quota:       logQuota,
+		TokenId:     task.PrivateData.TokenId,
+		Group:       task.Group,
+		Other:       other,
+		NodeName:    task.PrivateData.NodeName,
+		UsageTokens: usageTokens,
 	})
 }
 
@@ -444,7 +449,7 @@ func RecalculateTaskQuotaByTokens(ctx context.Context, task *model.Task, totalTo
 		"group_ratio":      fmt.Sprintf("%.2f", finalGroupRatio),
 		"other_multiplier": fmt.Sprintf("%.4f", otherMultiplier),
 	})
-	RecalculateTaskQuota(ctx, task, actualQuota, reason, clamp)
+	recalculateTaskQuotaWithUsage(ctx, task, actualQuota, reason, totalTokens, clamp)
 	return true
 }
 

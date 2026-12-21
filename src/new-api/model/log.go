@@ -453,16 +453,17 @@ func RecordConsumeLog(c *gin.Context, userId int, params RecordConsumeLogParams)
 }
 
 type RecordTaskBillingLogParams struct {
-	UserId    int
-	LogType   int
-	Content   []*common.Message
-	ChannelId int
-	ModelName string
-	Quota     int
-	TokenId   int
-	Group     string
-	Other     *LogOther
-	NodeName  string // 任务发起节点；为空时回退当前节点
+	UserId      int
+	LogType     int
+	Content     []*common.Message
+	ChannelId   int
+	ModelName   string
+	Quota       int
+	TokenId     int
+	Group       string
+	Other       *LogOther
+	UsageTokens int
+	NodeName    string // 任务发起节点；为空时回退当前节点
 }
 
 func RecordTaskBillingLog(params RecordTaskBillingLogParams) {
@@ -502,17 +503,27 @@ func RecordTaskBillingLog(params RecordTaskBillingLogParams) {
 			nodeName = common.NodeName
 		}
 		LogQuotaData(QuotaDataLogParams{
-			UserID:    params.UserId,
-			Username:  username,
-			ModelName: params.ModelName,
-			Quota:     params.Quota,
-			CreatedAt: createdAt,
-			UseGroup:  params.Group,
-			TokenID:   params.TokenId,
-			ChannelID: params.ChannelId,
-			NodeName:  nodeName,
+			UserID:                 params.UserId,
+			Username:               username,
+			ModelName:              params.ModelName,
+			Quota:                  params.Quota,
+			CreatedAt:              createdAt,
+			UseGroup:               params.Group,
+			TokenID:                params.TokenId,
+			ChannelID:              params.ChannelId,
+			NodeName:               nodeName,
+			TokenUsed:              max(0, params.UsageTokens),
+			CacheTokenDenominator:  max(0, int64(params.UsageTokens)),
+			CacheTokenStatsVersion: taskCacheTokenStatsVersion(params.UsageTokens),
 		})
 	}
+}
+
+func taskCacheTokenStatsVersion(usageTokens int) int {
+	if usageTokens > 0 {
+		return 1
+	}
+	return 0
 }
 
 // LogFilter is the usage-log search shared by the log list and the log export.
