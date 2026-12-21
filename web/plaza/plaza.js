@@ -1286,7 +1286,7 @@
       try {
         const officialUrl = attr('official', SCRIPT_SRC ? new URL('official.json', SCRIPT_SRC).href : 'official.json')
         const configUrl = attr('config', SCRIPT_SRC ? new URL('plaza.config.json', SCRIPT_SRC).href : 'plaza.config.json')
-        const sharedPricing = window.__fluxgatePricing ? window.__fluxgatePricing() : json(attr('api', '/api/pricing'))
+        const sharedPricing = window.__fluxgatePricing ? window.__fluxgatePricing() : json(attr('api', '/api/pricing'), '模型价格')
         const [raw, status, perf, official, labels, config] = await Promise.all([
           sharedPricing,
           soft(json(attr('status', '/api/status'), '站点状态')),
@@ -1316,7 +1316,7 @@
         const retryAt = e && e.retryAt
         clearTimeout(this._pricingRetryTimer)
         clearInterval(this._pricingCountdownTimer)
-        this.root.innerHTML = `<style>${CSS}</style><div class="state">价格读取失败：<span data-contract-copy>${esc(e.message)}</span>${retryAt ? '<br><button data-contract-retry disabled>正在安排重试</button>' : ''}</div>`
+        this.root.innerHTML = `<style>${CSS}</style><div class="state"><span data-contract-copy>${esc(e.message)}</span>${retryAt ? '<br><button data-contract-retry disabled>正在安排重试</button>' : ''}</div>`
         const retry = this.root.querySelector('[data-contract-retry]')
         if (retry) {
           retry.addEventListener('click', () => this.load())
