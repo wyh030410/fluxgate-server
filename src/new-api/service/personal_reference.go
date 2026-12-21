@@ -21,6 +21,20 @@ var standardClaudeRates = map[string][5]float64{
 	"claude-opus-5":     {5, 25, 0.50, 6.25, 10},
 }
 
+// Standard Claude API rates from https://platform.claude.com/docs/en/about-claude/pricing.
+// Match only exact upstream IDs (including the published 4.5 aliases).
+var claude4ReferenceRates = map[string][5]float64{
+	"claude-haiku-4-5":           {1, 5, 0.10, 1.25, 2},
+	"claude-haiku-4-5-20251001":  {1, 5, 0.10, 1.25, 2},
+	"claude-opus-4-5":            {5, 25, 0.50, 6.25, 10},
+	"claude-opus-4-5-20251101":   {5, 25, 0.50, 6.25, 10},
+	"claude-opus-4-6":            {5, 25, 0.50, 6.25, 10},
+	"claude-opus-4-7":            {5, 25, 0.50, 6.25, 10},
+	"claude-opus-4-8":            {5, 25, 0.50, 6.25, 10},
+	"claude-sonnet-4-5":          {3, 15, 0.30, 3.75, 6},
+	"claude-sonnet-4-5-20250929": {3, 15, 0.30, 3.75, 6},
+}
+
 // These models publish a single standard input/output tier and a cache-read
 // rate. The source has no separately priced cache write for these models.
 var standardOpenAIRates = map[string][5]float64{
@@ -58,7 +72,13 @@ func standardReferenceRequest(request dto.Request) bool {
 
 func referenceQuote(model string, s textQuotaSummary) *referenceSnapshot {
 	rates, ok := standardClaudeRates[model]
+	version := "2026-12-09.standard.v1"
 	source := "https://platform.claude.com/docs/en/models/" + strings.TrimPrefix(model, "claude-") + "/overview"
+	if current, exists := claude4ReferenceRates[model]; exists {
+		rates, ok = current, true
+		source = "https://platform.claude.com/docs/en/about-claude/pricing"
+		version = "2026-12-21.standard.v1"
+	}
 	if !ok {
 		rates, ok = standardOpenAIRates[model]
 		source = "https://developers.openai.com/api/docs/models/" + model
@@ -93,7 +113,7 @@ func referenceQuote(model string, s textQuotaSummary) *referenceSnapshot {
 	return &referenceSnapshot{
 		Model:      model,
 		Source:     source,
-		Version:    "2026-12-09.standard.v1",
+		Version:    version,
 		RecordedAt: time.Now().Unix(), Tier: tier,
 		Rates: rates, Usage: usage, Amount: amount / 1000000,
 	}
