@@ -283,16 +283,20 @@ func TestDoubaoRelayedImageStreamSettlement(t *testing.T) {
 	previousBatchUpdate := common.BatchUpdateEnabled
 	previousLogConsume := common.LogConsumeEnabled
 	previousRedisEnabled := common.RedisEnabled
+	previousDataExport := common.DataExportEnabled
+	previousQuotaCache := model.CacheQuotaData
 	previousDeadline := constant.TaskPluginProtocolTimeoutSeconds
 	database, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, database.AutoMigrate(&model.User{}, &model.Channel{}, &model.Task{}, &model.Log{}))
+	require.NoError(t, database.AutoMigrate(&model.User{}, &model.Channel{}, &model.Task{}, &model.Log{}, &model.QuotaData{}, &model.TaskUsageDelivery{}))
 	model.DB = database
 	model.LOG_DB = database
 	common.MemoryCacheEnabled = false
 	common.BatchUpdateEnabled = false
 	common.LogConsumeEnabled = true
 	common.RedisEnabled = false
+	common.DataExportEnabled = true
+	model.CacheQuotaData = make(map[string]*model.QuotaData)
 	constant.TaskPluginProtocolTimeoutSeconds = 1
 	var failTaskInsert atomic.Bool
 	require.NoError(t, database.Callback().Create().Before("gorm:create").Register("test:fail_task_insert", func(tx *gorm.DB) {
@@ -311,6 +315,8 @@ func TestDoubaoRelayedImageStreamSettlement(t *testing.T) {
 		common.BatchUpdateEnabled = previousBatchUpdate
 		common.LogConsumeEnabled = previousLogConsume
 		common.RedisEnabled = previousRedisEnabled
+		common.DataExportEnabled = previousDataExport
+		model.CacheQuotaData = previousQuotaCache
 		constant.TaskPluginProtocolTimeoutSeconds = previousDeadline
 		require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(previousPrices))
 	})
@@ -424,6 +430,25 @@ func TestDoubaoRelayedImageStreamSettlement(t *testing.T) {
 			require.NoError(t, database.Where("type = ?", model.LogTypeConsume).Find(&consumeLogs).Error)
 			require.Len(t, consumeLogs, 1)
 			assert.Equal(t, tc.wantQuota, consumeLogs[0].Quota)
+			if tc.prompt == "finished" {
+				// The relayed Seedream completion has output usage but no trusted
+				// input/cache split.  It therefore creates exactly one durable
+				// task contribution marked v0 (unknown), rather than guessing an
+				// input total or adding the consume log a second time.
+				var deliveries int64
+				require.NoError(t, database.Model(&model.TaskUsageDelivery{}).Count(&deliveries).Error)
+				assert.Equal(t, int64(1), deliveries)
+				var quotaRows []model.QuotaData
+				require.NoError(t, database.Find(&quotaRows).Error)
+				require.Len(t, quotaRows, 1, "the traffic log remains buffered; this is the durable cache-evidence-only row")
+				unknownRows := 0
+				for _, row := range quotaRows {
+					if row.Count == 0 && row.CacheTokenStatsVersion == 0 {
+						unknownRows++
+					}
+				}
+				assert.Equal(t, 1, unknownRows)
+			}
 		})
 	}
 }
