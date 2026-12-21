@@ -31,6 +31,15 @@ type WalletBalance struct {
 	UnknownLegacyQuota    int
 }
 
+// WalletLedgerIsolationMode is deliberately a per-database opt-in.  Startup
+// never creates it; only an operator/test that explicitly calls
+// EnableWalletLedgerIsolation can make normal business writes mirror into the
+// provenance tables.
+type WalletLedgerIsolationMode struct {
+	ID      int `gorm:"primaryKey"`
+	Enabled bool
+}
+
 // WalletCreditReceipt is an immutable, idempotency credential for a known
 // wallet credit.  Credential is globally unique because payment providers and
 // administrator tools must not credit the same event twice.
@@ -112,7 +121,55 @@ func PrepareWalletLedgerIsolation(db *gorm.DB) error {
 	if db == nil {
 		return errors.New("wallet ledger database is nil")
 	}
-	return db.AutoMigrate(&WalletBalance{}, &WalletCreditReceipt{}, &WalletDebitReceipt{}, &WalletBalanceMigrationBatch{}, &WalletBalanceMigrationEvidence{})
+	return db.AutoMigrate(&WalletBalance{}, &WalletCreditReceipt{}, &WalletDebitReceipt{}, &WalletBalanceMigrationBatch{}, &WalletBalanceMigrationEvidence{}, &WalletLedgerIsolationMode{})
+}
+
+// EnableWalletLedgerIsolation is intentionally explicit and intended only for
+// an isolated database prepared by PrepareWalletLedgerIsolation.
+func EnableWalletLedgerIsolation(db *gorm.DB) error {
+	if db == nil {
+		return errors.New("wallet ledger database is nil")
+	}
+	return db.Transaction(func(tx *gorm.DB) error {
+		return tx.Save(&WalletLedgerIsolationMode{ID: 1, Enabled: true}).Error
+	})
+}
+
+func walletLedgerIsolationEnabled(tx *gorm.DB) bool {
+	if tx == nil || !tx.Migrator().HasTable(&WalletLedgerIsolationMode{}) {
+		return false
+	}
+	var mode WalletLedgerIsolationMode
+	return tx.Where("id = ? AND enabled = ?", 1, true).First(&mode).Error == nil
+}
+
+// RecordIsolatedWalletInitial mirrors a newly created user's already-written
+// initial quota.  It does not change users.quota, so it cannot double-credit.
+func RecordIsolatedWalletInitial(tx *gorm.DB, userID, quota int, credential string) error {
+	if !walletLedgerIsolationEnabled(tx) {
+		return nil
+	}
+	balance, err := ensureWalletBalance(tx, userID)
+	if err != nil {
+		return err
+	}
+	if quota <= 0 {
+		return tx.Save(balance).Error
+	}
+	return recordWalletCredit(tx, balance, userID, WalletSourcePlatformGrant, quota, credential, 0)
+}
+
+// RecordIsolatedWalletCredit mirrors a credit already applied by a normal
+// business transaction.  The credential makes retries harmless.
+func RecordIsolatedWalletCredit(tx *gorm.DB, userID int, source string, quota int, credential string, operatorID int) error {
+	if !walletLedgerIsolationEnabled(tx) {
+		return nil
+	}
+	balance, err := ensureWalletBalance(tx, userID)
+	if err != nil {
+		return err
+	}
+	return recordWalletCredit(tx, balance, userID, source, quota, credential, operatorID)
 }
 
 func (ledger WalletLedgerIsolation) Credit(userID int, source string, quota int, credential string, operatorID int) error {
@@ -279,6 +336,14 @@ func CreditWalletSource(tx *gorm.DB, userID int, source string, quota int, crede
 	if err != nil {
 		return err
 	}
+	// This public adapter owns the aggregate credit as well as the provenance
+	// receipt.  Insert the receipt first so a retry cannot add quota twice.
+	if !walletSourceKnown(source) || quota <= 0 || credential == "" {
+		if credential == "" {
+			return ErrWalletCreditCredential
+		}
+		return ErrWalletSourceInvalid
+	}
 	receipt := &WalletCreditReceipt{UserID: userID, Source: source, Quota: quota, Credential: credential, OperatorID: operatorID}
 	created := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "credential"}}, DoNothing: true}).Create(receipt)
 	if created.Error != nil {
@@ -296,6 +361,39 @@ func CreditWalletSource(tx *gorm.DB, userID int, source string, quota int, crede
 	}
 	if err := creditTopUpQuota(tx, userID, quota, nil); err != nil {
 		return err
+	}
+	switch source {
+	case WalletSourcePlatformRecharge:
+		balance.PlatformRechargeQuota += quota
+	case WalletSourceRechargeBonus:
+		balance.RechargeBonusQuota += quota
+	case WalletSourcePlatformGrant:
+		balance.PlatformGrantQuota += quota
+	}
+	return tx.Save(balance).Error
+}
+
+func recordWalletCredit(tx *gorm.DB, balance *WalletBalance, userID int, source string, quota int, credential string, operatorID int) error {
+	if !walletSourceKnown(source) || quota <= 0 {
+		return ErrWalletSourceInvalid
+	}
+	if credential == "" {
+		return ErrWalletCreditCredential
+	}
+	receipt := &WalletCreditReceipt{UserID: userID, Source: source, Quota: quota, Credential: credential, OperatorID: operatorID}
+	created := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "credential"}}, DoNothing: true}).Create(receipt)
+	if created.Error != nil {
+		return created.Error
+	}
+	if created.RowsAffected == 0 {
+		var existing WalletCreditReceipt
+		if err := tx.Where("credential = ?", credential).First(&existing).Error; err != nil {
+			return err
+		}
+		if existing.UserID != userID || existing.Source != source || existing.Quota != quota || existing.OperatorID != operatorID {
+			return ErrWalletSourceInvalid
+		}
+		return nil
 	}
 	switch source {
 	case WalletSourcePlatformRecharge:
