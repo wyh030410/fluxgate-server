@@ -16,19 +16,20 @@
 .intro .client-link a{color:var(--fg-text);text-underline-offset:3px}
 .intro .pricing-note{margin-top:16px;font-size:14px}
 .how code{overflow-wrap:anywhere}.note{margin:25px 0 0;color:var(--fg-caption);font-size:14px}.reveal{opacity:0;transform:translateY(14px)}.reveal.in{opacity:1;transform:none;transition:opacity .5s,transform .5s}@media(max-width:850px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:560px){.wrap{padding:32px 18px 60px}.grid{grid-template-columns:1fr}.intro p{font-size:16px}}@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.card,.reveal,.reveal.in{transition:none!important;transform:none}.reveal{opacity:1}}
-</style>
-<style>html:not(.js) .reveal{opacity:1;transform:none}html.js .reveal{opacity:0;transform:translateY(14px)}html.js .reveal.in{opacity:1;transform:none;transition:opacity .5s,transform .5s}</style><script src="/brand/catalog.js?v=2" defer></script><script src="/brand/fg-nav.js?v=5" defer></script><script src="/brand/fg-auth.js?v=7" defer></script>
+</style><style>.grid{display:none}.public-price-note{margin:24px 0;padding:14px 16px;border-left:3px solid var(--fg-accent);background:var(--fg-surface);color:var(--fg-muted);font-size:14px}.quality{margin-top:34px;color:var(--fg-muted);font-size:14px}.quality b{color:var(--fg-text)}</style>
+<style>html:not(.js) .reveal{opacity:1;transform:none}html.js .reveal{opacity:0;transform:translateY(14px)}html.js .reveal.in{opacity:1;transform:none;transition:opacity .5s,transform .5s}</style><script src="/plaza/plaza.js?v=1" defer></script><script src="/brand/fg-nav.js?v=5" defer></script><script src="/brand/fg-auth.js?v=7" defer></script>
 </head><body><div id="fg-nav"></div><main class="wrap"><section class="intro">
   <h1>模型广场</h1>
-  <p>比较 Fluxgate 提供的 Claude 模型与价格。接入自己的应用或 Claude Code 时，复制下方卡片中的模型 ID，并使用 Fluxgate API 密钥。</p>
+  <p>公开计价使用后台当前配置。接入自己的应用或 Claude Code 时，请以登录后密钥可见的模型 ID 为准。</p>
   <div class="actions">
     <a href="/docs.html">查看接入文档</a>
     <a href="/keys">创建 API 密钥</a>
   </div>
   <p class="client-link">想直接对话？<a href="/#download">使用 Windows 客户端</a>，登录后即可选择模型。</p>
-  <p class="pricing-note">价格按每百万 tokens 计，依次为输入、输出。本站价按官方价 $1 = ¥2 换算，约为官方价的 3 折。</p>
+  <p class="pricing-note">价格按每百万 tokens 计，后台未提供的费率会如实显示为未知。</p>
 </section>
 <section class="grid" id="models" aria-label="Claude 模型"></section>
+<p class="public-price-note">公开价格使用与后台相同的 <code>/api/pricing</code> 配置；每百万 tokens 展示输入、输出、缓存读与缓存写。缓存写有 5 分钟和 1 小时费率时分别展示；未知价格或指标显示 <b>?</b>，不会估算。官方美元对照仅用于可识别且上游用量已知的模型。此页不代表你的密钥可用模型，请以登录后 <code>GET /v1/models</code> 返回为准。</p><model-plaza api="/api/pricing" official="/plaza/official.json" no-credit></model-plaza><section class="quality"><b>全站 token 加权缓存命中率：暂无数据。</b> 该接口契约尚未提供，未使用管理员 channel-affinity 计数替代。请求会经 Fluxgate 转发至上游模型服务；请不要提交密码、密钥或其他敏感信息。</section>
 <section class="how reveal">
   <h2>API 接口地址</h2>
   <p>OpenAI 兼容 Base URL：<code>https://fluxgate.tech/v1</code></p>

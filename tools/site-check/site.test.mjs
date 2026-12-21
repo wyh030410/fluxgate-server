@@ -59,6 +59,20 @@ test("local assets referenced by web/*.html exist in web/", () => {
   assert.deepEqual(missing, []);
 });
 
+test("public model page uses the pricing configuration and documents unknown data", () => {
+  const models = readFileSync(path.join(WEB, "models.html"), "utf8");
+  assert.match(models, /<model-plaza\s+api="\/api\/pricing"\s+official="\/plaza\/official\.json"/);
+  assert.match(models, /5 分钟.*1 小时/);
+  assert.match(models, /暂无数据/);
+  assert.match(models, /GET \/v1\/models/);
+});
+
+test("documentation contains no unresolved public host placeholder", () => {
+  const docs = readFileSync(path.join(WEB, "docs.html"), "utf8");
+  assert.doesNotMatch(docs, /YOUR-DOMAIN/);
+  assert.match(docs, /https:\/\/fluxgate\.tech\/v1/);
+});
+
 const REPO = path.resolve(WEB, "..");
 
 test("the console's phone breakpoint matches fg-nav.js", () => {
