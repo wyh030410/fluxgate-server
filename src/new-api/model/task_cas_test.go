@@ -52,6 +52,7 @@ func TestMain(m *testing.M) {
 		&Log{},
 		&Channel{},
 		&QuotaData{},
+		&TaskUsageDelivery{},
 		&Ability{},
 		&TopUp{},
 		&SubscriptionPlan{},
