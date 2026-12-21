@@ -118,7 +118,7 @@ func GetPublicCacheTokenStats(now time.Time) (PublicCacheTokenStats, error) {
 	return stats, nil
 }
 
-func cachePublicCacheTokenStats(stats PublicCacheTokenStats, now time.Time, setting operation_setting.PublicCacheTokenStatsSetting, queryFailed bool) {
+func cachePublicCacheTokenStats(stats PublicCacheTokenStats, now time.Time, setting *operation_setting.PublicCacheTokenStatsSetting, queryFailed bool) {
 	publicCacheTokenStatsCache.stats = stats
 	publicCacheTokenStatsCache.expiresAt = now.Add(publicCacheTokenStatsTTL)
 	publicCacheTokenStatsCache.minAccounts = setting.MinAccounts
