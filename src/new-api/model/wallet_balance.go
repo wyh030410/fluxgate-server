@@ -342,6 +342,29 @@ func RebuildLegacyWalletBalances(db *gorm.DB, batchID string, evidence []LegacyW
 			byUser[row.UserID] = append(byUser[row.UserID], row)
 		}
 		for _, user := range users {
+			// A later migration batch is evidence processing, not an authority to
+			// replace buckets that normal isolated business writes already own.
+			// This also covers a bucket that was spent back to zero: its immutable
+			// credit/debit receipt still proves that the live ledger has progressed
+			// beyond the historical snapshot.
+			var live WalletBalance
+			liveErr := lockForUpdate(tx).Where("user_id = ?", user.Id).First(&live).Error
+			if liveErr == nil {
+				var receiptCount int64
+				if err := tx.Model(&WalletCreditReceipt{}).Where("user_id = ?", user.Id).Count(&receiptCount).Error; err != nil {
+					return err
+				}
+				if receiptCount == 0 {
+					if err := tx.Model(&WalletDebitReceipt{}).Where("user_id = ?", user.Id).Count(&receiptCount).Error; err != nil {
+						return err
+					}
+				}
+				if receiptCount > 0 || live.PlatformRechargeQuota != 0 || live.RechargeBonusQuota != 0 || live.PlatformGrantQuota != 0 {
+					continue
+				}
+			} else if !errors.Is(liveErr, gorm.ErrRecordNotFound) {
+				return liveErr
+			}
 			candidate := WalletBalance{UserID: user.Id, UnknownLegacyQuota: user.Quota}
 			known := user.Quota >= 0 && len(byUser[user.Id]) > 0
 			for _, row := range byUser[user.Id] {

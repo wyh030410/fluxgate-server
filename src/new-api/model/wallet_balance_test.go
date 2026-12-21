@@ -674,3 +674,97 @@ func TestWalletLedgerIsolationDatabaseMatrix(t *testing.T) {
 		})
 	}
 }
+
+// TestWalletLedgerIsolationMySQLMigrationBusinessBarrier uses two independent
+// MySQL connections. The migration holds the user snapshot lock while the
+// normal top-up/debit transaction attempts to proceed; after release, both
+// commit in the same lock order and a stale new batch cannot replace the live
+// buckets. TEST_MYSQL_DSN must point at a disposable database.
+func TestWalletLedgerIsolationMySQLMigrationBusinessBarrier(t *testing.T) {
+	dsn := os.Getenv("TEST_MYSQL_DSN")
+	if dsn == "" {
+		t.Skip("TEST_MYSQL_DSN is not configured")
+	}
+	prefix := fmt.Sprintf("wlb%x_", time.Now().UnixNano())
+	naming := schema.NamingStrategy{TablePrefix: prefix}
+	dbOne, err := gorm.Open(mysql.Open(dsn), &gorm.Config{NamingStrategy: naming})
+	require.NoError(t, err)
+	dbTwo, err := gorm.Open(mysql.Open(dsn), &gorm.Config{NamingStrategy: naming})
+	require.NoError(t, err)
+	sqlOne, err := dbOne.DB()
+	require.NoError(t, err)
+	sqlTwo, err := dbTwo.DB()
+	require.NoError(t, err)
+	oldMainType, oldLogType := common.MainDatabaseType(), common.LogDatabaseType()
+	common.SetDatabaseTypes(common.DatabaseTypeMySQL, common.DatabaseTypeMySQL)
+	t.Cleanup(func() {
+		common.SetDatabaseTypes(oldMainType, oldLogType)
+		assert.NoError(t, dbOne.Migrator().DropTable(&RelayIdempotencyReceipt{}, &WalletBusinessReceipt{}, &WalletLedgerIsolationMode{}, &WalletBalanceMigrationEvidence{}, &WalletBalanceMigrationBatch{}, &WalletDebitRefundReceipt{}, &WalletDebitReceipt{}, &WalletCreditReceipt{}, &WalletBalance{}, &User{}))
+		assert.NoError(t, sqlOne.Close())
+		assert.NoError(t, sqlTwo.Close())
+	})
+	require.NoError(t, dbOne.AutoMigrate(&User{}))
+	require.NoError(t, PrepareWalletLedgerIsolation(dbOne))
+	require.NoError(t, EnableWalletLedgerIsolation(dbOne))
+	user := &User{Username: "mysql-wallet-barrier", Password: "hash", Status: common.UserStatusEnabled, Quota: 100, AffCode: "mysql-wallet-barrier"}
+	require.NoError(t, dbOne.Create(user).Error)
+
+	snapshotTaken := make(chan struct{})
+	releaseMigration := make(chan struct{})
+	var snapshotOnce sync.Once
+	const callbackName = "wallet_mysql_migration_snapshot_barrier"
+	require.NoError(t, dbOne.Callback().Query().After("gorm:query").Register(callbackName, func(tx *gorm.DB) {
+		if tx.Statement != nil && tx.Statement.Table == prefix+"users" {
+			snapshotOnce.Do(func() {
+				close(snapshotTaken)
+				<-releaseMigration
+			})
+		}
+	}))
+	t.Cleanup(func() { _ = dbOne.Callback().Query().Remove(callbackName) })
+
+	evidence := []LegacyWalletEvidence{{EventID: "legacy:mysql", UserID: user.Id, Source: WalletSourcePlatformRecharge, Direction: WalletEvidenceCredit, Quota: 100, Credential: "legacy:mysql", OccurredAt: 1}}
+	migrationDone := make(chan error, 1)
+	go func() { migrationDone <- RebuildLegacyWalletBalances(dbOne, "batch:mysql-lock", evidence) }()
+	<-snapshotTaken
+
+	businessDone := make(chan error, 1)
+	go func() {
+		ledger := WalletLedgerIsolation{DB: dbTwo}
+		if err := ledger.Credit(user.Id, WalletSourcePlatformRecharge, 20, "topup:mysql-lock", 0); err != nil {
+			businessDone <- err
+			return
+		}
+		businessDone <- ledger.ConsumeKnown(user.Id, 30, "consume:mysql-lock")
+	}()
+	select {
+	case err := <-businessDone:
+		t.Fatalf("business write escaped migration snapshot lock: %v", err)
+	case <-time.After(150 * time.Millisecond):
+	}
+	close(releaseMigration)
+	require.NoError(t, <-migrationDone)
+	require.NoError(t, <-businessDone)
+	require.NoError(t, RebuildLegacyWalletBalances(dbOne, "batch:mysql-lock", evidence), "same batch retry is inert")
+	require.NoError(t, RebuildLegacyWalletBalances(dbOne, "batch:mysql-stale", evidence), "new stale batch preserves live buckets")
+
+	err = RebuildLegacyWalletBalances(dbOne, "batch:mysql-retry", []LegacyWalletEvidence{{EventID: "bad:mysql", UserID: user.Id, Source: WalletSourcePlatformRecharge, Direction: WalletEvidenceCredit, Credential: "bad:mysql", OccurredAt: 1}})
+	require.Error(t, err)
+	require.NoError(t, RebuildLegacyWalletBalances(dbOne, "batch:mysql-retry", evidence))
+
+	var after User
+	var balance WalletBalance
+	var credits []WalletCreditReceipt
+	var debits []WalletDebitReceipt
+	require.NoError(t, dbOne.First(&after, user.Id).Error)
+	require.NoError(t, dbOne.First(&balance, user.Id).Error)
+	require.NoError(t, dbOne.Where("user_id = ?", user.Id).Find(&credits).Error)
+	require.NoError(t, dbOne.Where("user_id = ?", user.Id).Find(&debits).Error)
+	assert.Equal(t, 90, after.Quota)
+	assert.Equal(t, 90, balance.PlatformRechargeQuota)
+	assert.Zero(t, balance.RechargeBonusQuota)
+	assert.Zero(t, balance.PlatformGrantQuota)
+	assert.Equal(t, after.Quota, balance.PlatformRechargeQuota+balance.RechargeBonusQuota+balance.PlatformGrantQuota+balance.UnknownLegacyQuota)
+	require.Len(t, credits, 1)
+	require.Len(t, debits, 1)
+}

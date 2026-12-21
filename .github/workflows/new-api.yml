@@ -76,6 +76,40 @@ jobs:
       - name: go test (all modules)
         run: make test
 
+  wallet-ledger-mysql:
+    name: wallet ledger MySQL barrier
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: wallet_ledger_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -proot"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+    defaults:
+      run:
+        working-directory: src/new-api
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: src/new-api/go.mod
+          cache-dependency-path: src/new-api/go.sum
+      - name: Create frontend embed placeholder
+        run: mkdir -p web/dist && touch web/dist/index.html
+      - name: MySQL two-connection wallet migration barrier
+        env:
+          GOWORK: 'off'
+          TEST_MYSQL_DSN: root:root@tcp(127.0.0.1:3306)/wallet_ledger_test?parseTime=true
+        run: go test -count=1 ./model -run '^TestWalletLedgerIsolationMySQLMigrationBusinessBarrier$'
+
   frontend-typecheck:
     name: new-api web typecheck
     runs-on: ubuntu-latest
