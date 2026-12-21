@@ -1,3 +1,4 @@
+-- Loaded only by the explicit isolated cutover preparation command.
 CREATE TABLE IF NOT EXISTS cutover_import_receipts (
   source_instance TEXT NOT NULL,
   entity_type TEXT NOT NULL,
