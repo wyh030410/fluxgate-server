@@ -315,6 +315,40 @@ func TestManageUserQuotaRecordsTopupAndAudit(t *testing.T) {
 	}
 }
 
+func TestManageUserIsolatedAdminCreditIdempotency(t *testing.T) {
+	db := setupManageUserTestDB(t)
+	require.NoError(t, model.PrepareWalletLedgerIsolation(db))
+	require.NoError(t, model.EnableWalletLedgerIsolation(db))
+	target := model.User{Username: "isolated-credit-target", Role: common.RoleCommonUser, Status: common.UserStatusEnabled, AffCode: "isolated-credit"}
+	require.NoError(t, db.Create(&target).Error)
+	createQuotaTestOperator(t, db, common.RoleRootUser)
+
+	request := func(key string) *httptest.ResponseRecorder {
+		gin.SetMode(gin.TestMode)
+		recorder := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(recorder)
+		c.Request = httptest.NewRequest(http.MethodPost, "/api/user/manage", strings.NewReader(fmt.Sprintf(`{"id":%d,"action":"add_quota","mode":"add","value":50}`, target.Id)))
+		c.Request.Header.Set("Content-Type", "application/json")
+		c.Request.Header.Set("Idempotency-Key", key)
+		c.Set("id", 9999)
+		c.Set("role", common.RoleRootUser)
+		c.Set("username", "root-operator")
+		c.Set(common.RequestIdKey, "isolated-credit-request")
+		ManageUser(c)
+		return recorder
+	}
+	require.Equal(t, http.StatusOK, request("credit-1").Code)
+	require.Equal(t, http.StatusOK, request("credit-1").Code)
+	require.NoError(t, db.First(&target, target.Id).Error)
+	require.Equal(t, 50, target.Quota)
+	var balance model.WalletBalance
+	var receipt model.WalletBusinessReceipt
+	require.NoError(t, db.First(&balance, target.Id).Error)
+	require.NoError(t, db.Where("operator_id = ? AND operation = ? AND idempotency_key = ?", 9999, "admin_credit", "credit-1").First(&receipt).Error)
+	require.Equal(t, 50, balance.PlatformGrantQuota)
+	require.Equal(t, 50, receipt.Quota)
+}
+
 func TestManageUserQuotaFailuresDoNotRecordTopup(t *testing.T) {
 	for _, tc := range []struct {
 		name, mode string
