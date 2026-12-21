@@ -121,7 +121,7 @@ func TestPricingAnonymousCacheRateIgnoresOutputAcrossProtocols(t *testing.T) {
 		for _, output := range []int{0, 100} {
 			t.Run(fmt.Sprintf("%s_output_%d", tc.name, output), func(t *testing.T) {
 				db := setupModelListControllerTestDB(t)
-				require.NoError(t, db.AutoMigrate(&model.QuotaData{}, &model.Log{}))
+				require.NoError(t, db.AutoMigrate(&model.QuotaData{}, &model.Log{}, &model.Task{}))
 				previousExport := common.DataExportEnabled
 				previousSetting := *operation_setting.GetPublicCacheTokenStatsSetting()
 				common.DataExportEnabled = true
