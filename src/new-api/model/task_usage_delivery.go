@@ -41,54 +41,68 @@ func DeliverTaskUsage(params TaskUsageDeliveryParams) error {
 		return errors.New("logical task id is required")
 	}
 	return DB.Transaction(func(tx *gorm.DB) error {
-		receipt := TaskUsageDelivery{LogicalTaskID: params.LogicalTaskID, CreatedAt: time.Now().Unix()}
-		result := tx.Clauses(clause.OnConflict{
-			Columns:   []clause.Column{{Name: "logical_task_id"}},
-			DoNothing: true,
-		}).Create(&receipt)
-		if result.Error != nil {
-			return result.Error
-		}
-		if result.RowsAffected == 0 {
-			return nil
-		}
-		if taskUsageDeliveryAfterInsert != nil {
-			if err := taskUsageDeliveryAfterInsert(); err != nil {
-				return err
-			}
-		}
+		return DeliverTaskUsageTx(tx, params)
+	})
+}
 
-		createdAt := params.QuotaDataLogParams.CreatedAt
-		createdAt -= createdAt % 3600
-		count := 1
-		if params.CacheEvidenceOnly {
-			count = 0
-		}
-		row := QuotaData{
-			UserID:                 params.UserID,
-			Username:               params.Username,
-			ModelName:              params.ModelName,
-			CreatedAt:              createdAt,
-			UseGroup:               params.UseGroup,
-			TokenID:                params.TokenID,
-			ChannelID:              params.ChannelID,
-			NodeName:               params.NodeName,
-			Count:                  count,
-			Quota:                  params.Quota,
-			TokenUsed:              params.TokenUsed,
-			CacheReadTokens:        max(0, params.CacheReadTokens),
-			CacheCreationTokens:    max(0, params.CacheCreationTokens),
-			CacheTokenDenominator:  max(0, params.CacheTokenDenominator),
-			CacheTokenStatsVersion: params.CacheTokenStatsVersion,
-		}
-		if err := tx.Create(&row).Error; err != nil {
+// DeliverTaskUsageTx is DeliverTaskUsage for a caller which already owns the
+// transaction that makes a task terminal. Keeping the receipt, its evidence,
+// and the terminal status in one transaction means a failed evidence write is
+// retryable: the task remains non-terminal and polling can safely try again.
+func DeliverTaskUsageTx(tx *gorm.DB, params TaskUsageDeliveryParams) error {
+	if tx == nil {
+		return errors.New("task usage delivery transaction is required")
+	}
+	if params.LogicalTaskID == "" {
+		return errors.New("logical task id is required")
+	}
+	receipt := TaskUsageDelivery{LogicalTaskID: params.LogicalTaskID, CreatedAt: time.Now().Unix()}
+	result := tx.Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "logical_task_id"}},
+		DoNothing: true,
+	}).Create(&receipt)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return nil
+	}
+	if taskUsageDeliveryAfterInsert != nil {
+		if err := taskUsageDeliveryAfterInsert(); err != nil {
 			return err
 		}
-		if taskUsageDeliveryAfterInsert != nil {
-			if err := taskUsageDeliveryAfterInsert(); err != nil {
-				return err
-			}
+	}
+
+	createdAt := params.QuotaDataLogParams.CreatedAt
+	createdAt -= createdAt % 3600
+	count := 1
+	if params.CacheEvidenceOnly {
+		count = 0
+	}
+	row := QuotaData{
+		UserID:                 params.UserID,
+		Username:               params.Username,
+		ModelName:              params.ModelName,
+		CreatedAt:              createdAt,
+		UseGroup:               params.UseGroup,
+		TokenID:                params.TokenID,
+		ChannelID:              params.ChannelID,
+		NodeName:               params.NodeName,
+		Count:                  count,
+		Quota:                  params.Quota,
+		TokenUsed:              params.TokenUsed,
+		CacheReadTokens:        max(0, params.CacheReadTokens),
+		CacheCreationTokens:    max(0, params.CacheCreationTokens),
+		CacheTokenDenominator:  max(0, params.CacheTokenDenominator),
+		CacheTokenStatsVersion: params.CacheTokenStatsVersion,
+	}
+	if err := tx.Create(&row).Error; err != nil {
+		return err
+	}
+	if taskUsageDeliveryAfterInsert != nil {
+		if err := taskUsageDeliveryAfterInsert(); err != nil {
+			return err
 		}
-		return nil
-	})
+	}
+	return nil
 }

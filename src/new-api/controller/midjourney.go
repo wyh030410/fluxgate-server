@@ -17,6 +17,7 @@ import (
 	"github.com/QuantumNous/new-api/setting/system_setting"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 )
 
 // midjourneyPollSummary is the result recorded on a midjourney_poll system task
@@ -209,7 +210,15 @@ func runMidjourneyTaskUpdateOnce(ctx context.Context, report func(processed, tot
 					shouldReturnQuota = true
 				}
 			}
-			won, err := task.UpdateWithStatus(preStatus)
+			won := false
+			err := model.DB.Transaction(func(tx *gorm.DB) error {
+				var updateErr error
+				won, updateErr = task.UpdateWithStatusTx(tx, preStatus)
+				if updateErr != nil || !won || task.Progress != "100%" {
+					return updateErr
+				}
+				return deliverMidjourneyTerminalEvidence(tx, task)
+			})
 			if err != nil {
 				logger.LogError(ctx, common.LogText("UpdateMidjourneyTask task error: %s", err.Error()))
 			} else if won && shouldReturnQuota {
@@ -221,6 +230,33 @@ func runMidjourneyTaskUpdateOnce(ctx context.Context, report func(processed, tot
 		report(totalChannels, totalChannels)
 	}
 	return summary
+}
+
+// deliverMidjourneyTerminalEvidence records that a completed MJ task has no
+// independently trustworthy cache-input split. The charged request remains in
+// its established billing log; this receipt contributes only the v0 unknown
+// evidence and is namespaced because Midjourney and generic Task IDs have
+// independent auto-increment ranges.
+func deliverMidjourneyTerminalEvidence(tx *gorm.DB, task *model.Midjourney) error {
+	if !common.DataExportEnabled {
+		return nil
+	}
+	createdAt := task.FinishTime / 1000
+	if createdAt == 0 {
+		createdAt = common.GetTimestamp()
+	}
+	return model.DeliverTaskUsageTx(tx, model.TaskUsageDeliveryParams{
+		LogicalTaskID:     fmt.Sprintf("midjourney:%d", task.Id),
+		CacheEvidenceOnly: true,
+		QuotaDataLogParams: model.QuotaDataLogParams{
+			UserID:                 task.UserId,
+			ModelName:              service.CovertMjpActionToModelName(task.Action),
+			CreatedAt:              createdAt,
+			ChannelID:              task.ChannelId,
+			TokenID:                task.TokenId,
+			CacheTokenStatsVersion: 0,
+		},
+	})
 }
 
 func checkMjTaskNeedUpdate(oldTask *model.Midjourney, newTask dto.MidjourneyDto) bool {

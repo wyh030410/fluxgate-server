@@ -867,6 +867,13 @@ func recordTerminalTaskUsage(ctx context.Context, task *model.Task, result *rela
 	return true
 }
 
+// RecordTerminalTaskUsage makes the durable, once-only terminal evidence
+// available to immediate task submitters as well as pollers. It deliberately
+// preserves the established billing and consume-log paths.
+func RecordTerminalTaskUsage(ctx context.Context, task *model.Task, result *relaycommon.TaskInfo) bool {
+	return recordTerminalTaskUsage(ctx, task, result)
+}
+
 func classifyPollHTTP(statusCode int) string {
 	switch {
 	case statusCode >= 200 && statusCode < 300:

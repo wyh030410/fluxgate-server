@@ -71,11 +71,15 @@ func GetPublicCacheTokenStats(now time.Time) (PublicCacheTokenStats, error) {
 	start, end := asOf.Add(-publicCacheTokenWindow).Unix(), asOf.Unix()-1
 	accounts, err := model.GetCacheTokenUsageByAccount(start, end)
 	if err != nil {
+		// Query and checked-aggregate errors must fail closed just like a
+		// database outage; never expose the optimistic export-enabled value.
+		stats.Available = false
 		cachePublicCacheTokenStats(stats, now, setting, true)
 		return stats, nil
 	}
 	total, err := model.GetCacheTokenUsageTotal(start, end)
 	if err != nil {
+		stats.Available = false
 		cachePublicCacheTokenStats(stats, now, setting, true)
 		return stats, nil
 	}

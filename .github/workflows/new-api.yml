@@ -83,6 +83,7 @@ jobs:
             grep -Eq '"Action":"pass".*"Test":"'"$test_name"'"' "$output"
           }
           run_named ./controller TestDoubaoRelayedImageStreamSettlement
+          run_named ./controller TestMidjourneyPollingTerminalEvidenceRetriesAtomically
           run_named ./router TestRequestPluginsOnMidjourneySubmissions
           run_named ./model TestGetCacheTokenUsageByAccountRejectsDatabaseSumOverflow
           run_named ./service TestGetPublicCacheTokenStatsFailsClosedOnCrossAccountOverflow

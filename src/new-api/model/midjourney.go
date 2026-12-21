@@ -1,5 +1,7 @@
 package model
 
+import "gorm.io/gorm"
+
 type Midjourney struct {
 	Id          int    `json:"id"`
 	Code        int    `json:"code"`
@@ -192,7 +194,13 @@ func (midjourney *Midjourney) GetBillingChannelId() int {
 // UpdateWithStatus performs a conditional UPDATE guarded by fromStatus (CAS).
 // Uses Model().Select("*").Updates() to avoid GORM Save()'s INSERT fallback.
 func (midjourney *Midjourney) UpdateWithStatus(fromStatus string) (bool, error) {
-	result := DB.Model(midjourney).Where("status = ?", fromStatus).Select("*").Updates(midjourney)
+	return midjourney.UpdateWithStatusTx(DB, fromStatus)
+}
+
+// UpdateWithStatusTx is the transaction-aware variant used by terminal
+// transitions which must commit their durable side effects atomically.
+func (midjourney *Midjourney) UpdateWithStatusTx(tx *gorm.DB, fromStatus string) (bool, error) {
+	result := tx.Model(midjourney).Where("status = ?", fromStatus).Select("*").Updates(midjourney)
 	if result.Error != nil {
 		return false, result.Error
 	}

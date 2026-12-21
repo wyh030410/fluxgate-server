@@ -861,6 +861,10 @@ func executeTaskSubmissionWith(
 	durable = true
 	requestplugin.TaskCreated(c)
 	if immediateTerminal {
+		// Immediate task plugins do not enter the polling loop, so persist the
+		// same once-only cache-evidence receipt here.  Billing and the consume
+		// log remain below on their existing path.
+		service.RecordTerminalTaskUsage(c, task, result.Immediate)
 		// Reported once settled, whatever the settlement did.
 		defer requestplugin.ReportTask(task)
 	}

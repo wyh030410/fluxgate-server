@@ -2170,7 +2170,10 @@ func TestServeTaskPluginImageProtocolDisconnectDuringSubmissionKeepsDurableSettl
 		require.FailNow(t, "detached submission did not finish")
 	}
 
-	assert.Equal(t, []string{"reserve", "insert", "settle"}, events)
+	// The terminal task evidence is persisted alongside the durable task, so
+	// the database hook observes one task insert and one quota-data insert
+	// before settlement.
+	assert.Equal(t, []string{"reserve", "insert", "insert", "settle"}, events)
 	assert.Zero(t, billing.refunds)
 	var persisted model.Task
 	require.NoError(t, database.Where("task_id = ?", "task_image_disconnect").First(&persisted).Error)
