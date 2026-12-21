@@ -33,6 +33,14 @@ type PublicCacheTokenStats struct {
 
 const publicCacheTokenWindow = 7 * 24 * time.Hour
 
+const publicCacheTokenStatsTTL = 5 * time.Minute
+
+var publicCacheTokenStatsCache struct {
+	sync.Mutex
+	stats     PublicCacheTokenStats
+	expiresAt time.Time
+}
+
 // GetPublicCacheTokenStats reports a rolling seven-day aggregate when the
 // optional quota-data export is enabled. A disabled export is unavailable,
 // rather than a misleading all-zero rate.
@@ -44,6 +52,11 @@ func GetPublicCacheTokenStats(now time.Time) (PublicCacheTokenStats, error) {
 	if !stats.Available {
 		return stats, nil
 	}
+	publicCacheTokenStatsCache.Lock()
+	defer publicCacheTokenStatsCache.Unlock()
+	if now.Before(publicCacheTokenStatsCache.expiresAt) {
+		return publicCacheTokenStatsCache.stats, nil
+	}
 	total, err := model.GetCacheTokenUsageTotal(now.Add(-publicCacheTokenWindow).Unix(), now.Unix())
 	if err != nil {
 		return stats, err
@@ -54,6 +67,8 @@ func GetPublicCacheTokenStats(now time.Time) (PublicCacheTokenStats, error) {
 	}
 	rate := float64(total.CacheReadTokens) / float64(total.TokenUsed)
 	stats.CacheReadTokenRate = &rate
+	publicCacheTokenStatsCache.stats = stats
+	publicCacheTokenStatsCache.expiresAt = now.Add(publicCacheTokenStatsTTL)
 	return stats, nil
 }
 
