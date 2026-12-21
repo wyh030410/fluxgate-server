@@ -1342,6 +1342,7 @@ type UpdateUserSettingRequest struct {
 	ChannelNotifyEnabled             *bool   `json:"channel_notify_enabled,omitempty"`
 	AcceptUnsetModelRatioModel       bool    `json:"accept_unset_model_ratio_model"`
 	RecordIpLog                      bool    `json:"record_ip_log"`
+	ChargeUnderestimatedUsage        *bool   `json:"charge_underestimated_usage,omitempty"`
 }
 
 func UpdateUserSetting(c *gin.Context) {
@@ -1440,6 +1441,9 @@ func UpdateUserSetting(c *gin.Context) {
 	settings.RecordIpLog = req.RecordIpLog
 	if req.QuotaWarningEnabled != nil {
 		settings.QuotaWarningEnabled = req.QuotaWarningEnabled
+	}
+	if req.ChargeUnderestimatedUsage != nil {
+		settings.ChargeUnderestimatedUsage = *req.ChargeUnderestimatedUsage
 	}
 	if user.Role >= common.RoleAdminUser {
 		if req.UpstreamModelUpdateNotifyEnabled != nil {

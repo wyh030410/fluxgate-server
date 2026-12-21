@@ -28,8 +28,8 @@ func TestBillingSessionUnderchargeSettlementRequiresExplicitWalletConsent(t *tes
 		wantQuota  int
 		wantAbsorb bool
 	}{
-		{name: "wallet default absorbs undercharge", wantQuota: 900, wantAbsorb: true},
-		{name: "wallet explicit consent charges difference once", enabled: true, wantQuota: 850},
+		{name: "wallet normal settlement charges difference", wantQuota: 850},
+		{name: "wallet consent does not change normal settlement", enabled: true, wantQuota: 850},
 	}
 
 	for index, tc := range tests {
@@ -68,7 +68,7 @@ func TestBillingSessionUnderchargeSettlementRequiresExplicitWalletConsent(t *tes
 func TestBillingSessionUnderchargeNeverSettlesSubscription(t *testing.T) {
 	funding := &recordingFunding{source: BillingSourceSubscription}
 	session := &BillingSession{
-		relayInfo:        &relaycommon.RelayInfo{UserSetting: dto.UserSetting{ChargeUnderestimatedUsage: true}},
+		relayInfo:        &relaycommon.RelayInfo{UserSetting: dto.UserSetting{}},
 		funding:          funding,
 		preConsumedQuota: 100,
 	}

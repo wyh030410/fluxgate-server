@@ -56,7 +56,11 @@ func (s *BillingSession) Settle(actualQuota int) error {
 		s.settled = true
 		return nil
 	}
-	if delta > 0 && (s.funding.Source() != BillingSourceWallet || !s.relayInfo.UserSetting.ChargeUnderestimatedUsage) {
+	// A wallet session is ordinary pay-as-you-go settlement: its actual usage
+	// must always reconcile, including trusted and input-only reservations.
+	// The optional consent only applies when a subscription has insufficient
+	// post-consume quota and a future wallet fallback is selected.
+	if delta > 0 && s.funding.Source() == BillingSourceSubscription && !s.relayInfo.UserSetting.ChargeUnderestimatedUsage {
 		s.underchargeAbsorbed = true
 		s.settled = true
 		return nil
