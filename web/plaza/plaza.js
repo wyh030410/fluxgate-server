@@ -207,7 +207,7 @@
     }
   }
 
-  const unit = (m, g) => (m.base.perCall != null || Object.hasOwn(m.base, 'perCall') ? Infinity : m.base.input == null ? Infinity : m.base.input * g)
+  const unit = (m, g) => (m.pricingConfigStatus !== 'explicit' || m.base.perCall != null || Object.hasOwn(m.base, 'perCall') ? Infinity : m.base.input == null ? Infinity : m.base.input * g)
 
   function normalize(raw, labels = {}) {
     const vendorNames = new Map((raw.vendors || []).map((v) => [v.id, v.name]))
@@ -1159,7 +1159,7 @@
         k,
         m,
         c,
-        p: scale(m.base, c.ratio),
+        p: m.pricingConfigStatus === 'explicit' ? scale(m.base, c.ratio) : {},
         cmp: this.compare(m, c.ratio),
         perf: this.perf.get(m.name)
       }))
@@ -1752,7 +1752,7 @@
              ${[['缓存写入（1 小时）', p.cacheWrite1h], ['缓存写入（12 小时）', p.cacheWrite12h]]
                .filter(([, rate]) => rate != null)
                .map(([label, rate]) => `<div><dt>${label}</dt><dd>${this.usdMoney(rate)}<small>/ 1M</small></dd></div>`).join('')}`
-      const tiers = m.base.tiers && m.base.tiers.length > 1
+      const tiers = status === 'explicit' && m.base.tiers && m.base.tiers.length > 1
         ? `<div class="tiers">${m.base.tiers
             .slice(1)
             .map((t) => {
@@ -1766,7 +1766,7 @@
         : ''
       const off = cmp
         ? `<div class="off"><s>¥${num(cmp.offIn)}</s> → ¥${num(cmp.realIn)} / 1M 输入${cmp.off.output ? ` · 输出 <s>¥${num(cmp.offOut)}</s> → ¥${num(cmp.realOut)}` : ''}</div>`
-        : ''
+        : status === 'explicit' ? '<div class="off">暂无可比官方价（仅比较基础档；缓存未参与比较）</div>' : ''
       const series = perf ? perf.series.slice(-24) : []
       const perfHtml = perf
         ? `<div class="perf">
@@ -1828,7 +1828,7 @@
               <button class="ch" data-open="${esc(m.name)}" aria-expanded="${open}">
                 <span class="t"><strong style="font-family:var(--mono);font-size:15px">${esc(m.name)}</strong>${best && best.cmp ? this.saveBadge(best.cmp, '最高') : ''}<span class="count">${m.channels.length} 渠道${perf && perf.success != null ? ` · 成功率 ${num(perf.success)}%` : ''}</span></span>
                 <span class="d">${m.base.dynamic ? '动态计费' : m.base.perCall != null ? '按次计费' : '按量计费'}</span>
-                <span class="r"><span class="f">最低</span><br><span class="x" style="font-size:17px">${this.money(best && (best.p.input ?? best.p.perCall))}</span></span>
+                <span class="r"><span class="f">最低</span><br><span class="x" style="font-size:17px">${best ? this.money(best.p.input ?? best.p.perCall) : '未知'}</span></span>
               </button>
               ${
                 open
