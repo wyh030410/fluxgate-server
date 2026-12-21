@@ -15,6 +15,8 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+var pricingNow = time.Now
+
 func filterPricingByUsableGroups(pricing []model.Pricing, usableGroup map[string]string) []model.Pricing {
 	if len(pricing) == 0 {
 		return pricing
@@ -56,7 +58,7 @@ func GetPricing(c *gin.Context) {
 			}
 		}
 	}
-	cacheStats, err := service.GetPublicCacheTokenStats(time.Now())
+	cacheStats, err := service.GetPublicCacheTokenStats(pricingNow())
 	if err != nil {
 		common.SysError(common.LogText("failed to load public cache token stats: %s", err.Error()))
 		cacheStats.Available = false

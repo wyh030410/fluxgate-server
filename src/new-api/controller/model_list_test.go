@@ -71,6 +71,68 @@ func TestPricingAnonymousCacheStatsPublicContract(t *testing.T) {
 	assert.Equal(t, map[string]any{"available": true, "as_of": float64(asOf.Unix()), "cache_read_token_rate": 0.25}, available)
 }
 
+func TestPricingAnonymousCacheRateIgnoresOutputAcrossProtocols(t *testing.T) {
+	for _, tc := range []struct {
+		name, semantic string
+		prompt         int
+	}{
+		{"openai", "", 20},
+		{"claude", "anthropic", 17}, // 17 ordinary input + 3 cache-read = 20.
+	} {
+		for _, output := range []int{0, 100} {
+			t.Run(fmt.Sprintf("%s_output_%d", tc.name, output), func(t *testing.T) {
+				db := setupModelListControllerTestDB(t)
+				require.NoError(t, db.AutoMigrate(&model.QuotaData{}, &model.Log{}))
+				previousExport := common.DataExportEnabled
+				previousSetting := *operation_setting.GetPublicCacheTokenStatsSetting()
+				common.DataExportEnabled = true
+				*operation_setting.GetPublicCacheTokenStatsSetting() = operation_setting.PublicCacheTokenStatsSetting{MinAccounts: 10, MaxAccountContributionPercent: 25}
+				service.InvalidatePublicCacheTokenStatsCache()
+				previousNow := pricingNow
+				pricingNow = func() time.Time { return time.Now().Add(time.Hour) }
+				model.CacheQuotaDataLock.Lock()
+				model.CacheQuotaData = make(map[string]*model.QuotaData)
+				model.CacheQuotaDataLock.Unlock()
+				t.Cleanup(func() {
+					common.DataExportEnabled = previousExport
+					*operation_setting.GetPublicCacheTokenStatsSetting() = previousSetting
+					service.InvalidatePublicCacheTokenStatsCache()
+					pricingNow = previousNow
+				})
+				for id := 1; id <= 10; id++ {
+					require.NoError(t, db.Create(&model.User{Id: id, Username: fmt.Sprintf("cache-user-%d", id), AffCode: fmt.Sprintf("cache-aff-%d", id)}).Error)
+					recorder := httptest.NewRecorder()
+					ctx, _ := gin.CreateTestContext(recorder)
+					ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+					ctx.Set("username", fmt.Sprintf("cache-user-%d", id))
+					other := model.NewLogOther()
+					other.SetPublic("cache_tokens", 3)
+					if tc.semantic != "" {
+						other.SetPublic("usage_semantic", tc.semantic)
+					}
+					model.RecordConsumeLog(ctx, id, model.RecordConsumeLogParams{PromptTokens: tc.prompt, CompletionTokens: output, ModelName: "cache-rate", Other: other})
+				}
+				model.SaveQuotaDataCache()
+				recorder := httptest.NewRecorder()
+				ctx, _ := gin.CreateTestContext(recorder)
+				ctx.Request = httptest.NewRequest(http.MethodGet, "/api/pricing", nil)
+				GetPricing(ctx)
+				require.Equal(t, http.StatusOK, recorder.Code)
+				var payload struct {
+					CacheStats struct {
+						Available bool     `json:"available"`
+						Rate      *float64 `json:"cache_read_token_rate"`
+					} `json:"cache_token_stats"`
+				}
+				require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &payload))
+				require.True(t, payload.CacheStats.Available)
+				require.NotNil(t, payload.CacheStats.Rate)
+				assert.InDelta(t, 0.15, *payload.CacheStats.Rate, 0.000001)
+			})
+		}
+	}
+}
+
 type listModelsResponse struct {
 	Success bool               `json:"success"`
 	Data    []dto.OpenAIModels `json:"data"`
