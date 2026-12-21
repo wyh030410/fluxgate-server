@@ -43,6 +43,7 @@ func SettleSubscriptionWalletRequest(p SubscriptionWalletSettlementParams) (*Wal
 		return nil, errors.New("invalid subscription settlement")
 	}
 	var out WalletSettlementReceipt
+	readCommittedReceipt := false
 	err := DB.Transaction(func(tx *gorm.DB) error {
 		var old WalletSettlementReceipt
 		if err := tx.Where("user_id = ? AND request_id = ?", p.UserID, p.RequestID).First(&old).Error; err == nil {
@@ -82,12 +83,11 @@ func SettleSubscriptionWalletRequest(p SubscriptionWalletSettlementParams) (*Wal
 			return created.Error
 		}
 		if created.RowsAffected == 0 {
-			if err := tx.Where("user_id = ? AND request_id = ?", p.UserID, p.RequestID).First(&out).Error; err != nil {
-				return err
-			}
-			if out.Due != p.Due || out.SubscriptionId != p.SubscriptionID || out.WalletAuthorized != p.WalletAuthorized || out.SubscriptionPrepaid != p.SubscriptionPrepaid {
-				return errors.New("wallet settlement request conflict")
-			}
+			// MySQL's repeatable-read transaction may not see the row that won
+			// this unique-key race. Commit this no-op transaction and read it in
+			// a fresh snapshot below; the conflicting INSERT already waited for
+			// the winning transaction to decide commit versus rollback.
+			readCommittedReceipt = true
 			return nil
 		}
 		if additionalSubCharge > 0 {
@@ -111,6 +111,14 @@ func SettleSubscriptionWalletRequest(p SubscriptionWalletSettlementParams) (*Wal
 	if err != nil {
 		return nil, err
 	}
+	if readCommittedReceipt {
+		if err := DB.Where("user_id = ? AND request_id = ?", p.UserID, p.RequestID).First(&out).Error; err != nil {
+			return nil, err
+		}
+		if out.Due != p.Due || out.SubscriptionId != p.SubscriptionID || out.WalletAuthorized != p.WalletAuthorized || out.SubscriptionPrepaid != p.SubscriptionPrepaid {
+			return nil, errors.New("wallet settlement request conflict")
+		}
+	}
 	return &out, nil
 }
 
@@ -124,6 +132,7 @@ func SettleWalletRequest(userID int, requestID string, charged int) (*WalletSett
 		return nil, errors.New("invalid wallet settlement")
 	}
 	var receipt WalletSettlementReceipt
+	readCommittedReceipt := false
 	err := DB.Transaction(func(tx *gorm.DB) error {
 		var existing WalletSettlementReceipt
 		result := tx.Where("user_id = ? AND request_id = ?", userID, requestID).First(&existing)
@@ -150,12 +159,7 @@ func SettleWalletRequest(userID int, requestID string, charged int) (*WalletSett
 			return created.Error
 		}
 		if created.RowsAffected == 0 {
-			if err := tx.Where("user_id = ? AND request_id = ?", userID, requestID).First(&receipt).Error; err != nil {
-				return err
-			}
-			if receipt.Charged != charged {
-				return fmt.Errorf("wallet settlement request conflict")
-			}
+			readCommittedReceipt = true
 			return nil
 		}
 		if err := tx.Model(&User{}).Where("id = ? AND quota >= ?", userID, charged).Update("quota", gorm.Expr("quota - ?", charged)).Error; err != nil {
@@ -171,6 +175,14 @@ func SettleWalletRequest(userID int, requestID string, charged int) (*WalletSett
 	})
 	if err != nil {
 		return nil, err
+	}
+	if readCommittedReceipt {
+		if err := DB.Where("user_id = ? AND request_id = ?", userID, requestID).First(&receipt).Error; err != nil {
+			return nil, err
+		}
+		if receipt.Charged != charged {
+			return nil, fmt.Errorf("wallet settlement request conflict")
+		}
 	}
 	return &receipt, nil
 }
