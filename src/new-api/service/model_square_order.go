@@ -63,10 +63,15 @@ func GetPublicCacheTokenStats(now time.Time) (PublicCacheTokenStats, error) {
 	publicCacheTokenStatsCache.Lock()
 	defer publicCacheTokenStatsCache.Unlock()
 	setting := operation_setting.GetPublicCacheTokenStatsSetting()
+	if now.Before(publicCacheTokenStatsCache.expiresAt) &&
+		publicCacheTokenStatsCache.minAccounts == setting.MinAccounts &&
+		publicCacheTokenStatsCache.maxContributionPercent == setting.MaxAccountContributionPercent {
+		return publicCacheTokenStatsCache.stats, nil
+	}
 	// A terminal task whose durable evidence has not yet been delivered is
-	// indistinguishable from an unknown contribution. Check it before serving a
-	// warm aggregate so the anonymous contract never publishes a partial
-	// seven-day window during recovery.
+	// indistinguishable from an unknown contribution. State transitions
+	// invalidate this cache, so a cold refresh can safely make one pending
+	// query without adding a query to every anonymous hot hit.
 	pending, err := model.GetPendingTerminalUsageTasks(1)
 	if err != nil {
 		stats.Available = false
@@ -77,11 +82,6 @@ func GetPublicCacheTokenStats(now time.Time) (PublicCacheTokenStats, error) {
 		stats.Available = false
 		cachePublicCacheTokenStats(stats, now, setting, false)
 		return stats, nil
-	}
-	if now.Before(publicCacheTokenStatsCache.expiresAt) &&
-		publicCacheTokenStatsCache.minAccounts == setting.MinAccounts &&
-		publicCacheTokenStatsCache.maxContributionPercent == setting.MaxAccountContributionPercent {
-		return publicCacheTokenStatsCache.stats, nil
 	}
 	start, end := asOf.Add(-publicCacheTokenWindow).Unix(), asOf.Unix()-1
 	accounts, err := model.GetCacheTokenUsageByAccount(start, end)

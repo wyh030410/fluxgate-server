@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -34,6 +35,14 @@ func TestPricingAnonymousCacheStatsPublicContract(t *testing.T) {
 	common.DataExportEnabled = true
 	*operation_setting.GetPublicCacheTokenStatsSetting() = operation_setting.PublicCacheTokenStatsSetting{MinAccounts: 10, MaxAccountContributionPercent: 25}
 	service.InvalidatePublicCacheTokenStatsCache()
+	var statsQueryCount, routeQueryCount atomic.Int64
+	require.NoError(t, db.Callback().Query().Before("gorm:query").Register("test:count_pricing_cache_stat_queries", func(tx *gorm.DB) {
+		if tx.Statement.Table == "tasks" || tx.Statement.Table == "quota_data" {
+			statsQueryCount.Add(1)
+		} else {
+			routeQueryCount.Add(1)
+		}
+	}))
 	t.Cleanup(func() {
 		common.DataExportEnabled = previousExport
 		*operation_setting.GetPublicCacheTokenStatsSetting() = previousSetting
@@ -55,26 +64,50 @@ func TestPricingAnonymousCacheStatsPublicContract(t *testing.T) {
 		require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &payload))
 		return payload["cache_token_stats"].(map[string]any)
 	}
+	statsQueryCount.Store(0)
+	routeQueryCount.Store(0)
 	unknown := call()
+	assert.EqualValues(t, 4, statsQueryCount.Load(), "the initial legacy-row projection plus pending, per-account, and total aggregate queries")
 	service.InvalidatePublicCacheTokenStatsCache()
 	require.NoError(t, db.Exec("DELETE FROM quota_data").Error)
 	for id := 1; id <= 9; id++ {
 		require.NoError(t, db.Create(&model.QuotaData{UserID: id, CreatedAt: asOf.Add(-time.Hour).Unix(), CacheTokenDenominator: 100, CacheReadTokens: 25, CacheTokenStatsVersion: model.CacheTokenStatsVersionNormalizedInput}).Error)
 	}
+	statsQueryCount.Store(0)
+	routeQueryCount.Store(0)
 	tooSmall := call()
+	assert.EqualValues(t, 3, statsQueryCount.Load())
 	assert.Equal(t, unknown, tooSmall)
 	assert.Equal(t, map[string]any{"available": false, "as_of": float64(asOf.Unix()), "cache_read_token_rate": nil}, tooSmall)
 
 	service.InvalidatePublicCacheTokenStatsCache()
 	require.NoError(t, db.Create(&model.QuotaData{UserID: 10, CreatedAt: asOf.Add(-time.Hour).Unix(), CacheTokenDenominator: 100, CacheReadTokens: 25, CacheTokenStatsVersion: model.CacheTokenStatsVersionNormalizedInput}).Error)
+	statsQueryCount.Store(0)
+	routeQueryCount.Store(0)
 	available := call()
+	assert.EqualValues(t, 3, statsQueryCount.Load())
 	assert.Equal(t, map[string]any{"available": true, "as_of": float64(asOf.Unix()), "cache_read_token_rate": 0.25}, available)
+	statsQueryCount.Store(0)
+	routeQueryCount.Store(0)
+	assert.Equal(t, available, call(), "hot anonymous response remains byte-for-field equivalent")
+	assert.Zero(t, statsQueryCount.Load(), "a hot aggregate must not issue pending or aggregate queries")
+	assert.Positive(t, routeQueryCount.Load(), "route queries are counted separately from statistics queries")
 
 	// A persisted terminal snapshot must fail closed even if the previous
 	// anonymous request warmed an available aggregate.
 	require.NoError(t, db.Create(&model.Task{TaskID: "pending-anonymous-cache-stats", Status: model.TaskStatusSuccess, PrivateData: model.TaskPrivateData{TerminalUsagePending: true}}).Error)
+	service.InvalidatePublicCacheTokenStatsCache()
+	statsQueryCount.Store(0)
+	routeQueryCount.Store(0)
 	pending := call()
+	assert.EqualValues(t, 1, statsQueryCount.Load(), "pending state fails closed before aggregate queries")
 	assert.Equal(t, map[string]any{"available": false, "as_of": float64(asOf.Unix()), "cache_read_token_rate": nil}, pending)
+
+	common.DataExportEnabled = false
+	statsQueryCount.Store(0)
+	routeQueryCount.Store(0)
+	assert.Equal(t, pending, call())
+	assert.Zero(t, statsQueryCount.Load(), "disabled export bypasses all statistics queries")
 }
 
 func TestPricingAnonymousCacheRateIgnoresOutputAcrossProtocols(t *testing.T) {

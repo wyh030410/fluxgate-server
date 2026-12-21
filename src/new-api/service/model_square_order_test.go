@@ -333,6 +333,9 @@ func TestGetPublicCacheTokenStatsFailsClosedForPendingTerminalUsageUntilWindowEx
 
 	pending := &model.Task{TaskID: "pending-public-window", Status: model.TaskStatusSuccess, PrivateData: model.TaskPrivateData{TerminalUsagePending: true}}
 	require.NoError(t, database.Create(pending).Error)
+	// Production terminal-state transitions invalidate this cache; the direct
+	// fixture write mirrors that transition explicitly.
+	InvalidatePublicCacheTokenStatsCache()
 	stats, err = GetPublicCacheTokenStats(now.Add(time.Second))
 	require.NoError(t, err)
 	require.False(t, stats.Available)

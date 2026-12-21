@@ -871,6 +871,7 @@ func executeTaskSubmissionWith(
 		// same once-only cache-evidence receipt through the polling recovery
 		// entry point. Billing and the consume log remain below on their
 		// existing path. The helper keeps the marker when export is disabled.
+		service.InvalidatePublicCacheTokenStatsCache()
 		service.DeliverPendingTerminalUsage(task)
 		// Reported once settled, whatever the settlement did.
 		defer requestplugin.ReportTask(task)
