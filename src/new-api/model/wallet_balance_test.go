@@ -117,6 +117,36 @@ func TestRecordIsolatedWalletInitialDoesNotDuplicateNewUserQuota(t *testing.T) {
 	assert.Equal(t, user.Quota, balance.PlatformRechargeQuota+balance.RechargeBonusQuota+balance.PlatformGrantQuota+balance.UnknownLegacyQuota)
 }
 
+func TestRefundKnownWalletDebitRestoresOriginalSourcesOnce(t *testing.T) {
+	db := newWalletBalanceMigrationDB(t)
+	require.NoError(t, PrepareWalletLedgerIsolation(db))
+	user := &User{Username: "refund-known-sources", Password: "hash", Status: common.UserStatusEnabled, AffCode: "refund-known-sources"}
+	require.NoError(t, db.Create(user).Error)
+	ledger := WalletLedgerIsolation{DB: db}
+	require.NoError(t, ledger.Credit(user.Id, WalletSourcePlatformRecharge, 30, "topup:refund", 0))
+	require.NoError(t, ledger.Credit(user.Id, WalletSourcePlatformGrant, 20, "grant:refund", 1))
+	require.NoError(t, ledger.ConsumeKnown(user.Id, 40, "billing:refund:reserve"))
+	require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
+		return RefundKnownWalletDebit(tx, "billing:refund:reserve", "billing:refund:refund")
+	}))
+	// Stable refund key is a no-op on redelivery.
+	require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
+		return RefundKnownWalletDebit(tx, "billing:refund:reserve", "billing:refund:refund")
+	}))
+	var after User
+	var balance WalletBalance
+	var refunds []WalletDebitRefundReceipt
+	require.NoError(t, db.First(&after, user.Id).Error)
+	require.NoError(t, db.First(&balance, user.Id).Error)
+	require.NoError(t, db.Find(&refunds).Error)
+	assert.Equal(t, 50, after.Quota)
+	assert.Equal(t, 30, balance.PlatformRechargeQuota)
+	assert.Equal(t, 20, balance.PlatformGrantQuota)
+	require.Len(t, refunds, 1)
+	assert.Equal(t, 30, refunds[0].PlatformRechargeQuota)
+	assert.Equal(t, 10, refunds[0].PlatformGrantQuota)
+}
+
 func TestRebuildLegacyWalletBalancesClassifiesOnlyProvenResidual(t *testing.T) {
 	db := newWalletBalanceMigrationDB(t)
 	users := []User{
@@ -464,7 +494,7 @@ func TestWalletLedgerIsolationDatabaseMatrix(t *testing.T) {
 			sqlDB, err := db.DB()
 			require.NoError(t, err)
 			t.Cleanup(func() {
-				assert.NoError(t, db.Migrator().DropTable(&WalletBalanceMigrationEvidence{}, &WalletBalanceMigrationBatch{}, &WalletDebitReceipt{}, &WalletCreditReceipt{}, &WalletBalance{}, &User{}))
+				assert.NoError(t, db.Migrator().DropTable(&WalletBalanceMigrationEvidence{}, &WalletBalanceMigrationBatch{}, &WalletDebitRefundReceipt{}, &WalletDebitReceipt{}, &WalletCreditReceipt{}, &WalletBalance{}, &User{}))
 				assert.NoError(t, sqlDB.Close())
 			})
 			require.NoError(t, db.AutoMigrate(&User{}))

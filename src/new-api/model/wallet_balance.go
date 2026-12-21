@@ -84,6 +84,21 @@ type WalletDebitReceipt struct {
 	CreatedAt             int64  `gorm:"autoCreateTime"`
 }
 
+// WalletDebitRefundReceipt records the exact bucket allocation restored for a
+// debit event.  The refund key is a stable billing stage key, so a redelivery
+// cannot credit a wallet twice.
+type WalletDebitRefundReceipt struct {
+	ID                    int    `gorm:"primaryKey"`
+	DebitEventID          string `gorm:"type:varchar(255);index;not null"`
+	RefundEventID         string `gorm:"type:varchar(255);uniqueIndex;not null"`
+	UserID                int    `gorm:"index;not null"`
+	Quota                 int    `gorm:"not null"`
+	PlatformRechargeQuota int    `gorm:"not null"`
+	RechargeBonusQuota    int    `gorm:"not null"`
+	PlatformGrantQuota    int    `gorm:"not null"`
+	CreatedAt             int64  `gorm:"autoCreateTime"`
+}
+
 // WalletBalanceMigrationBatch and WalletBalanceMigrationEvidence are an
 // operator-invoked, isolated reconstruction ledger.  They are deliberately
 // not registered in startup migration: importing historical provenance must
@@ -138,7 +153,7 @@ func PrepareWalletLedgerIsolation(db *gorm.DB) error {
 	if db == nil {
 		return errors.New("wallet ledger database is nil")
 	}
-	return db.AutoMigrate(&WalletBalance{}, &WalletCreditReceipt{}, &WalletDebitReceipt{}, &WalletBalanceMigrationBatch{}, &WalletBalanceMigrationEvidence{}, &WalletLedgerIsolationMode{}, &WalletBusinessReceipt{})
+	return db.AutoMigrate(&WalletBalance{}, &WalletCreditReceipt{}, &WalletDebitReceipt{}, &WalletDebitRefundReceipt{}, &WalletBalanceMigrationBatch{}, &WalletBalanceMigrationEvidence{}, &WalletLedgerIsolationMode{}, &WalletBusinessReceipt{})
 }
 
 // EnableWalletLedgerIsolation is intentionally explicit and intended only for
@@ -512,4 +527,49 @@ func DebitKnownWalletSources(tx *gorm.DB, userID int, quota int, eventID string)
 		return err
 	}
 	return tx.Create(&WalletDebitReceipt{UserID: userID, EventID: eventID, Quota: quota, PlatformRechargeQuota: platformRecharge, RechargeBonusQuota: rechargeBonus, PlatformGrantQuota: platformGrant}).Error
+}
+
+// RefundKnownWalletDebit restores a previously committed known-source debit.
+// Its stable refund event key makes a retry harmless and preserves the exact
+// source allocation recorded by the debit receipt.
+func RefundKnownWalletDebit(tx *gorm.DB, debitEventID, refundEventID string) error {
+	if tx == nil || debitEventID == "" || refundEventID == "" {
+		return ErrWalletSourceInvalid
+	}
+	var existing WalletDebitRefundReceipt
+	if err := tx.Where("refund_event_id = ?", refundEventID).First(&existing).Error; err == nil {
+		if existing.DebitEventID == debitEventID {
+			return nil
+		}
+		return ErrWalletSourceInvalid
+	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return err
+	}
+	var debit WalletDebitReceipt
+	if err := tx.Where("event_id = ?", debitEventID).First(&debit).Error; err != nil {
+		return err
+	}
+	var refunded int64
+	if err := tx.Model(&WalletDebitRefundReceipt{}).Where("debit_event_id = ?", debitEventID).Select("COALESCE(SUM(quota), 0)").Scan(&refunded).Error; err != nil {
+		return err
+	}
+	if refunded != 0 {
+		// A billing reserve is refunded as a single stage.  Refusing a second,
+		// differently keyed refund is safer than guessing a partial allocation.
+		return ErrWalletSourceInvalid
+	}
+	balance, err := ensureWalletBalance(tx, debit.UserID)
+	if err != nil {
+		return err
+	}
+	balance.PlatformRechargeQuota += debit.PlatformRechargeQuota
+	balance.RechargeBonusQuota += debit.RechargeBonusQuota
+	balance.PlatformGrantQuota += debit.PlatformGrantQuota
+	if err := tx.Model(&User{}).Where("id = ?", debit.UserID).Update("quota", gorm.Expr("quota + ?", debit.Quota)).Error; err != nil {
+		return err
+	}
+	if err := tx.Save(balance).Error; err != nil {
+		return err
+	}
+	return tx.Create(&WalletDebitRefundReceipt{DebitEventID: debitEventID, RefundEventID: refundEventID, UserID: debit.UserID, Quota: debit.Quota, PlatformRechargeQuota: debit.PlatformRechargeQuota, RechargeBonusQuota: debit.RechargeBonusQuota, PlatformGrantQuota: debit.PlatformGrantQuota}).Error
 }

@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/model"
+	"gorm.io/gorm"
 )
 
 // ---------------------------------------------------------------------------
@@ -33,14 +34,27 @@ type FundingSource interface {
 var ErrInsufficientWalletQuota = errors.New("wallet quota insufficient")
 
 type WalletFunding struct {
-	userId   int
-	consumed int // 实际预扣的用户额度
+	userId       int
+	requestId    string
+	reserveEvent string
+	consumed     int // 实际预扣的用户额度
 }
 
 func (w *WalletFunding) Source() string { return BillingSourceWallet }
 
 func (w *WalletFunding) PreConsume(amount int) error {
 	if amount <= 0 {
+		return nil
+	}
+	if model.WalletLedgerIsolationEnabled() {
+		if w.requestId == "" {
+			return model.ErrWalletSourceInvalid
+		}
+		w.reserveEvent = "billing:" + w.requestId + ":reserve"
+		if err := model.ConsumeKnownWalletSourcesForRequest(w.userId, amount, w.reserveEvent); err != nil {
+			return ErrInsufficientWalletQuota
+		}
+		w.consumed += amount
 		return nil
 	}
 	reserved, err := model.TryReserveUserQuota(w.userId, amount)
@@ -60,6 +74,12 @@ func (w *WalletFunding) Settle(delta int) error {
 		return nil
 	}
 	if delta > 0 {
+		if model.WalletLedgerIsolationEnabled() {
+			if w.requestId == "" {
+				return model.ErrWalletSourceInvalid
+			}
+			return model.ConsumeKnownWalletSourcesForRequest(w.userId, delta, "billing:"+w.requestId+":settle")
+		}
 		return model.DecreaseUserQuota(w.userId, delta, false)
 	}
 	return model.IncreaseUserQuota(w.userId, -delta, false)
@@ -68,6 +88,14 @@ func (w *WalletFunding) Settle(delta int) error {
 func (w *WalletFunding) Refund() error {
 	if w.consumed <= 0 {
 		return nil
+	}
+	if model.WalletLedgerIsolationEnabled() {
+		if w.requestId == "" || w.reserveEvent == "" {
+			return model.ErrWalletSourceInvalid
+		}
+		return model.DB.Transaction(func(tx *gorm.DB) error {
+			return model.RefundKnownWalletDebit(tx, "consume:"+w.reserveEvent, "billing:"+w.requestId+":refund")
+		})
 	}
 	// IncreaseUserQuota 是 quota += N 的非幂等操作，不能重试，否则会多退额度。
 	// 订阅的 RefundSubscriptionPreConsume 有 requestId 幂等保护所以可以重试。
