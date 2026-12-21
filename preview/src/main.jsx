@@ -3,14 +3,16 @@ import { createRoot } from 'react-dom/client'
 import official from '../../web/plaza/official.json'
 import logo from '../../web/brand/logo.svg'
 import SpotlightCard from './ReactBitsSpotlightCard.jsx'
+import ReactBitsBeams from './ReactBitsBeams.jsx'
 import './style.css'
+import './react-bits.css'
 
 const legacy = { home: '/home.html', models: '/models.html', docs: '/docs.html' }
 const download = '/download/Fluxgate-Setup-0.6.3-r3-x64.exe'
 const money = n => n == null ? '未知' : `$${Number(n).toLocaleString('en-US', { maximumFractionDigits: 4 })}`
 function Copy({ value }) { const [done, setDone] = useState(false); return <button className="copy" onClick={async()=>{try { await navigator.clipboard.writeText(value); setDone(true); setTimeout(()=>setDone(false),1200)}catch{}}}>{done ? '已复制' : '复制'}</button> }
 function Nav(){return <header><a className="brand" href="#top"><img src={logo} alt=""/>Fluxgate <small>PUBLIC PREVIEW</small></a><nav><a href="#models">模型广场</a><a href="#start">接入</a><a href={legacy.docs}>旧版文档</a><a href="/login">登录</a><a className="navCta" href="/sign-up">注册</a></nav></header>}
-function Beams(){return <div className="beams" aria-hidden="true"><i/><i/><i/></div>}
+function Beams(){return <><div className="beams" aria-hidden="true"><i/><i/><i/></div><ReactBitsBeams/></>}
 function Hero(){return <section className="hero" id="top"><Beams/><div className="heroInner"><p className="eyebrow">ONE GATE · MANY MODELS</p><h1>把模型能力，<span>接进你的工作流。</span></h1><p className="lede">清晰的模型 ID、可核对的公开美元对照、按实际用量结算。开发者和团队都能从一个兼容接口开始。</p><div className="actions"><a className="primary" href="#start">开始接入 <b>→</b></a><a className="secondary" href="#models">浏览模型</a></div><div className="trust"><span>OpenAI / Anthropic 兼容</span><span>按 token 计费</span><span>Windows 客户端</span></div></div></section>}
 function Features(){return <section className="section capabilities"><div><p className="eyebrow">A QUIETLY POWERFUL DEFAULT</p><h2>少一点平台噪音，<br/>多一点可用的能力。</h2></div><div className="featureGrid">{[['兼容接口','沿用常见 SDK 和 CLI 的调用方式。'],['价格有据','官方美元价格与后台计价分开说明。'],['模型可见','公开模型 ID 与未知值明确标示。']].map(([a,b])=><SpotlightCard className="spot" key={a}><i/><h3>{a}</h3><p>{b}</p></SpotlightCard>)}</div></section>}
 function ModelCard({name,data}){const [input,output,cacheRead,cacheWrite,vendor]=data;return <SpotlightCard className="model"><div className="modelTop"><span>{vendor||'official'}</span><code>{name}</code><Copy value={name}/></div><dl><div><dt>官方输入对照</dt><dd>{money(input)}</dd></div><div><dt>官方输出对照</dt><dd>{money(output)}</dd></div><div><dt>官方缓存读</dt><dd>{money(cacheRead)}</dd></div><div><dt>官方缓存写</dt><dd>{money(cacheWrite)}</dd></div></dl><p>公开美元对照 / 1M tokens，不是本站报价；未知不推算。</p></SpotlightCard>}
