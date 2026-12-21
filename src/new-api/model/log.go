@@ -426,7 +426,8 @@ func RecordConsumeLog(c *gin.Context, userId int, params RecordConsumeLogParams)
 			cacheCreationTokens, _ = other.public["cache_write_tokens"].(int)
 		}
 		// Public cache-read rate uses normalized input only; output tokens
-		// must never dilute it.
+		// must never dilute it. TokenUsed retains the long-standing complete
+		// prompt-plus-completion traffic total used by rankings and dashboards.
 		denominator := params.PromptTokens
 		usageSemantic := ""
 		if other != nil {
@@ -441,7 +442,7 @@ func RecordConsumeLog(c *gin.Context, userId int, params RecordConsumeLogParams)
 			ModelName:              params.ModelName,
 			Quota:                  params.Quota,
 			CreatedAt:              createdAt,
-			TokenUsed:              denominator,
+			TokenUsed:              params.PromptTokens + params.CompletionTokens,
 			CacheReadTokens:        int64(cacheReadTokens),
 			CacheCreationTokens:    int64(cacheCreationTokens),
 			CacheTokenDenominator:  int64(denominator),
