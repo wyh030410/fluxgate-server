@@ -6,6 +6,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/logger"
+	"github.com/QuantumNous/new-api/model"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relay/helper"
 	"github.com/QuantumNous/new-api/relay/requestplugin"
@@ -178,13 +179,27 @@ func OpenaiRealtimeHandler(c *gin.Context, info *relaycommon.RelayInfo) (*types.
 				// quota is what a response.done was charged.
 				quota := 0
 				if realtimeEvent.Type == dto.RealtimeEventTypeResponseDone {
+					settlementClaimed := false
+					settlementKey := ""
 					if eventKey, ok := realtimeSettlementEventKey(realtimeEvent); ok {
 						if _, alreadySettled := settledResponses[eventKey]; alreadySettled {
 							// Still relay the upstream retransmission, but it is not a
 							// second logical usage event.
 							goto relayRealtimeEvent
 						}
+						claimed, claimErr := model.ClaimRealtimeSettlement(info.UserId, eventKey)
+						if claimErr != nil {
+							errChan <- fmt.Errorf("error claiming realtime settlement: %v", claimErr)
+							return
+						}
 						settledResponses[eventKey] = struct{}{}
+						if !claimed {
+							// A reconnect or process restart retransmitted a response that
+							// is already durably charged. Relay it but never bill it again.
+							goto relayRealtimeEvent
+						}
+						settlementClaimed = true
+						settlementKey = eventKey
 					}
 					realtimeUsage := realtimeEvent.Response.Usage
 					if realtimeUsage != nil {
@@ -198,6 +213,9 @@ func OpenaiRealtimeHandler(c *gin.Context, info *relaycommon.RelayInfo) (*types.
 						usage.OutputTokenDetails.TextTokens += realtimeUsage.OutputTokenDetails.TextTokens
 						quota, err = preConsumeUsage(c, info, usage, sumUsage)
 						if err != nil {
+							if settlementClaimed {
+								_ = model.ReleaseRealtimeSettlement(info.UserId, settlementKey)
+							}
 							errChan <- fmt.Errorf("error consume usage: %v", err)
 							return
 						}
@@ -219,6 +237,9 @@ func OpenaiRealtimeHandler(c *gin.Context, info *relaycommon.RelayInfo) (*types.
 						localUsage.InputTokenDetails.AudioTokens += audioToken
 						quota, err = preConsumeUsage(c, info, localUsage, sumUsage)
 						if err != nil {
+							if settlementClaimed {
+								_ = model.ReleaseRealtimeSettlement(info.UserId, settlementKey)
+							}
 							errChan <- fmt.Errorf("error consume usage: %v", err)
 							return
 						}

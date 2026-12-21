@@ -356,6 +356,7 @@ func migrateDB() error {
 		&TopUp{},
 		&QuotaData{},
 		&WalletSettlementReceipt{},
+		&RealtimeSettlementReceipt{},
 		&Task{},
 		&TaskPlugin{},
 		&Model{},
