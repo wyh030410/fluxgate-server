@@ -73,6 +73,21 @@ jobs:
       - name: Desktop login contract tests
         run: go test -count=1 ./router/ -run 'Desktop|AccessTokenRouteRules'
 
+      - name: Task evidence and aggregate regression tests
+        run: |
+          run_named() {
+            package="$1"
+            test_name="$2"
+            output="$(mktemp)"
+            go test -json -count=1 "$package" -run "^${test_name}$" | tee "$output"
+            grep -Eq '"Action":"pass".*"Test":"'"$test_name"'"' "$output"
+          }
+          run_named ./controller TestDoubaoRelayedImageStreamSettlement
+          run_named ./router TestRequestPluginsOnMidjourneySubmissions
+          run_named ./model TestGetCacheTokenUsageByAccountRejectsDatabaseSumOverflow
+          run_named ./service TestGetPublicCacheTokenStatsFailsClosedOnCrossAccountOverflow
+          run_named ./service TestGetPublicCacheTokenStatsCachesDatabaseFailureAsUnavailable
+
       - name: go test (all modules)
         run: make test
 
