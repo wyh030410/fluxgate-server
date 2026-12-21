@@ -165,7 +165,7 @@ func TestGetPublicCacheTokenStatsDisablingExportBypassesHotCache(t *testing.T) {
 	})
 	now := time.Now().Truncate(time.Second)
 	*operation_setting.GetPublicCacheTokenStatsSetting() = operation_setting.PublicCacheTokenStatsSetting{MinAccounts: 1, MaxAccountContributionPercent: 100}
-	require.NoError(t, database.Create(&model.QuotaData{UserID: 1, CreatedAt: now.Unix(), CacheTokenDenominator: 200, CacheReadTokens: 30, CacheTokenStatsVersion: 1}).Error)
+	require.NoError(t, database.Create(&model.QuotaData{UserID: 1, CreatedAt: now.Unix(), CacheTokenDenominator: 200, CacheReadTokens: 30, CacheTokenStatsVersion: model.CacheTokenStatsVersionNormalizedInput}).Error)
 	queries := 0
 	require.NoError(t, database.Callback().Query().Before("gorm:query").Register("count-cache-stats", func(*gorm.DB) { queries++ }))
 	_, err = GetPublicCacheTokenStats(now)
@@ -200,8 +200,8 @@ func TestGetPublicCacheTokenStatsUsesCompleteUTCHours(t *testing.T) {
 	for userID := 1; userID <= 10; userID++ {
 		for _, row := range []model.QuotaData{
 			{UserID: userID, CreatedAt: asOf.Add(-169 * time.Hour).Unix(), CacheTokenDenominator: 100, CacheReadTokens: 100, CacheTokenStatsVersion: 1},
-			{UserID: userID, CreatedAt: asOf.Add(-168 * time.Hour).Unix(), CacheTokenDenominator: 100, CacheReadTokens: 10, CacheTokenStatsVersion: 1},
-			{UserID: userID, CreatedAt: asOf.Add(-time.Hour).Unix(), CacheTokenDenominator: 100, CacheReadTokens: 20, CacheTokenStatsVersion: 1},
+			{UserID: userID, CreatedAt: asOf.Add(-168 * time.Hour).Unix(), CacheTokenDenominator: 100, CacheReadTokens: 10, CacheTokenStatsVersion: model.CacheTokenStatsVersionNormalizedInput},
+			{UserID: userID, CreatedAt: asOf.Add(-time.Hour).Unix(), CacheTokenDenominator: 100, CacheReadTokens: 20, CacheTokenStatsVersion: model.CacheTokenStatsVersionNormalizedInput},
 			{UserID: userID, CreatedAt: asOf.Unix(), CacheTokenDenominator: 100, CacheReadTokens: 100, CacheTokenStatsVersion: 1},
 		} {
 			require.NoError(t, database.Create(&row).Error)
@@ -232,16 +232,16 @@ func TestGetPublicCacheTokenStatsRequiresDiverseAccountsAndRefreshesOnConfigChan
 	asOf := now.Truncate(time.Hour)
 	rows := make([]model.QuotaData, 0, 10)
 	for userID := 1; userID <= 9; userID++ {
-		rows = append(rows, model.QuotaData{UserID: userID, CreatedAt: asOf.Add(-time.Hour).Unix(), CacheTokenDenominator: 100, CacheReadTokens: 25, CacheTokenStatsVersion: 1})
+		rows = append(rows, model.QuotaData{UserID: userID, CreatedAt: asOf.Add(-time.Hour).Unix(), CacheTokenDenominator: 100, CacheReadTokens: 25, CacheTokenStatsVersion: model.CacheTokenStatsVersionNormalizedInput})
 	}
 	// A second key/channel for account one must not count as another account.
-	rows = append(rows, model.QuotaData{UserID: 1, TokenID: 99, ChannelID: 88, CreatedAt: asOf.Add(-time.Hour).Unix(), CacheTokenDenominator: 100, CacheReadTokens: 25, CacheTokenStatsVersion: 1})
+	rows = append(rows, model.QuotaData{UserID: 1, TokenID: 99, ChannelID: 88, CreatedAt: asOf.Add(-time.Hour).Unix(), CacheTokenDenominator: 100, CacheReadTokens: 25, CacheTokenStatsVersion: model.CacheTokenStatsVersionNormalizedInput})
 	require.NoError(t, database.Create(&rows).Error)
 	stats, err := GetPublicCacheTokenStats(now)
 	require.NoError(t, err)
 	assert.False(t, stats.Available, "nine account IDs are below the default threshold")
 
-	require.NoError(t, database.Create(&model.QuotaData{UserID: 10, CreatedAt: asOf.Add(-time.Hour).Unix(), CacheTokenDenominator: 100, CacheReadTokens: 25, CacheTokenStatsVersion: 1}).Error)
+	require.NoError(t, database.Create(&model.QuotaData{UserID: 10, CreatedAt: asOf.Add(-time.Hour).Unix(), CacheTokenDenominator: 100, CacheReadTokens: 25, CacheTokenStatsVersion: model.CacheTokenStatsVersionNormalizedInput}).Error)
 	stats, err = GetPublicCacheTokenStats(now.Add(time.Second))
 	require.NoError(t, err)
 	assert.False(t, stats.Available, "one account contributes 20 percent only after the tenth account; cached result remains unavailable")
