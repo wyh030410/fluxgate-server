@@ -23,6 +23,7 @@ async function exercise(page, width) {
       return route.fulfill({ json: { data: {} } })
     }
     if (url.pathname === '/plaza/official.json') return route.fulfill({ json: { models: {} } })
+    if (url.pathname === '/plaza/plaza.config.json') return route.fulfill({ json: {} })
     if (url.pathname.startsWith('/api/')) return route.fulfill({ json: {} })
     const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'application/javascript', '.svg': 'image/svg+xml', '.json': 'application/json' }
     const contentType = types[path.extname(url.pathname)]
