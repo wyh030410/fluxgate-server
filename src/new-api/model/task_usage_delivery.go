@@ -22,6 +22,10 @@ type TaskUsageDelivery struct {
 // dashboard cache so its receipt and contribution commit together.
 type TaskUsageDeliveryParams struct {
 	LogicalTaskID string
+	// CacheEvidenceOnly keeps the task's established traffic, request-count,
+	// and quota export in its billing-log path. This durable row contributes
+	// only independently verified cache evidence.
+	CacheEvidenceOnly bool
 	QuotaDataLogParams
 }
 
@@ -56,6 +60,10 @@ func DeliverTaskUsage(params TaskUsageDeliveryParams) error {
 
 		createdAt := params.QuotaDataLogParams.CreatedAt
 		createdAt -= createdAt % 3600
+		count := 1
+		if params.CacheEvidenceOnly {
+			count = 0
+		}
 		row := QuotaData{
 			UserID:                 params.UserID,
 			Username:               params.Username,
@@ -65,7 +73,7 @@ func DeliverTaskUsage(params TaskUsageDeliveryParams) error {
 			TokenID:                params.TokenID,
 			ChannelID:              params.ChannelID,
 			NodeName:               params.NodeName,
-			Count:                  1,
+			Count:                  count,
 			Quota:                  params.Quota,
 			TokenUsed:              params.TokenUsed,
 			CacheReadTokens:        max(0, params.CacheReadTokens),

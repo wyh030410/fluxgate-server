@@ -773,9 +773,7 @@ func truncateBase64(s string) string {
 //
 // 表达式求值失败会保留预扣额度，因此也视为已接管，避免错误全退。
 func settleTaskBillingOnComplete(ctx context.Context, adaptor TaskPollingAdaptor, task *model.Task, taskResult *relaycommon.TaskInfo) bool {
-	if recordTerminalTaskUsage(ctx, task, taskResult) {
-		ctx = context.WithValue(ctx, taskUsageDeliveredContextKey{}, true)
-	}
+	recordTerminalTaskUsage(ctx, task, taskResult)
 	if bc := task.PrivateData.BillingContext; bc != nil && bc.TieredSnapshot != nil {
 		// 用量表达式结算只适用于成功任务；失败任务由调用方全额退款。
 		if task.Status == model.TaskStatusFailure {
@@ -815,8 +813,6 @@ func settleTaskBillingOnComplete(ctx context.Context, adaptor TaskPollingAdaptor
 	return false
 }
 
-type taskUsageDeliveredContextKey struct{}
-
 // recordTerminalTaskUsage persists one dashboard contribution for a logical
 // task. It deliberately does not participate in billing: settlement and logs
 // retain their established behaviour even if export storage is unavailable.
@@ -825,13 +821,13 @@ func recordTerminalTaskUsage(ctx context.Context, task *model.Task, result *rela
 		return false
 	}
 	params := model.TaskUsageDeliveryParams{
-		LogicalTaskID: strconv.FormatInt(task.ID, 10),
+		LogicalTaskID:     strconv.FormatInt(task.ID, 10),
+		CacheEvidenceOnly: true,
 		QuotaDataLogParams: model.QuotaDataLogParams{
 			UserID:                 task.UserId,
 			Username:               task.Username,
 			ModelName:              taskModelName(task),
 			CreatedAt:              task.FinishTime,
-			TokenUsed:              result.TotalTokens,
 			UseGroup:               task.Group,
 			TokenID:                task.PrivateData.TokenId,
 			ChannelID:              task.ChannelId,

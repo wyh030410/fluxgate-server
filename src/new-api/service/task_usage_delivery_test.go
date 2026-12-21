@@ -40,7 +40,9 @@ func TestSettleTaskBillingDeliversUsageOnceWithEvidenceStates(t *testing.T) {
 
 			var row model.QuotaData
 			require.NoError(t, model.DB.Where("user_id = ?", task.UserId).First(&row).Error)
-			require.Equal(t, 300, row.TokenUsed)
+			require.Zero(t, row.Count)
+			require.Zero(t, row.TokenUsed)
+			require.Zero(t, row.Quota)
 			require.Equal(t, tc.denom, row.CacheTokenDenominator)
 			require.Equal(t, tc.read, row.CacheReadTokens)
 			require.Equal(t, tc.version, row.CacheTokenStatsVersion)
