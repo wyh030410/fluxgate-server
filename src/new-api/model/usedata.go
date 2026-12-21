@@ -80,6 +80,10 @@ func logQuotaDataCache(quotaData *QuotaData) {
 		cachedQuotaData.TokenUsed += tokenUsed
 		cachedQuotaData.CacheReadTokens += quotaData.CacheReadTokens
 		cachedQuotaData.CacheCreationTokens += quotaData.CacheCreationTokens
+		cachedQuotaData.CacheTokenDenominator += quotaData.CacheTokenDenominator
+		if cachedQuotaData.CacheTokenStatsVersion != 1 || quotaData.CacheTokenStatsVersion != 1 {
+			cachedQuotaData.CacheTokenStatsVersion = 0
+		}
 		quotaData = cachedQuotaData
 	}
 	CacheQuotaData[key] = quotaData

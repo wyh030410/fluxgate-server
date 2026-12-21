@@ -23,6 +23,7 @@ func seedFlowLookupData(t *testing.T) {
 
 func TestGetFlowQuotaDataUsesQuotaDataRoleSpecificDimensions(t *testing.T) {
 	truncateTables(t)
+	require.NoError(t, DB.Exec("DELETE FROM quota_data").Error)
 	seedFlowLookupData(t)
 
 	seedFlowQuotaData(t, QuotaData{
@@ -133,7 +134,7 @@ func TestGetFlowQuotaDataUsesQuotaDataRoleSpecificDimensions(t *testing.T) {
 }
 
 func TestLogQuotaDataSplitsRowsByUseGroupTokenChannelAndNode(t *testing.T) {
-	truncateTables(t)
+	require.NoError(t, DB.Exec("DELETE FROM quota_data").Error)
 	CacheQuotaDataLock.Lock()
 	CacheQuotaData = make(map[string]*QuotaData)
 	CacheQuotaDataLock.Unlock()
@@ -190,4 +191,25 @@ func TestLogQuotaDataSplitsRowsByUseGroupTokenChannelAndNode(t *testing.T) {
 	require.Equal(t, 60, rows[0].TokenUsed)
 	require.Equal(t, "default", rows[1].UseGroup)
 	require.Equal(t, 25, rows[1].Quota)
+}
+
+func TestCacheTokenStatsVersionRejectsMixedLegacyBucket(t *testing.T) {
+	truncateTables(t)
+	require.NoError(t, DB.AutoMigrate(&QuotaData{}))
+	require.NoError(t, DB.AutoMigrate(&QuotaData{}))
+	seedFlowQuotaData(t, QuotaData{UserID: 1, Username: "legacy", ModelName: "m", CreatedAt: 3600, TokenUsed: 170})
+	LogQuotaData(QuotaDataLogParams{UserID: 1, Username: "legacy", ModelName: "m", CreatedAt: 3601, CacheReadTokens: 30, CacheTokenDenominator: 200, CacheTokenStatsVersion: 1})
+	SaveQuotaDataCache()
+	total, err := GetCacheTokenUsageTotal(3600, 7200)
+	require.NoError(t, err)
+	require.False(t, total.Reliable)
+
+	require.NoError(t, DB.Exec("DELETE FROM quota_data").Error)
+	LogQuotaData(QuotaDataLogParams{UserID: 1, Username: "new", ModelName: "m", CreatedAt: 3600, CacheReadTokens: 30, CacheTokenDenominator: 200, CacheTokenStatsVersion: 1})
+	SaveQuotaDataCache()
+	total, err = GetCacheTokenUsageTotal(3600, 7200)
+	require.NoError(t, err)
+	require.True(t, total.Reliable)
+	require.Equal(t, int64(200), total.TokenUsed)
+	require.Equal(t, int64(30), total.CacheReadTokens)
 }
