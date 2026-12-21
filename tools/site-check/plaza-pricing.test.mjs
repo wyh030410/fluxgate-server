@@ -52,15 +52,26 @@ test('public plaza hides key controls on ordinary and group cards for anonymous 
   const attrs = new Set([...tag.matchAll(/\b([\w-]+)(?:=|\s|$)/g)].map((m) => m[1]))
   assert.ok(attrs.has('no-key'), 'the public plaza must opt out of key controls')
   assert.ok(attrs.has('no-perf'), 'the public plaza must opt out of unverified per-model performance')
-  const localFixture = { name: 'fixture', base: basePrice({ model_ratio: 1, completion_ratio: 1 }), minRatio: 1, channels: [], endpoints: [] }
+  const channel = { id: 'public', title: 'Public', desc: 'public group', tags: [], ratio: 1, models: [] }
+  const localFixture = { name: 'fixture', vendor: 'Fixture vendor', base: basePrice({ model_ratio: 1, completion_ratio: 1 }), minRatio: 1, channels: [channel], endpoints: [] }
+  channel.models = [localFixture]
+  const vendor = { name: 'Fixture vendor', models: [localFixture], channels: [channel] }
   for (const [loggedIn, expectedUserId] of [[false, ''], [true, '42']]) {
     storedUser = loggedIn ? JSON.stringify({ id: 42 }) : null
     const view = Object.create(widget.prototype)
-    Object.assign(view, { hasAttribute: (name) => attrs.has(name), perf: new Map(), compare: () => null, cardCfg: () => ({}), pickKey: () => 'fixture', pickButton: () => '', picks: new Map(), editing: false, chOverride: () => ({}) })
+    Object.assign(view, { hasAttribute: (name) => attrs.has(name), getAttribute: () => null, site: {}, perf: new Map(), compare: () => null, cardCfg: () => ({}), pickKey: () => 'fixture', pickButton: () => '', picks: new Map(), editing: false, chOverride: () => ({}) })
     assert.equal(view.userId, expectedUserId, `fixture must distinguish loggedIn=${loggedIn}`)
-    for (const card of [view.modelCard(localFixture, null), view.modelCard(localFixture, { id: 'public', ratio: 1, title: 'Public' })]) {
-      assert.doesNotMatch(card, /data-key-open/, `key control leaked for loggedIn=${loggedIn}`)
-    }
+    const ordinaryCard = view.modelCard(localFixture, null)
+    const groupedCard = view.modelCard(localFixture, channel)
+    assert.match(ordinaryCard, /class="mc /, `ordinary card did not render for loggedIn=${loggedIn}`)
+    assert.match(groupedCard, /fixture/, `grouped card did not render for loggedIn=${loggedIn}`)
+    assert.doesNotMatch(ordinaryCard, /data-key-open/, `ordinary card leaked a key control for loggedIn=${loggedIn}`)
+    assert.doesNotMatch(groupedCard, /data-key-open/, `grouped card leaked a key control for loggedIn=${loggedIn}`)
+    Object.assign(view, { cfg: { channels: {}, cards: {}, custom: [], order: {} }, filters: new Set(), q: '', all: false, sort: 'default', filterOpen: false, openKey: channel.id, _pairs: new Map(), vendors: [vendor] })
+    const channelTree = view.channelTree(vendor)
+    assert.match(channelTree, /class="tree"/, `channel tree did not render for loggedIn=${loggedIn}`)
+    assert.match(channelTree, /fixture/, `channel tree did not render its model for loggedIn=${loggedIn}`)
+    assert.doesNotMatch(channelTree, /key-cta|data-key-open/, `channel tree big key CTA leaked for loggedIn=${loggedIn}`)
   }
 })
 
