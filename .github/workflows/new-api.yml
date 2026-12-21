@@ -108,7 +108,12 @@ jobs:
         env:
           GOWORK: 'off'
           TEST_MYSQL_DSN: root:root@tcp(127.0.0.1:3306)/wallet_ledger_test?parseTime=true
-        run: go test -count=1 ./model -run '^TestWalletLedgerIsolationMySQLMigrationBusinessBarrier$'
+        run: |
+          set -o pipefail
+          output="$(mktemp)"
+          go test -json -count=1 ./model -run '^TestWalletLedgerIsolationMySQLMigrationBusinessBarrier$' | tee "$output"
+          grep -Eq '"Action":"run".*"Test":"TestWalletLedgerIsolationMySQLMigrationBusinessBarrier"' "$output"
+          grep -Eq '"Action":"pass".*"Test":"TestWalletLedgerIsolationMySQLMigrationBusinessBarrier"' "$output"
 
   frontend-typecheck:
     name: new-api web typecheck
