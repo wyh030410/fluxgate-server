@@ -1,4 +1,4 @@
-import React,{useEffect,useMemo,useState}from'react';import{createRoot}from'react-dom/client';import official from'../../web/plaza/official.json';import logo from'../../web/brand/logo.svg';import SpotlightCard from'./ReactBitsSpotlightCard.jsx';import ReactBitsBeams from'./ReactBitsBeams.jsx';import'./style.css';import'./react-bits.css';
+import React,{useEffect,useMemo,useState}from'react';import{createRoot}from'react-dom/client';import official from'../../web/plaza/official.json';import logo from'../../web/brand/logo.svg';import SpotlightCard from'./ReactBitsSpotlightCard.jsx';import ReactBitsBeams from'./ReactBitsBeams.jsx';import'./style.css';import'./react-bits.css';import'../../web/plaza/plaza.js';import'./legacy-live-fixture.js';
 const base='/preview/',legacy={home:'/home.html',models:'/models.html',docs:'/docs.html'},mock=`curl http://127.0.0.1:4173/mock/v1/chat/completions \\
   -H "Content-Type: application/json" \\
   -d '{"model":"MODEL_ID","messages":[{"role":"user","content":"Hello"}]}'`;
