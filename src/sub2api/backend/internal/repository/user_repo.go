@@ -240,11 +240,13 @@ func (r *userRepository) GetByEmail(ctx context.Context, email string) (*service
 func (r *userRepository) GetImportedByUsername(ctx context.Context, username string) (*service.User, error) {
 	username = strings.TrimSpace(username)
 	if username == "" { return nil, service.ErrUserNotFound }
-	matches, err := r.client.User.Query().Where(dbuser.UsernameEQ(username), dbuser.EmailIsNil(), dbuser.NotesHasPrefix("new-api:")).All(ctx)
-	if err != nil { return nil, err }
-	if len(matches) == 0 { return nil, service.ErrUserNotFound }
-	if len(matches) != 1 { return nil, fmt.Errorf("imported username is ambiguous") }
-	return userEntityToService(matches[0]), nil
+	if r.sql == nil { return nil, service.ErrUserNotFound }
+	// Receipt, not the mutable notes marker, establishes that this NULL-email
+	// username belongs to a formal import. Multiple receipt matches fail closed.
+	rows, err := r.sql.QueryContext(ctx, `SELECT u.id FROM users u JOIN cutover_import_receipts r ON r.target_id=u.id WHERE u.username=$1 AND u.email IS NULL AND r.entity_type='user'`, username)
+	if err != nil { return nil, err }; defer rows.Close(); var ids []int64
+	for rows.Next(){var id int64;if err:=rows.Scan(&id);err!=nil{return nil,err};ids=append(ids,id)};if err:=rows.Err();err!=nil{return nil,err}
+	if len(ids)==0{return nil,service.ErrUserNotFound};if len(ids)!=1{return nil,fmt.Errorf("imported username is ambiguous")};entity,err:=r.client.User.Get(ctx,ids[0]);if err!=nil{return nil,err};return userEntityToService(entity),nil
 }
 
 func (r *userRepository) Update(ctx context.Context, userIn *service.User, fields service.UserUpdateFields) error {
