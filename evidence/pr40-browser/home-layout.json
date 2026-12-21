@@ -1,0 +1,152 @@
+{
+  "desktop": {
+    "innerWidth": 1280,
+    "title": [
+      {
+        "text": "Claude 对话 与 API 接入",
+        "left": 48,
+        "right": 650.6875,
+        "top": 221.5625,
+        "bottom": 369.4375,
+        "visible": true
+      }
+    ],
+    "nav": [
+      {
+        "text": "模型广场",
+        "left": 988,
+        "right": 1048,
+        "top": 23.625,
+        "bottom": 48.375,
+        "visible": true
+      },
+      {
+        "text": "文档",
+        "left": 1070,
+        "right": 1100,
+        "top": 23.625,
+        "bottom": 48.375,
+        "visible": true
+      },
+      {
+        "text": "登录",
+        "left": 1122,
+        "right": 1152,
+        "top": 23.625,
+        "bottom": 48.375,
+        "visible": true
+      },
+      {
+        "text": "注册",
+        "left": 1174,
+        "right": 1232,
+        "top": 14.625,
+        "bottom": 57.375,
+        "visible": true
+      }
+    ],
+    "download": [
+      {
+        "text": "下载 Windows 版",
+        "left": 331,
+        "right": 479.296875,
+        "top": 480.8125,
+        "bottom": 531.5625,
+        "visible": true
+      },
+      {
+        "text": "下载 Windows 版",
+        "left": 76,
+        "right": 196.296875,
+        "top": 1084.234375,
+        "bottom": 1104.234375,
+        "visible": true
+      }
+    ],
+    "r3": [
+      {
+        "text": "Windows 0.6.3 r3 图片/视频创作功能已下线，历史素材仍可查看和打开。已安装 r1 或 r2 的用户可下载新版覆盖安装，原有会话和素材会保留。",
+        "left": 48,
+        "right": 650.6875,
+        "top": 559.5625,
+        "bottom": 602.4375,
+        "visible": true
+      }
+    ]
+  },
+  "mobile": {
+    "innerWidth": 390,
+    "title": [
+      {
+        "text": "Claude 对话 与 API 接入",
+        "left": 20,
+        "right": 370,
+        "top": 151,
+        "bottom": 242.53125,
+        "visible": true
+      }
+    ],
+    "nav": [
+      {
+        "text": "模型广场",
+        "left": 176,
+        "right": 228,
+        "top": 23,
+        "bottom": 44.4375,
+        "visible": true
+      },
+      {
+        "text": "文档",
+        "left": 240,
+        "right": 266,
+        "top": 23,
+        "bottom": 44.4375,
+        "visible": true
+      },
+      {
+        "text": "登录",
+        "left": 278,
+        "right": 304,
+        "top": 23,
+        "bottom": 44.4375,
+        "visible": true
+      },
+      {
+        "text": "注册",
+        "left": 316,
+        "right": 370,
+        "top": 14,
+        "bottom": 53.4375,
+        "visible": true
+      }
+    ],
+    "download": [
+      {
+        "text": "下载 Windows 版",
+        "left": 20,
+        "right": 168.296875,
+        "top": 476.03125,
+        "bottom": 518.78125,
+        "visible": true
+      },
+      {
+        "text": "下载 Windows 版",
+        "left": 20,
+        "right": 140.296875,
+        "top": 1302.9375,
+        "bottom": 1322.9375,
+        "visible": true
+      }
+    ],
+    "r3": [
+      {
+        "text": "Windows 0.6.3 r3 图片/视频创作功能已下线，历史素材仍可查看和打开。已安装 r1 或 r2 的用户可下载新版覆盖安装，原有会话和素材会保留。",
+        "left": 20,
+        "right": 370,
+        "top": 546.78125,
+        "bottom": 611.09375,
+        "visible": true
+      }
+    ]
+  }
+}

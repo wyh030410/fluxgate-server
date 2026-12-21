@@ -1,0 +1,7 @@
+[
+  {"id":"claude-opus-5","pricing_config_status":"explicit","site_price":null,"directory_usd":75},
+  {"id":"claude-sonnet-5","pricing_config_status":"explicit","site_price":null,"directory_usd":75},
+  {"id":"claude-sonnet-5-5","pricing_config_status":"explicit","site_price":null,"directory_usd":75},
+  {"id":"claude-mythos-5-2","pricing_config_status":"explicit","site_price":null,"directory_usd":75},
+  {"id":"claude-sonnet-4-6","pricing_config_status":"explicit","site_price":null,"directory_usd":375}
+]
