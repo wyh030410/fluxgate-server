@@ -112,3 +112,41 @@ func TestBuildModelSquareOrder(t *testing.T) {
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"recommended":["beta","Kappa","gamma","delta"],"requests":["beta","Kappa","gamma","delta"],"tokens":["Kappa","gamma","beta"]}`, string(encoded))
 }
+
+func TestGetPublicCacheTokenStats(t *testing.T) {
+	database, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, err := database.DB()
+	require.NoError(t, err)
+	sqlDB.SetMaxOpenConns(1)
+	require.NoError(t, database.AutoMigrate(&model.QuotaData{}))
+	previousDB := model.DB
+	previousDataExport := common.DataExportEnabled
+	model.DB = database
+	t.Cleanup(func() {
+		model.DB = previousDB
+		common.DataExportEnabled = previousDataExport
+		_ = sqlDB.Close()
+	})
+
+	now := time.Now().Truncate(time.Second)
+	common.DataExportEnabled = false
+	stats, err := GetPublicCacheTokenStats(now)
+	require.NoError(t, err)
+	assert.False(t, stats.Available)
+	assert.Equal(t, int64(7*24*60*60), stats.WindowSeconds)
+	assert.Equal(t, "prompt_plus_completion_tokens", stats.TokenDenominator)
+
+	common.DataExportEnabled = true
+	require.NoError(t, database.Create([]model.QuotaData{
+		{ModelName: "alpha", CreatedAt: now.Add(-time.Hour).Unix(), TokenUsed: 100, CacheReadTokens: 25},
+		{ModelName: "beta", CreatedAt: now.Add(-2 * time.Hour).Unix(), TokenUsed: 300, CacheReadTokens: 75},
+		{ModelName: "old", CreatedAt: now.Add(-8 * 24 * time.Hour).Unix(), TokenUsed: 500, CacheReadTokens: 500},
+	}).Error)
+	stats, err = GetPublicCacheTokenStats(now)
+	require.NoError(t, err)
+	assert.True(t, stats.Available)
+	assert.Equal(t, int64(400), stats.TotalTokens)
+	assert.Equal(t, int64(100), stats.CacheReadTokens)
+	assert.Equal(t, 0.25, stats.CacheReadTokenRate)
+}

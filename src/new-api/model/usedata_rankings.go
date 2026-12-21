@@ -37,6 +37,26 @@ type ModelUsageTotal struct {
 	Tokens    int64  `json:"tokens"`
 }
 
+// CacheTokenUsageTotal is an aggregate only: it deliberately contains no
+// user, token, channel, or request-level data. TokenUsed is the complete
+// prompt-plus-completion total retained by quota_data, so callers must not
+// present CacheReadTokens / TokenUsed as an input-only cache-hit rate.
+type CacheTokenUsageTotal struct {
+	TokenUsed       int64 `json:"token_used"`
+	CacheReadTokens int64 `json:"cache_read_tokens"`
+}
+
+// GetCacheTokenUsageTotal returns the token-weighted cache-read numerator and
+// its complete-token denominator for a closed time range.
+func GetCacheTokenUsageTotal(startTime int64, endTime int64) (CacheTokenUsageTotal, error) {
+	var total CacheTokenUsageTotal
+	query := DB.Table("quota_data").
+		Select("COALESCE(sum(token_used), 0) as token_used, COALESCE(sum(cache_read_tokens), 0) as cache_read_tokens")
+	query = applyRankingQuotaTimeRange(query, startTime, endTime)
+	err := query.Scan(&total).Error
+	return total, err
+}
+
 // GetModelUsageTotals sums requests and tokens per model, including models
 // that used no tokens.
 func GetModelUsageTotals(startTime int64, endTime int64) ([]ModelUsageTotal, error) {

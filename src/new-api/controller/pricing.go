@@ -3,6 +3,7 @@ package controller
 import (
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
@@ -55,6 +56,11 @@ func GetPricing(c *gin.Context) {
 			}
 		}
 	}
+	cacheStats, err := service.GetPublicCacheTokenStats(time.Now())
+	if err != nil {
+		common.SysError(common.LogText("failed to load public cache token stats: %s", err.Error()))
+		cacheStats.Available = false
+	}
 
 	c.JSON(200, gin.H{
 		"success":            true,
@@ -65,6 +71,7 @@ func GetPricing(c *gin.Context) {
 		"supported_endpoint": model.GetSupportedEndpointMap(),
 		"auto_groups":        service.GetUserAutoGroup(userGroup),
 		"model_order":        service.BuildModelSquareOrder(pricing),
+		"cache_token_stats":  cacheStats,
 		"pricing_version":    "a42d372ccf0b5dd13ecf71203521f9d2",
 	})
 }

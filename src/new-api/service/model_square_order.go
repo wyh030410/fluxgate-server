@@ -21,6 +21,45 @@ type ModelSquareOrder struct {
 	Tokens      []string `json:"tokens"`
 }
 
+// PublicCacheTokenStats is safe to attach to the public pricing response: it
+// exposes an aggregate only, never user, key, channel, or request detail.
+// The denominator is all recorded prompt-plus-completion tokens, because that
+// is the stable aggregate retained in quota_data across every supported DB.
+type PublicCacheTokenStats struct {
+	Available          bool    `json:"available"`
+	WindowSeconds      int64   `json:"window_seconds"`
+	TokenDenominator   string  `json:"token_denominator"`
+	TotalTokens        int64   `json:"total_tokens"`
+	CacheReadTokens    int64   `json:"cache_read_tokens"`
+	CacheReadTokenRate float64 `json:"cache_read_token_rate"`
+}
+
+const publicCacheTokenWindow = 7 * 24 * time.Hour
+
+// GetPublicCacheTokenStats reports a rolling seven-day aggregate when the
+// optional quota-data export is enabled. A disabled export is unavailable,
+// rather than a misleading all-zero rate.
+func GetPublicCacheTokenStats(now time.Time) (PublicCacheTokenStats, error) {
+	stats := PublicCacheTokenStats{
+		Available:        common.DataExportEnabled,
+		WindowSeconds:    int64(publicCacheTokenWindow / time.Second),
+		TokenDenominator: "prompt_plus_completion_tokens",
+	}
+	if !stats.Available {
+		return stats, nil
+	}
+	total, err := model.GetCacheTokenUsageTotal(now.Add(-publicCacheTokenWindow).Unix(), now.Unix())
+	if err != nil {
+		return stats, err
+	}
+	stats.TotalTokens = total.TokenUsed
+	stats.CacheReadTokens = total.CacheReadTokens
+	if stats.TotalTokens > 0 {
+		stats.CacheReadTokenRate = float64(stats.CacheReadTokens) / float64(stats.TotalTokens)
+	}
+	return stats, nil
+}
+
 type modelUsageCacheItem struct {
 	expiresAt time.Time
 	totals    []model.ModelUsageTotal
