@@ -2,6 +2,7 @@ package service
 
 import (
 	"cmp"
+	"math/big"
 	"slices"
 	"strings"
 	"sync"
@@ -37,8 +38,10 @@ const publicCacheTokenStatsTTL = 5 * time.Minute
 
 var publicCacheTokenStatsCache struct {
 	sync.Mutex
-	stats     PublicCacheTokenStats
-	expiresAt time.Time
+	stats                  PublicCacheTokenStats
+	expiresAt              time.Time
+	minAccounts            int
+	maxContributionPercent int
 }
 
 // GetPublicCacheTokenStats reports a rolling seven-day aggregate when the
@@ -55,24 +58,81 @@ func GetPublicCacheTokenStats(now time.Time) (PublicCacheTokenStats, error) {
 	}
 	publicCacheTokenStatsCache.Lock()
 	defer publicCacheTokenStatsCache.Unlock()
-	if now.Before(publicCacheTokenStatsCache.expiresAt) {
+	setting := operation_setting.GetPublicCacheTokenStatsSetting()
+	if now.Before(publicCacheTokenStatsCache.expiresAt) &&
+		publicCacheTokenStatsCache.minAccounts == setting.MinAccounts &&
+		publicCacheTokenStatsCache.maxContributionPercent == setting.MaxAccountContributionPercent {
 		return publicCacheTokenStatsCache.stats, nil
 	}
-	total, err := model.GetCacheTokenUsageTotal(asOf.Add(-publicCacheTokenWindow).Unix(), asOf.Unix()-1)
+	start, end := asOf.Add(-publicCacheTokenWindow).Unix(), asOf.Unix()-1
+	accounts, err := model.GetCacheTokenUsageByAccount(start, end)
 	if err != nil {
 		return stats, err
 	}
-	if !total.Reliable || total.TokenUsed == 0 {
+	var total model.CacheTokenUsageTotal
+	positiveAccounts := make([]model.CacheTokenUsageByAccount, 0, len(accounts))
+	for _, account := range accounts {
+		total.TokenUsed += account.TokenUsed
+		total.CacheReadTokens += account.CacheReadTokens
+		if account.Version != 1 {
+			total.Reliable = false
+		}
+		if account.UserID > 0 && account.TokenUsed > 0 {
+			positiveAccounts = append(positiveAccounts, account)
+		}
+	}
+	if len(accounts) > 0 && total.TokenUsed >= total.CacheReadTokens {
+		allV1 := true
+		for _, account := range accounts {
+			if account.Version != 1 {
+				allV1 = false
+				break
+			}
+		}
+		total.Reliable = allV1
+	}
+	if !total.Reliable || total.TokenUsed <= 0 || len(positiveAccounts) < setting.MinAccounts || !accountsMeetPublicCacheTokenStatsPolicy(positiveAccounts, total.TokenUsed, setting.MaxAccountContributionPercent) {
 		stats.Available = false
 		publicCacheTokenStatsCache.stats = stats
 		publicCacheTokenStatsCache.expiresAt = now.Add(publicCacheTokenStatsTTL)
+		publicCacheTokenStatsCache.minAccounts = setting.MinAccounts
+		publicCacheTokenStatsCache.maxContributionPercent = setting.MaxAccountContributionPercent
 		return stats, nil
 	}
 	rate := float64(total.CacheReadTokens) / float64(total.TokenUsed)
 	stats.CacheReadTokenRate = &rate
 	publicCacheTokenStatsCache.stats = stats
 	publicCacheTokenStatsCache.expiresAt = now.Add(publicCacheTokenStatsTTL)
+	publicCacheTokenStatsCache.minAccounts = setting.MinAccounts
+	publicCacheTokenStatsCache.maxContributionPercent = setting.MaxAccountContributionPercent
 	return stats, nil
+}
+
+func accountsMeetPublicCacheTokenStatsPolicy(accounts []model.CacheTokenUsageByAccount, total int64, maxPercent int) bool {
+	if total <= 0 || maxPercent < 0 || maxPercent > 100 {
+		return false
+	}
+	for _, account := range accounts {
+		if !account.Reliable || account.TokenUsed <= 0 {
+			return false
+		}
+		// Exact integer comparison: a contribution exactly at the limit passes.
+		left := new(big.Int).Mul(big.NewInt(account.TokenUsed), big.NewInt(100))
+		right := new(big.Int).Mul(big.NewInt(total), big.NewInt(int64(maxPercent)))
+		if left.Cmp(right) > 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// InvalidatePublicCacheTokenStatsCache is called after configuration changes,
+// so a lower privacy threshold or a stricter one takes effect immediately.
+func InvalidatePublicCacheTokenStatsCache() {
+	publicCacheTokenStatsCache.Lock()
+	publicCacheTokenStatsCache.stats = PublicCacheTokenStats{}
+	publicCacheTokenStatsCache.expiresAt = time.Time{}
+	publicCacheTokenStatsCache.Unlock()
 }
 
 type modelUsageCacheItem struct {

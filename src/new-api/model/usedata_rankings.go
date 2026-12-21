@@ -48,6 +48,18 @@ type CacheTokenUsageTotal struct {
 	Reliable        bool  `json:"-"`
 }
 
+// CacheTokenUsageByAccount is deliberately keyed by UserID rather than
+// username, token, channel, or a quota-data row. UserID is the persisted
+// account identity and remains correct if a username changes or an account
+// uses many keys/channels.
+type CacheTokenUsageByAccount struct {
+	UserID          int   `json:"user_id"`
+	TokenUsed       int64 `json:"token_used"`
+	CacheReadTokens int64 `json:"cache_read_tokens"`
+	Version         int   `json:"version"`
+	Reliable        bool  `json:"-"`
+}
+
 // GetCacheTokenUsageTotal returns the token-weighted cache-read numerator and
 // its complete-token denominator for a closed time range.
 func GetCacheTokenUsageTotal(startTime int64, endTime int64) (CacheTokenUsageTotal, error) {
@@ -58,6 +70,22 @@ func GetCacheTokenUsageTotal(startTime int64, endTime int64) (CacheTokenUsageTot
 	err := query.Scan(&total).Error
 	total.Reliable = total.Version == 1 && total.TokenUsed >= total.CacheReadTokens
 	return total, err
+}
+
+// GetCacheTokenUsageByAccount merges the closed window by the real account
+// identity. It includes zero/system user IDs and zero denominators so callers
+// can reject any unknown row while counting only real positive accounts.
+func GetCacheTokenUsageByAccount(startTime int64, endTime int64) ([]CacheTokenUsageByAccount, error) {
+	var rows []CacheTokenUsageByAccount
+	query := DB.Table("quota_data").
+		Select("user_id, COALESCE(sum(cache_token_denominator), 0) as token_used, COALESCE(sum(cache_read_tokens), 0) as cache_read_tokens, COALESCE(min(cache_token_stats_version), 0) as version").
+		Group("user_id")
+	query = applyRankingQuotaTimeRange(query, startTime, endTime)
+	err := query.Find(&rows).Error
+	for i := range rows {
+		rows[i].Reliable = rows[i].Version == 1 && rows[i].TokenUsed >= rows[i].CacheReadTokens
+	}
+	return rows, err
 }
 
 // GetModelUsageTotals sums requests and tokens per model, including models
