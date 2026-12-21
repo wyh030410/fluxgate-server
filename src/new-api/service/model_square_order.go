@@ -45,9 +45,10 @@ var publicCacheTokenStatsCache struct {
 // optional quota-data export is enabled. A disabled export is unavailable,
 // rather than a misleading all-zero rate.
 func GetPublicCacheTokenStats(now time.Time) (PublicCacheTokenStats, error) {
+	asOf := now.UTC().Truncate(time.Hour)
 	stats := PublicCacheTokenStats{
 		Available: common.DataExportEnabled,
-		AsOf:      now.Unix(),
+		AsOf:      asOf.Unix(),
 	}
 	if !stats.Available {
 		return stats, nil
@@ -57,7 +58,7 @@ func GetPublicCacheTokenStats(now time.Time) (PublicCacheTokenStats, error) {
 	if now.Before(publicCacheTokenStatsCache.expiresAt) {
 		return publicCacheTokenStatsCache.stats, nil
 	}
-	total, err := model.GetCacheTokenUsageTotal(now.Add(-publicCacheTokenWindow).Unix(), now.Unix())
+	total, err := model.GetCacheTokenUsageTotal(asOf.Add(-publicCacheTokenWindow).Unix(), asOf.Unix()-1)
 	if err != nil {
 		return stats, err
 	}
