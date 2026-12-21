@@ -30,6 +30,26 @@ test("every web/**/*.js file parses", () => {
   assert.deepEqual(broken, []);
 });
 
+test("public auth never treats a cached profile as a verified session", () => {
+  const auth = readFileSync(path.join(WEB, "brand/fg-auth.js"), "utf8");
+  assert.match(auth, /function verifiedUserFromServer\(d\)/);
+  assert.match(auth, /!user \|\| !user\.id \|\| !session \|\| !session\.sid/);
+  assert.match(auth, /gateway owns identity, expiry and revocation semantics/);
+  assert.doesNotMatch(auth, /if \(c\) return Promise\.resolve\(c\)/);
+  assert.doesNotMatch(auth, /if \(c\) renderUser\(c\)/);
+});
+
+test("auth browser fixture is tooling only and declares its simulated limits", () => {
+  const fixture = path.join(REPO, "tools/site-check/fg-auth-fixture-server.mjs");
+  const source = readFileSync(fixture, "utf8");
+  assert.match(source, /Deliberately fake, local-only browser fixture/);
+  assert.match(source, /literal non-secret test marker/);
+  assert.match(source, /username !== 'fixture-user'/);
+  assert.match(source, /__fixture\/valid/);
+  assert.match(source, /__fixture\/expired/);
+  assert.equal(existsSync(path.join(WEB, "fg-auth-fixture-server.mjs")), false);
+});
+
 test("every web/**/*.json file is valid JSON", () => {
   const broken = [];
   for (const f of files.filter((f) => f.endsWith(".json"))) {

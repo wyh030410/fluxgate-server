@@ -64,12 +64,19 @@
   }
   function writeCache(u) { try { sessionStorage.setItem(CACHE_KEY, JSON.stringify(u)); } catch (e) {} }
   function clearCache() { try { sessionStorage.removeItem(CACHE_KEY); } catch (e) {} }
-  function bundleUser(d) {
+  /*
+   * A cached profile is display-only data, never an authentication decision.
+   * The server endpoint used below must reject expired and revoked sessions
+   * before returning this shape.  Do not add a client-side expiry fallback:
+   * the gateway owns identity, expiry and revocation semantics.
+   */
+  function verifiedUserFromServer(d) {
     var user = d && d.user ? d.user : d;
-    if (!user || !user.id) return null;
+    var session = d && d.session;
+    if (!user || !user.id || !session || !session.sid) return null;
     return {
       id: user.id, username: user.username || '', display_name: user.display_name || '',
-      avatar: user.avatar || user.avatar_url || '', sid: (d && d.session && d.session.sid) || ((readCache() || {}).sid) || '', ts: Date.now()
+      avatar: user.avatar || user.avatar_url || '', sid: session.sid, ts: Date.now()
     };
   }
   function learnUser(user) {
@@ -87,7 +94,7 @@
   }
   function observeAuthResponse(url, status, body) {
     if (!observesAuth(url)) return;
-    var path = authPath(url), data = body && body.success ? body.data : null, user = bundleUser(data);
+    var path = authPath(url), data = body && body.success ? body.data : null, user = verifiedUserFromServer(data);
     if (user) { learnUser(user); return; }
     if (path === '/api/user/auth/refresh' && (status === 401 || !hasSession())) {
       clearCache();
@@ -149,13 +156,11 @@
   var userPromise = null;
   function getUser() {
     if (!hasSession()) { clearCache(); return Promise.resolve(null); }
-    var c = readCache();
-    if (c) return Promise.resolve(c);
     /* The SPA owns its refresh. Its XHR/fetch response is observed above. */
     if (!isStaticPage) return Promise.resolve(null);
     if (userPromise) return userPromise;
     userPromise = refresh().then(function (res) {
-      var u = res.body && res.body.success ? bundleUser(res.body.data) : null;
+      var u = res.body && res.body.success ? verifiedUserFromServer(res.body.data) : null;
       if (u) learnUser(u); else clearCache();
       return u;
     }, function () { return null; }).then(function (u) { userPromise = null; return u; });
@@ -557,7 +562,7 @@
       var j = res.body;
       if (j && j.success) {
         var d = j.data || {};
-        var user = bundleUser(d);
+        var user = verifiedUserFromServer(d);
         if (user) { onLoggedIn(user); return; }
         /* 2FA or another verification step: finish on the full sign-in page */
         var t = S.opts.target || defaultTarget() || '/dashboard';
@@ -630,13 +635,11 @@
     }
     if (!H.slot) return;
     if (!hasSession()) { clearCache(); renderGuest(); return; }
-    var c = readCache();
-    if (!isStaticPage && !c) {
+    if (!isStaticPage) {
       D.documentElement.classList.remove('fg-authed');
       H.slot.innerHTML = '';
       return;
     }
-    if (c) renderUser(c);
     getUser().then(function (u) { if (u) renderUser(u); else renderGuest(); });
   }
   function syncSessionHint() {

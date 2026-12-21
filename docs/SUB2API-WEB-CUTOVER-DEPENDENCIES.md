@@ -83,3 +83,48 @@ Run this only in a disposable F-drive environment with new-api stopped:
 Items 2--5 are deliberately **not run** by this change: no gateway target SHA,
 runtime contract, isolated fixture data or approved migration plan is available
 in this checkout.
+
+## First isolated preflight baseline
+
+Gateway supplied `4a49b0aa93a509d75d986c4d2d2596de725e7d78` (Sub2API upstream
+`9494105c7e350937a61bd78b3f913a5a10867f58`) is an **offline account/key
+preflight**, not a running web-gateway candidate. Its `tools/sub2api-cutover/`
+converter intentionally leaves password hashes, sessions, integer quotas and
+group/model limits unmapped; it therefore cannot establish web-session
+continuity, wallet balance semantics, or a public pricing response.
+
+The baseline was separately checked out at
+`F:/OrcaWorkspaces/fluxgate-server/gateway-preflight-4a49b0a`. Local runtime
+startup is currently blocked on this worker because Docker is not installed or
+on `PATH` (`docker : ... not recognized`); no containers, ports, volumes or
+network traffic were created. Once Docker is available, use a unique project,
+loopback-only host port and an isolated replacement for the compose override's
+external `new-api_default` network; never attach the preflight to that network
+or start new-api for this test.
+
+### Simulated browser evidence (not a gateway result)
+
+`tools/site-check/fg-auth-fixture-server.mjs` is an explicit local-only fake
+server. It returned a synthetic identity plus session id for the valid case,
+which rendered the signed-in account menu; it returned `401` for the expired
+case, which rendered the guest header. The fixture refuses credential login and
+contains no production token or password. Its screenshot evidence is stored
+only in the F-drive task temporary directory and is not a release artifact.
+
+## Fixed production route ownership input
+
+The route ownership source is [PR35's fixed `routes.json`](https://github.com/wyh030410/fluxgate-server/blob/38e13c8d18527ad3b3c33ef3c989821f60424dd8/tools/sub2api-cutover/routes.json),
+observed on 2026-12-21. It reports production Sub2API image `0.2.26`, while
+this repository source is `0.2.25`; a source build must not be called `0.2.26`
+without separate image provenance.
+
+| Paths | Current owner | Cutover result recorded by route source |
+| --- | --- | --- |
+| `/api/user/*`, `/api/oauth/*`, `/api/v1/desktop/*`, `/api/pricing`, `/api/status` | new-api | No compatible Sub2API route. |
+| `/v1/*`, `/pg/chat/completions`, `/dashboard/billing/*` | new-api relay | Requires protocol and billing-contract comparison. |
+| `/`, `/models.html`, `/docs.html`, `/brand/*`, `/download/*` | nginx static | Retain the static rule. |
+| `/health`, `/api/v1/*`, `/v1/*` | Sub2API admin/pool | Not presently a public `fluxgate.tech` owner. |
+
+The desktop server callback is only `http://127.0.0.1:<port>/callback`.
+`fluxgate://` remains client-side only and must never be configured as a
+server callback.
