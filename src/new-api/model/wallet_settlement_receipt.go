@@ -19,6 +19,7 @@ type WalletSettlementReceipt struct {
 	Charged             int    `gorm:"not null"`
 	Due                 int    `gorm:"not null;default:0"`
 	SubscriptionCharged int64  `gorm:"not null;default:0"`
+	SubscriptionPrepaid int64  `gorm:"not null;default:0"`
 	WalletCharged       int    `gorm:"not null;default:0"`
 	Outstanding         int    `gorm:"not null;default:0"`
 	WalletAuthorized    bool   `gorm:"not null"`
@@ -27,22 +28,25 @@ type WalletSettlementReceipt struct {
 }
 
 type SubscriptionWalletSettlementParams struct {
-	UserID           int
-	RequestID        string
-	SubscriptionID   int
-	Due              int
-	WalletAuthorized bool
+	UserID         int
+	RequestID      string
+	SubscriptionID int
+	Due            int
+	// SubscriptionPrepaid is a charge already reserved for this logical
+	// request. It is reported in the receipt but never applied a second time.
+	SubscriptionPrepaid int64
+	WalletAuthorized    bool
 }
 
 func SettleSubscriptionWalletRequest(p SubscriptionWalletSettlementParams) (*WalletSettlementReceipt, error) {
-	if p.UserID <= 0 || p.SubscriptionID <= 0 || p.Due <= 0 || strings.TrimSpace(p.RequestID) == "" {
+	if p.UserID <= 0 || p.SubscriptionID <= 0 || p.Due <= 0 || p.SubscriptionPrepaid < 0 || p.SubscriptionPrepaid > int64(p.Due) || strings.TrimSpace(p.RequestID) == "" {
 		return nil, errors.New("invalid subscription settlement")
 	}
 	var out WalletSettlementReceipt
 	err := DB.Transaction(func(tx *gorm.DB) error {
 		var old WalletSettlementReceipt
 		if err := tx.Where("user_id = ? AND request_id = ?", p.UserID, p.RequestID).First(&old).Error; err == nil {
-			if old.Due != p.Due || old.SubscriptionId != p.SubscriptionID || old.WalletAuthorized != p.WalletAuthorized {
+			if old.Due != p.Due || old.SubscriptionId != p.SubscriptionID || old.WalletAuthorized != p.WalletAuthorized || old.SubscriptionPrepaid != p.SubscriptionPrepaid {
 				return errors.New("wallet settlement request conflict")
 			}
 			out = old
@@ -62,18 +66,32 @@ func SettleSubscriptionWalletRequest(p SubscriptionWalletSettlementParams) (*Wal
 		if sub.AmountTotal <= 0 {
 			remain = int64(p.Due)
 		}
-		subCharge := min(int64(p.Due), max(int64(0), remain))
+		// A pre-consumed amount is part of the committed settlement result, but
+		// was already reflected in AmountUsed by the caller's reservation path.
+		// Only the remainder may advance AmountUsed in this transaction.
+		additionalSubCharge := min(int64(p.Due)-p.SubscriptionPrepaid, max(int64(0), remain))
+		subCharge := p.SubscriptionPrepaid + additionalSubCharge
 		due := p.Due - int(subCharge)
 		wallet := 0
 		if p.WalletAuthorized {
 			wallet = min(due, max(0, user.Quota))
 		}
-		row := WalletSettlementReceipt{UserId: p.UserID, RequestId: p.RequestID, Charged: int(subCharge) + wallet, Due: p.Due, SubscriptionCharged: subCharge, WalletCharged: wallet, Outstanding: due - wallet, WalletAuthorized: p.WalletAuthorized, SubscriptionId: p.SubscriptionID, CreatedAt: common.GetTimestamp()}
-		if err := tx.Create(&row).Error; err != nil {
-			return err
+		row := WalletSettlementReceipt{UserId: p.UserID, RequestId: p.RequestID, Charged: int(subCharge) + wallet, Due: p.Due, SubscriptionCharged: subCharge, SubscriptionPrepaid: p.SubscriptionPrepaid, WalletCharged: wallet, Outstanding: due - wallet, WalletAuthorized: p.WalletAuthorized, SubscriptionId: p.SubscriptionID, CreatedAt: common.GetTimestamp()}
+		created := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "user_id"}, {Name: "request_id"}}, DoNothing: true}).Create(&row)
+		if created.Error != nil {
+			return created.Error
 		}
-		if subCharge > 0 {
-			if err := tx.Model(&sub).Update("amount_used", gorm.Expr("amount_used + ?", subCharge)).Error; err != nil {
+		if created.RowsAffected == 0 {
+			if err := tx.Where("user_id = ? AND request_id = ?", p.UserID, p.RequestID).First(&out).Error; err != nil {
+				return err
+			}
+			if out.Due != p.Due || out.SubscriptionId != p.SubscriptionID || out.WalletAuthorized != p.WalletAuthorized || out.SubscriptionPrepaid != p.SubscriptionPrepaid {
+				return errors.New("wallet settlement request conflict")
+			}
+			return nil
+		}
+		if additionalSubCharge > 0 {
+			if err := tx.Model(&sub).Update("amount_used", gorm.Expr("amount_used + ?", additionalSubCharge)).Error; err != nil {
 				return err
 			}
 		}
