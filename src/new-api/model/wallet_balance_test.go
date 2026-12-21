@@ -3,6 +3,7 @@ package model
 import (
 	"fmt"
 	"os"
+	"sync"
 	"testing"
 	"time"
 
@@ -218,6 +219,54 @@ func TestWalletLedgerIsolationCreditsNormalSourcesAndReconcilesConsumption(t *te
 	require.Error(t, err)
 	require.NoError(t, db.First(&userAfter, user.Id).Error)
 	assert.Equal(t, 23, userAfter.Quota)
+}
+
+func TestWalletLedgerIsolationConcurrentCredentialRetryAndRollback(t *testing.T) {
+	db := newWalletBalanceMigrationDB(t)
+	// SQLite in-memory databases are connection-local.  A single connection
+	// keeps this isolated fixture shared while the callers are concurrent.
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	sqlDB.SetMaxOpenConns(1)
+	ledger := WalletLedgerIsolation{DB: db}
+	require.NoError(t, PrepareWalletLedgerIsolation(db))
+	user := &User{Username: "ledger-concurrent", Password: "hash", Status: common.UserStatusEnabled, AffCode: "ledger-concurrent"}
+	require.NoError(t, db.Create(user).Error)
+
+	var wg sync.WaitGroup
+	errs := make(chan error, 5)
+	for range 5 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			errs <- ledger.Credit(user.Id, WalletSourcePlatformRecharge, 40, "topup:concurrent-retry", 0)
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		require.NoError(t, err)
+	}
+
+	var after User
+	var balance WalletBalance
+	require.NoError(t, db.First(&after, user.Id).Error)
+	require.NoError(t, db.First(&balance, user.Id).Error)
+	assert.Equal(t, 40, after.Quota)
+	assert.Equal(t, 40, balance.PlatformRechargeQuota)
+	var receipts int64
+	require.NoError(t, db.Model(&WalletCreditReceipt{}).Where("credential = ?", "topup:concurrent-retry").Count(&receipts).Error)
+	assert.Equal(t, int64(1), receipts)
+
+	// A failed debit is entirely rolled back: neither the balance nor a retry
+	// receipt is committed, so a later valid request can still settle once.
+	err = ledger.ConsumeKnown(user.Id, 41, "consume:rollback")
+	require.Error(t, err)
+	require.NoError(t, db.First(&after, user.Id).Error)
+	assert.Equal(t, 40, after.Quota)
+	require.NoError(t, ledger.ConsumeKnown(user.Id, 40, "consume:rollback"))
+	require.NoError(t, db.First(&after, user.Id).Error)
+	assert.Zero(t, after.Quota)
 }
 
 // TEST_MYSQL_DSN and TEST_POSTGRES_DSN must name empty, disposable databases.
