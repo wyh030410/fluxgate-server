@@ -174,7 +174,12 @@ func Redeem(key string, userId int) (quota int, err error) {
 		if result.RowsAffected == 0 {
 			return errors.New("redemption code already used")
 		}
-		return creditTopUpQuota(tx, userId, redemption.Quota, nil)
+		if err := creditTopUpQuota(tx, userId, redemption.Quota, nil); err != nil {
+			return err
+		}
+		// The redemption key is consumed in this transaction and is therefore a
+		// stable, one-time credential for the isolated provenance mirror.
+		return RecordIsolatedWalletCredit(tx, userId, WalletSourcePlatformGrant, redemption.Quota, "redemption:"+redemption.Key, 0)
 	})
 	if err != nil {
 		common.SysError(common.LogText("redemption failed: %s", err.Error()))
