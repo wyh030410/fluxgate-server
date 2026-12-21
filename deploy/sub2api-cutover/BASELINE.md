@@ -47,3 +47,14 @@
 - `/home/ubuntu/backups/` 下有两个 0664 文件（`test-users-*.csv`、`options-pre-oidc-*.sql`）。**未改动**，等所有者决定（README §9）。
 - 没有任何定时备份。docker 日志没有轮转。
 - 有一个已退出的遗留容器 `no11-wallet-66b2`。
+
+## 5. 版本四元组（S-old 现网与 T 候选）
+
+| # | 项 | 值 | 来源 |
+|---|---|---|---|
+| 1 | 源码提交（现网二进制） | `9494105c7e350937a61bd78b3f913a5a10867f58` | 现网镜像的 revision label（阶段 1 只读核对） |
+| 2 | 上游标签 | `0.2.26` | 现网镜像 label version |
+| 3 | 仓库 VERSION 文件 | `0.2.25` | `src/sub2api/backend/cmd/server/VERSION` |
+| 4 | T 候选 digest | **待 gateway 交付**；验收后写入 T 的 `.env`（`T_SUB2API_IMAGE`）和 `PINS.env`（`PIN_SUB2API_CANDIDATE_DIGEST`、`PIN_T_IMAGE_ID`） | gateway |
+
+四项都要在发布日志里记一次。候选与 0.2.26 的差异（迁移、配置项、默认值）由 gateway 说明。演练里的 T 用的是现网同一 digest（`2fae951d…`），只为验证流程，不代表候选。

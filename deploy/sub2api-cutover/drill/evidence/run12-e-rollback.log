@@ -1,0 +1,4 @@
+2026-12-21T16:14:05Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.sub2api -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
+2026-12-21T16:14:05Z site pool: /root/drill/nginx/sites-available/pool.hardened -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
+2026-12-21T16:14:07Z handover state new_writable -> new_frozen (20261221T161327Z-666963)
+2026-12-21T16:14:07Z ROLLBACK REFUSED: T took business writes since opening (t-writes-since-open.diff). State new_frozen, site in maintenance. Run the reverse catch-up (GATE_REVERSE_TOOL) or fix forward.

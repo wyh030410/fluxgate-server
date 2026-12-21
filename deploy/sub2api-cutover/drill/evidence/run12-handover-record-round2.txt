@@ -1,0 +1,5 @@
+handover_id=20261221T161610Z-683764
+started_at=2026-12-21T16:16:10Z
+operator=root
+new_writable_at=2026-12-21T16:17:12Z
+rolled_back_at=2026-12-21T16:17:56Z

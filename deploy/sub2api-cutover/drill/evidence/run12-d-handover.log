@@ -1,0 +1,52 @@
+2026-12-21T16:15:13Z T .env T_POSTGRES_PASSWORD length=64
+2026-12-21T16:15:13Z T .env T_REDIS_PASSWORD length=64
+2026-12-21T16:15:13Z T .env T_JWT_SECRET length=64
+2026-12-21T16:15:13Z T .env T_TOTP_ENCRYPTION_KEY length=64
+2026-12-21T16:15:13Z T .env T_ADMIN_PASSWORD length=28
+2026-12-21T16:15:21Z G4: T isolated (8080/tcp -> 127.0.0.1:18090)
+2026-12-21T16:15:21Z phase preflight done
+2026-12-21T16:15:21Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.pre-cutover -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
+2026-12-21T16:15:21Z site pool: /root/drill/nginx/sites-available/pool.pre-cutover -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
+2026-12-21T16:15:24Z phase freeze done
+2026-12-21T16:15:29Z drain: no open connection to new-api at 2026-12-21T16:15:29.779579125Z
+2026-12-21T16:15:43Z flush: store empty (silent tick after drain); last batch line: 2026-12-21T16:13:16.866087021Z [SYS] 2026/12/21 - 16:13:16 | batch update finished
+2026-12-21T16:15:58Z sealed: new-api stopped, restart=no; watermark users.sum_quota|149194000 logs.max_id|156
+2026-12-21T16:16:01Z S-old Redis: 0 in-flight reservation/slot keys
+2026-12-21T16:16:10Z S-old sealed: users.sum_balance|998.19400000 usage_logs.max_id|175
+2026-12-21T16:16:10Z handover state old_writable -> old_frozen (20261221T161610Z-683764)
+2026-12-21T16:16:10Z phase drain done
+label=cutover-20261221T161610Z (drill: hashed, not stored)
+newapi consistent=yes created=20261221T161613Z plain_sha256=06eb2614b5d8287ee5da9075604467dde0f30cc359da18036443df38e05a9f88
+sub2api consistent=yes created=20261221T161619Z plain_sha256=8a8388ffb1ca07540963ccc9c40ac517f75a554c771beffbc1a53b080bdf3207
+BACKUP_DIR=none (drill)
+2026-12-21T16:16:19Z source snapshot (handover 20261221T161610Z-683764);newapi consistent=yes created=20261221T161613Z plain_sha256=06eb2614b5d8287ee5da9075604467dde0f30cc359da18036443df38e05a9f88;sub2api consistent=yes created=20261221T161619Z plain_sha256=8a8388ffb1ca07540963ccc9c40ac517f75a554c771beffbc1a53b080bdf3207;BACKUP_DIR=none (drill);N-old sealed watermark sha256=f5c2e4a24af4d6bc48f1eae98dde4310b70b752e04fc79dddac5a3153a688901 users.sum_quota|149194000 tokens.sum_used_quota|806000 logs.max_id|156 ;S-old sealed watermark sha256=ae1594b48315dee7b1229b4dfe86bfc1b29405b02f79243b5d4b53f913958e83 users.sum_balance|998.19400000 usage_logs.max_id|175 usage_logs.count|175 ;
+2026-12-21T16:16:19Z phase backup done
+2026-12-21T16:16:24Z G4: T isolated (8080/tcp -> 127.0.0.1:18090)
+import done: T users 3, keys 3, history 175
+2026-12-21T16:16:53Z phase import done
+2026-12-21T16:17:05Z G4: T isolated (8080/tcp -> 127.0.0.1:18090)
+== N-old ledger -> T (users, keys, balances)
+OK   users imported (N-old not deleted): 3
+OK   enabled keys imported: 3
+OK   balance increase USD = N-old (quota+aff)/500000: 298.38800000
+OK   negative balances on T: 0
+OK   frozen balance increase: 0.00000000
+OK   total_recharged increase: 0.00000000
+== S-old records -> T (history only, no new charge)
+OK   history usage rows imported: 175
+OK   usage_billing_dedup new rows: 0
+OK   usage_billing_dedup_archive new rows: 0
+OK   billing_usage_entries new rows: 0
+OK   user_subscriptions new rows: 0
+OK   payment_orders new rows: 0
+OK   admins on T = S-old admins (+approved N-old: 0): 1
+OK   users_pw_backup absent on T (excluded): false
+2026-12-21T16:17:06Z reconciliation post-import passed
+2026-12-21T16:17:06Z phase verify done
+2026-12-21T16:17:10Z G4: T isolated (8080/tcp -> 127.0.0.1:18090)
+2026-12-21T16:17:12Z handover state old_frozen -> new_writable (20261221T161610Z-683764)
+2026-12-21T16:17:12Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.maintenance -> /root/drill/nginx/sites-available/fluxgate.sub2api (reloaded)
+2026-12-21T16:17:12Z site pool: /root/drill/nginx/sites-available/pool.maintenance -> /root/drill/nginx/sites-available/pool.hardened (reloaded)
+2026-12-21T16:17:20Z G4: T isolated (8080/tcp -> 127.0.0.1:18090)
+2026-12-21T16:17:20Z phase open done
+2026-12-21T16:17:20Z handover complete: only T is writable

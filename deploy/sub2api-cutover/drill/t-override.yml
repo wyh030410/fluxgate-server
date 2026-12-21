@@ -1,0 +1,8 @@
+# Drill-only override for ../target/docker-compose.yml: trust the throwaway drill CA
+# so T can reach the TLS mock upstream. Adds no port and no network.
+services:
+  sub2api:
+    volumes:
+      - /root/drill/tls/bundle.pem:/etc/drill-ca.pem:ro
+    environment:
+      - SSL_CERT_FILE=/etc/drill-ca.pem

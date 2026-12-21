@@ -1,4 +1,6 @@
-# Isolated cutover drill (never on the production host). Project name fgcut95,
+# Isolated cutover drill (never on the production host). Project name fgcut95
+# holds N-old (new-api) and S-old (sub2api); T runs from ../target/docker-compose.yml
+# (project fluxgate-sub2api-t) exactly as in production. Project name fgcut95,
 # loopback-only ports 14210-14219, synthetic data, secrets generated per run
 # by run-drill.sh into an untracked .env. Images are pinned:
 #   new-api: production binary sha256 1f63760f... on the upstream base image
@@ -36,7 +38,7 @@ services:
   mock-upstream:
     image: nginx:1.24-alpine
     container_name: fgcut95-mock-upstream
-    volumes: ["./mock-upstream.conf:/etc/nginx/conf.d/default.conf:ro"]
+    volumes: ["./mock-upstream.conf:/etc/nginx/conf.d/default.conf:ro", "/root/drill/tls:/tls:ro"]
   sub2api-pg:
     image: postgres:17-alpine
     container_name: fgcut95-sub2api-pg
@@ -52,6 +54,7 @@ services:
     container_name: fgcut95-sub2api
     restart: unless-stopped
     ports: ["127.0.0.1:14212:8080"]
+    volumes: ["/root/drill/tls/bundle.pem:/etc/drill-ca.pem:ro"]
     environment:
       - AUTO_SETUP=true
       - SERVER_HOST=0.0.0.0
@@ -72,6 +75,10 @@ services:
       - JWT_SECRET=${S2_JWT_SECRET:?}
       - TOTP_ENCRYPTION_KEY=${S2_TOTP_KEY:?}
       - SECURITY_URL_ALLOWLIST_ENABLED=true
+      - SECURITY_URL_ALLOWLIST_UPSTREAM_HOSTS=mock-upstream
+      - SSL_CERT_FILE=/etc/drill-ca.pem
+      - SECURITY_URL_ALLOWLIST_ALLOW_PRIVATE_HOSTS=true
+      - SECURITY_URL_ALLOWLIST_ALLOW_INSECURE_HTTP=true
       - TZ=Asia/Shanghai
     depends_on: { sub2api-pg: { condition: service_healthy }, sub2api-redis: { condition: service_healthy } }
 volumes:

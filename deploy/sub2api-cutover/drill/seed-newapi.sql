@@ -1,11 +1,11 @@
 -- Synthetic drill data only (security: canary credentials, *@canary.test).
 insert into options(key, value) values
-  ('ModelRatio', '{"drill-model":1}'), ('CompletionRatio', '{"drill-model":2}')
+  ('ModelRatio', '{"drill-model":1,"claude-sonnet-4-5":1.5}'), ('CompletionRatio', '{"drill-model":2,"claude-sonnet-4-5":5}')
   on conflict (key) do update set value = excluded.value;
 insert into channels(id, type, key, status, name, base_url, models, "group", created_time, priority, weight)
-  values (1, 1, 'chan-CANARY-mock', 1, 'drill-mock', 'http://mock-upstream', 'drill-model', 'default', extract(epoch from now())::bigint, 0, 0)
+  values (1, 1, 'chan-CANARY-mock', 1, 'drill-mock', 'http://mock-upstream', 'drill-model,claude-sonnet-4-5', 'default', extract(epoch from now())::bigint, 0, 0)
   on conflict (id) do nothing;
-insert into abilities("group", model, channel_id, enabled, priority, weight) values ('default', 'drill-model', 1, true, 0, 0) on conflict do nothing;
+insert into abilities("group", model, channel_id, enabled, priority, weight) values ('default', 'drill-model', 1, true, 0, 0), ('default', 'claude-sonnet-4-5', 1, true, 0, 0) on conflict do nothing;
 insert into users(username, password, display_name, role, status, email, quota, used_quota, request_count, "group", aff_code, created_at)
   select 'drill' || g, '$2a$10$abcdefghijklmnopqrstuuJ4Q5fM0xS0cZ1pQZ0E1wW8cGz3cPZ6e', 'drill' || g, 1, 1, 'drill' || g || '@canary.test', 50000000, 0, 0, 'default', 'drl' || g, extract(epoch from now())::bigint
   from generate_series(1, 3) g on conflict do nothing;

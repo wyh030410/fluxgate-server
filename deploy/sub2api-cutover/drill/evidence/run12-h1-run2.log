@@ -1,0 +1,33 @@
+2026-12-21T16:13:32Z phase preflight already done, skipping
+2026-12-21T16:13:32Z phase freeze already done, skipping
+2026-12-21T16:13:32Z phase drain already done, skipping
+2026-12-21T16:13:32Z phase backup already done, skipping
+2026-12-21T16:13:33Z G4: T isolated (8080/tcp -> 127.0.0.1:18090)
+import done: T users 3, keys 3, history 175
+2026-12-21T16:13:40Z phase import done
+2026-12-21T16:13:42Z G4: T isolated (8080/tcp -> 127.0.0.1:18090)
+== N-old ledger -> T (users, keys, balances)
+OK   users imported (N-old not deleted): 3
+OK   enabled keys imported: 3
+OK   balance increase USD = N-old (quota+aff)/500000: 298.38800000
+OK   negative balances on T: 0
+OK   frozen balance increase: 0.00000000
+OK   total_recharged increase: 0.00000000
+== S-old records -> T (history only, no new charge)
+OK   history usage rows imported: 175
+OK   usage_billing_dedup new rows: 0
+OK   usage_billing_dedup_archive new rows: 0
+OK   billing_usage_entries new rows: 0
+OK   user_subscriptions new rows: 0
+OK   payment_orders new rows: 0
+OK   admins on T = S-old admins (+approved N-old: 0): 1
+OK   users_pw_backup absent on T (excluded): false
+2026-12-21T16:13:42Z reconciliation post-import passed
+2026-12-21T16:13:42Z phase verify done
+2026-12-21T16:13:44Z G4: T isolated (8080/tcp -> 127.0.0.1:18090)
+2026-12-21T16:13:45Z handover state old_frozen -> new_writable (20261221T161327Z-666963)
+2026-12-21T16:13:45Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.maintenance -> /root/drill/nginx/sites-available/fluxgate.sub2api (reloaded)
+2026-12-21T16:13:45Z site pool: /root/drill/nginx/sites-available/pool.maintenance -> /root/drill/nginx/sites-available/pool.hardened (reloaded)
+2026-12-21T16:13:48Z G4: T isolated (8080/tcp -> 127.0.0.1:18090)
+2026-12-21T16:13:48Z phase open done
+2026-12-21T16:13:48Z handover complete: only T is writable

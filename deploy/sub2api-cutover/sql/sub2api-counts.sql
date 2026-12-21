@@ -14,3 +14,8 @@ select 'usage_logs.sum_actual_cost', coalesce(sum(actual_cost), 0)::text from us
 select 'usage_billing_dedup.count', count(*)::text from usage_billing_dedup;
 select 'payment_orders.status.' || status, count(*)::text from payment_orders group by status order by 1;
 select 'user_subscriptions.count', count(*)::text from user_subscriptions;
+select 'users.sum_total_recharged', coalesce(sum(total_recharged), 0)::text from users;
+select 'usage_logs.count', count(*)::text from usage_logs;
+select 'billing_usage_entries.count', count(*)::text from billing_usage_entries;
+select 'usage_billing_dedup_archive.count', count(*)::text from usage_billing_dedup_archive;
+select 'tables.users_pw_backup', (to_regclass('public.users_pw_backup') is not null)::text;

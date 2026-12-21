@@ -15,6 +15,20 @@
 set -Eeuo pipefail
 . "$(dirname "$0")/lib.sh"
 wait_mode maintenance || die "site is not in maintenance mode"
+# Re-run after an interruption (security G5: kill and re-run must converge).
+# The container is only ever stopped below, after the flush proof; if it is
+# already sealed, the sealed watermark must still hold and nothing else is done.
+if ! running "$NEWAPI_CTR" && [ "$($DOCKER inspect -f '{{.HostConfig.RestartPolicy.Name}}' "$NEWAPI_CTR")" = no ]; then
+  if [ -s "$STATE_DIR/newapi-sealed.txt" ]; then
+    diff <(grep -vE '^(table\|quota_data\||quota_data\.)' "$STATE_DIR/newapi-sealed.txt") \
+         <(newapi_sql < "$SQL_DIR/newapi-counts.sql" | grep -vE '^(table\|quota_data\||quota_data\.)') >/dev/null \
+      || die "N-old is stopped but differs from its sealed watermark"
+    log "N-old already sealed; sealed watermark verified"; exit 0
+  fi
+  [ -s "$STATE_DIR/newapi-watermark-2.txt" ] || die "N-old is stopped without a flush proof; investigate before continuing"
+  newapi_sql < "$SQL_DIR/newapi-counts.sql" > "$STATE_DIR/newapi-sealed.txt"
+  log "N-old was stopped after the flush proof; sealed watermark taken now"; exit 0
+fi
 deadline=$(( $(date +%s) + ${DRAIN_TIMEOUT:-660} ))
 while :; do
   n=$($DOCKER exec "$NEWAPI_CTR" sh -c "cat /proc/net/tcp /proc/net/tcp6 2>/dev/null" | awk -v p=$(printf '%04X' "$NEWAPI_PORT") '$2 ~ ":"p"$" && $4=="01"' | wc -l)

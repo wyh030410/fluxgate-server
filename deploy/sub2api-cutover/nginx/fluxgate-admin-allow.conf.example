@@ -1,0 +1,16 @@
+# Operator allow-list for the sub2api admin hostname (owner decision, README §11).
+# Install as /etc/nginx/snippets/fluxgate-admin-allow.conf and uncomment the
+# include in pool.hardened.conf. Only the 443 server includes it, so ACME
+# renewal on port 80 keeps working.
+#
+# Addresses below are documentation placeholders (RFC 5737); replace them with
+# the owner-provided fixed egress addresses before enabling.
+allow 203.0.113.10;
+allow 198.51.100.0/28;
+deny all;
+#
+# Rollback (does not need the admin UI):
+#   sudo sed -i 's|^\(\s*\)include snippets/fluxgate-admin-allow.conf;|\1# include snippets/fluxgate-admin-allow.conf;|' /etc/nginx/sites-available/pool.hardened
+#   sudo nginx -t && sudo systemctl reload nginx
+# Backdoor that never depends on nginx: SSH tunnel to T's loopback port
+#   ssh -N -L 18090:127.0.0.1:18090 fluxgate   ->  http://127.0.0.1:18090/
