@@ -137,6 +137,7 @@ func TestSettleBillingProjectsCommittedSubscriptionReceipt(t *testing.T) {
 	require.Equal(t, int64(11), settlement.SubscriptionCharged)
 	require.Zero(t, settlement.WalletCharged)
 	require.Equal(t, 3309, settlement.Outstanding)
+	require.Equal(t, 3309, settlement.PlatformAbsorbed)
 	assert.True(t, settlement.UnderchargeAbsorbed)
 }
 

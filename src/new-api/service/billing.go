@@ -90,7 +90,11 @@ func SettleBilling(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, actualQuo
 						due = actualQuota
 						walletCharged = charged
 					}
-					ctx.Set(model.WalletSettlementKey, model.WalletSettlement{UserID: relayInfo.UserId, Quota: actualQuota, Charged: charged, Due: due, Difference: difference, Source: source, UnderchargeAbsorbed: absorbed, RequestID: relayInfo.RequestId, QuotaPerUSD: common.QuotaPerUnit, SubscriptionCharged: receipt.SubscriptionCharged, WalletCharged: walletCharged, Outstanding: receipt.Outstanding, WalletAuthorized: receipt.WalletAuthorized})
+					platformAbsorbed := 0
+					if source == BillingSourceSubscription {
+						platformAbsorbed = receipt.Outstanding
+					}
+					ctx.Set(model.WalletSettlementKey, model.WalletSettlement{UserID: relayInfo.UserId, Quota: actualQuota, Charged: charged, Due: due, Difference: difference, Source: source, UnderchargeAbsorbed: absorbed, RequestID: relayInfo.RequestId, QuotaPerUSD: common.QuotaPerUnit, SubscriptionCharged: receipt.SubscriptionCharged, WalletCharged: walletCharged, Outstanding: receipt.Outstanding, PlatformAbsorbed: platformAbsorbed, WalletAuthorized: receipt.WalletAuthorized})
 					return
 				}
 			}

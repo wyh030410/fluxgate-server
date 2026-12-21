@@ -354,6 +354,7 @@ type WalletSettlement struct {
 	SubscriptionCharged int64
 	WalletCharged       int
 	Outstanding         int
+	PlatformAbsorbed    int
 	WalletAuthorized    bool
 }
 
@@ -367,6 +368,7 @@ func (s WalletSettlement) WriteTo(other *LogOther) {
 		other.SetPublic("settlement_subscription_charged_quota", s.SubscriptionCharged)
 		other.SetPublic("settlement_wallet_charged_quota", s.WalletCharged)
 		other.SetPublic("settlement_outstanding_quota", s.Outstanding)
+		other.SetPublic("settlement_platform_absorbed_quota", s.PlatformAbsorbed)
 		other.SetPublic("settlement_wallet_authorized", s.WalletAuthorized)
 	}
 	if s.RequestID != "" {
