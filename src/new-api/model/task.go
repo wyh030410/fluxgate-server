@@ -462,7 +462,11 @@ func HasUnfinishedSyncTasks() bool {
 		Where("status != ?", TaskStatusSuccess).
 		Limit(1).
 		Pluck("id", &id).Error
-	return err == nil && id != 0
+	if err == nil && id != 0 {
+		return true
+	}
+	pending, pendingErr := GetPendingTerminalUsageTasks(1)
+	return pendingErr == nil && len(pending) != 0
 }
 
 func GetByOnlyTaskId(taskId string) (*Task, bool, error) {
