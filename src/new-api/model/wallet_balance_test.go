@@ -14,7 +14,7 @@ func newWalletBalanceMigrationDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&User{}, &WalletBalance{}, &WalletCreditReceipt{}))
+	require.NoError(t, db.AutoMigrate(&User{}, &WalletBalance{}, &WalletCreditReceipt{}, &WalletDebitReceipt{}, &WalletBalanceMigrationBatch{}, &WalletBalanceMigrationEvidence{}))
 	return db
 }
 
@@ -87,4 +87,91 @@ func TestCreditWalletSourceRequiresCredentialAndConservesBalance(t *testing.T) {
 	assert.Equal(t, user.Id, receipt.UserID)
 	assert.Equal(t, WalletSourcePlatformGrant, receipt.Source)
 	assert.Equal(t, 77, receipt.OperatorID)
+}
+
+func TestRebuildLegacyWalletBalancesClassifiesOnlyProvenResidual(t *testing.T) {
+	db := newWalletBalanceMigrationDB(t)
+	users := []User{
+		{Username: "spent-recharge", Password: "hash", Status: common.UserStatusEnabled, Quota: 70, AffCode: "spent-recharge"},
+		{Username: "incomplete-history", Password: "hash", Status: common.UserStatusEnabled, Quota: 70, AffCode: "incomplete-history"},
+		{Username: "proven-mixed", Password: "hash", Status: common.UserStatusEnabled, Quota: 55, AffCode: "proven-mixed"},
+	}
+	require.NoError(t, db.Create(&users).Error)
+	evidence := []LegacyWalletEvidence{
+		{EventID: "pay-1", UserID: users[0].Id, Source: WalletSourcePlatformRecharge, Direction: WalletEvidenceCredit, Quota: 100, Credential: "topup:pay-1", OccurredAt: 1},
+		{EventID: "use-1", UserID: users[0].Id, Source: WalletSourcePlatformRecharge, Direction: WalletEvidenceDebit, Quota: 30, Credential: "consume:use-1", OccurredAt: 2},
+		// The second user has a provable credit but missing later debit evidence;
+		// its reconstructed amount cannot equal the ledger balance and stays unknown.
+		{EventID: "pay-2", UserID: users[1].Id, Source: WalletSourcePlatformRecharge, Direction: WalletEvidenceCredit, Quota: 100, Credential: "topup:pay-2", OccurredAt: 1},
+		{EventID: "pay-3", UserID: users[2].Id, Source: WalletSourcePlatformRecharge, Direction: WalletEvidenceCredit, Quota: 50, Credential: "topup:pay-3", OccurredAt: 1},
+		{EventID: "grant-3", UserID: users[2].Id, Source: WalletSourcePlatformGrant, Direction: WalletEvidenceCredit, Quota: 10, Credential: "admin:grant-3", OccurredAt: 2},
+		{EventID: "use-3", UserID: users[2].Id, Source: WalletSourcePlatformGrant, Direction: WalletEvidenceDebit, Quota: 5, Credential: "consume:use-3", OccurredAt: 3},
+	}
+	require.NoError(t, RebuildLegacyWalletBalances(db, "batch-proven", evidence))
+
+	var balances []WalletBalance
+	require.NoError(t, db.Order("user_id").Find(&balances).Error)
+	require.Len(t, balances, 3)
+	assert.Equal(t, 70, balances[0].PlatformRechargeQuota)
+	assert.Zero(t, balances[0].UnknownLegacyQuota)
+	assert.Equal(t, 70, balances[1].UnknownLegacyQuota)
+	assert.Zero(t, balances[1].PlatformRechargeQuota)
+	assert.Equal(t, 50, balances[2].PlatformRechargeQuota)
+	assert.Equal(t, 5, balances[2].PlatformGrantQuota)
+	assert.Zero(t, balances[2].UnknownLegacyQuota)
+}
+
+func TestRebuildLegacyWalletBalancesIsIdempotentAndRollsBackBadEvidence(t *testing.T) {
+	db := newWalletBalanceMigrationDB(t)
+	user := &User{Username: "rebuild-repeat", Password: "hash", Status: common.UserStatusEnabled, Quota: 20, AffCode: "rebuild-repeat"}
+	require.NoError(t, db.Create(user).Error)
+	valid := []LegacyWalletEvidence{{EventID: "credit", UserID: user.Id, Source: WalletSourceRechargeBonus, Direction: WalletEvidenceCredit, Quota: 20, Credential: "invite:credit", OccurredAt: 1}}
+	require.NoError(t, RebuildLegacyWalletBalances(db, "batch-repeat", valid))
+	require.NoError(t, RebuildLegacyWalletBalances(db, "batch-repeat", valid))
+	var count int64
+	require.NoError(t, db.Model(&WalletBalanceMigrationEvidence{}).Where("batch_id = ?", "batch-repeat").Count(&count).Error)
+	assert.Equal(t, int64(1), count)
+
+	err := RebuildLegacyWalletBalances(db, "batch-rollback", []LegacyWalletEvidence{
+		{EventID: "good", UserID: user.Id, Source: WalletSourceRechargeBonus, Direction: WalletEvidenceCredit, Quota: 20, Credential: "invite:good", OccurredAt: 1},
+		{EventID: "bad", UserID: user.Id, Source: WalletSourceRechargeBonus, Direction: WalletEvidenceDebit, Quota: -1, Credential: "consume:bad", OccurredAt: 2},
+	})
+	require.Error(t, err)
+	require.NoError(t, db.Model(&WalletBalanceMigrationEvidence{}).Where("batch_id = ?", "batch-rollback").Count(&count).Error)
+	assert.Zero(t, count, "a rejected batch must not leave partial evidence")
+}
+
+func TestDebitKnownWalletSourcesIsAtomicAndLeavesUnknownUntouched(t *testing.T) {
+	db := newWalletBalanceMigrationDB(t)
+	user := &User{Username: "known-debit", Password: "hash", Status: common.UserStatusEnabled, Quota: 100, AffCode: "known-debit"}
+	require.NoError(t, db.Create(user).Error)
+	require.NoError(t, db.Create(&WalletBalance{UserID: user.Id, PlatformRechargeQuota: 40, RechargeBonusQuota: 20, PlatformGrantQuota: 10, UnknownLegacyQuota: 30}).Error)
+
+	require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
+		return DebitKnownWalletSources(tx, user.Id, 55, "consume:known-55")
+	}))
+	var balance WalletBalance
+	require.NoError(t, db.First(&balance, user.Id).Error)
+	assert.Zero(t, balance.PlatformRechargeQuota)
+	assert.Equal(t, 5, balance.RechargeBonusQuota)
+	assert.Equal(t, 10, balance.PlatformGrantQuota)
+	assert.Equal(t, 30, balance.UnknownLegacyQuota, "unknown legacy balance must never be spent")
+	var after User
+	require.NoError(t, db.First(&after, user.Id).Error)
+	assert.Equal(t, 45, after.Quota)
+
+	// The same stable event is a retry, not a second debit.
+	require.NoError(t, db.Transaction(func(tx *gorm.DB) error { return DebitKnownWalletSources(tx, user.Id, 55, "consume:known-55") }))
+	require.NoError(t, db.First(&after, user.Id).Error)
+	assert.Equal(t, 45, after.Quota)
+
+	// A failed debit cannot leave a receipt or partially consume buckets.
+	err := db.Transaction(func(tx *gorm.DB) error { return DebitKnownWalletSources(tx, user.Id, 16, "consume:too-much") })
+	require.Error(t, err)
+	require.NoError(t, db.First(&balance, user.Id).Error)
+	assert.Equal(t, 5, balance.RechargeBonusQuota)
+	assert.Equal(t, 10, balance.PlatformGrantQuota)
+	var receipts int64
+	require.NoError(t, db.Model(&WalletDebitReceipt{}).Where("event_id = ?", "consume:too-much").Count(&receipts).Error)
+	assert.Zero(t, receipts)
 }

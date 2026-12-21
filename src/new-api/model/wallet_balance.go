@@ -2,6 +2,7 @@ package model
 
 import (
 	"errors"
+	"fmt"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -43,8 +44,149 @@ type WalletCreditReceipt struct {
 	CreatedAt  int64 `gorm:"autoCreateTime"`
 }
 
+// WalletDebitReceipt makes a known-source consumption event idempotent.  It
+// intentionally has no representation for unknown_legacy: policy for spending
+// unproven balances remains an explicit product decision.
+type WalletDebitReceipt struct {
+	ID                    int    `gorm:"primaryKey"`
+	UserID                int    `gorm:"index;not null"`
+	EventID               string `gorm:"type:varchar(255);uniqueIndex;not null"`
+	Quota                 int    `gorm:"not null"`
+	PlatformRechargeQuota int    `gorm:"not null"`
+	RechargeBonusQuota    int    `gorm:"not null"`
+	PlatformGrantQuota    int    `gorm:"not null"`
+	CreatedAt             int64  `gorm:"autoCreateTime"`
+}
+
+// WalletBalanceMigrationBatch and WalletBalanceMigrationEvidence are an
+// operator-invoked, isolated reconstruction ledger.  They are deliberately
+// not registered in startup migration: importing historical provenance must
+// be reviewed and run against an explicitly selected database.
+type WalletBalanceMigrationBatch struct {
+	BatchID   string `gorm:"primaryKey;type:varchar(128)"`
+	CreatedAt int64  `gorm:"autoCreateTime"`
+}
+
+type WalletBalanceMigrationEvidence struct {
+	ID         int    `gorm:"primaryKey"`
+	BatchID    string `gorm:"type:varchar(128);not null;uniqueIndex:idx_wallet_migration_event,priority:1"`
+	EventID    string `gorm:"type:varchar(255);not null;uniqueIndex:idx_wallet_migration_event,priority:2"`
+	UserID     int    `gorm:"index;not null"`
+	Source     string `gorm:"type:varchar(32);not null"`
+	Direction  string `gorm:"type:varchar(16);not null"`
+	Quota      int    `gorm:"not null"`
+	Credential string `gorm:"type:varchar(255);not null"`
+	OccurredAt int64  `gorm:"not null"`
+}
+
+const (
+	WalletEvidenceCredit = "credit"
+	WalletEvidenceDebit  = "debit"
+)
+
+// LegacyWalletEvidence is supplied by an operator from a complete,
+// independently auditable history.  A credit needs its original credential;
+// a debit needs the source it consumed.  The migration refuses to guess either.
+type LegacyWalletEvidence struct {
+	EventID    string
+	UserID     int
+	Source     string
+	Direction  string
+	Quota      int
+	Credential string
+	OccurredAt int64
+}
+
 func walletSourceKnown(source string) bool {
 	return source == WalletSourcePlatformRecharge || source == WalletSourceRechargeBonus || source == WalletSourcePlatformGrant
+}
+
+func walletBalanceForSource(balance *WalletBalance, source string) *int {
+	switch source {
+	case WalletSourcePlatformRecharge:
+		return &balance.PlatformRechargeQuota
+	case WalletSourceRechargeBonus:
+		return &balance.RechargeBonusQuota
+	case WalletSourcePlatformGrant:
+		return &balance.PlatformGrantQuota
+	default:
+		return nil
+	}
+}
+
+// RebuildLegacyWalletBalances reconstructs only balances whose complete,
+// ordered evidence proves every remaining unit.  Any missing, conflicting or
+// non-conserving history is retained as unknown_legacy instead of inferred.
+// Repeating a batch is idempotent because event IDs are unique per batch.
+func RebuildLegacyWalletBalances(db *gorm.DB, batchID string, evidence []LegacyWalletEvidence) error {
+	if db == nil || batchID == "" {
+		return errors.New("wallet balance migration batch is required")
+	}
+	return db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&WalletBalanceMigrationBatch{BatchID: batchID}).Error; err != nil {
+			return err
+		}
+		for _, event := range evidence {
+			if event.EventID == "" || event.UserID <= 0 || !walletSourceKnown(event.Source) || (event.Direction != WalletEvidenceCredit && event.Direction != WalletEvidenceDebit) || event.Quota <= 0 || event.Credential == "" {
+				return fmt.Errorf("invalid wallet migration evidence %q", event.EventID)
+			}
+			row := WalletBalanceMigrationEvidence{BatchID: batchID, EventID: event.EventID, UserID: event.UserID, Source: event.Source, Direction: event.Direction, Quota: event.Quota, Credential: event.Credential, OccurredAt: event.OccurredAt}
+			created := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "batch_id"}, {Name: "event_id"}}, DoNothing: true}).Create(&row)
+			if created.Error != nil {
+				return created.Error
+			}
+			if created.RowsAffected == 0 {
+				var stored WalletBalanceMigrationEvidence
+				if err := tx.Where("batch_id = ? AND event_id = ?", batchID, event.EventID).First(&stored).Error; err != nil {
+					return err
+				}
+				if stored.UserID != event.UserID || stored.Source != event.Source || stored.Direction != event.Direction || stored.Quota != event.Quota || stored.Credential != event.Credential || stored.OccurredAt != event.OccurredAt {
+					return fmt.Errorf("conflicting wallet migration evidence %q", event.EventID)
+				}
+			}
+		}
+
+		var users []User
+		if err := tx.Select("id", "quota").Find(&users).Error; err != nil {
+			return err
+		}
+		var rows []WalletBalanceMigrationEvidence
+		if err := tx.Where("batch_id = ?", batchID).Order("user_id, occurred_at, id").Find(&rows).Error; err != nil {
+			return err
+		}
+		byUser := make(map[int][]WalletBalanceMigrationEvidence)
+		for _, row := range rows {
+			byUser[row.UserID] = append(byUser[row.UserID], row)
+		}
+		for _, user := range users {
+			candidate := WalletBalance{UserID: user.Id, UnknownLegacyQuota: user.Quota}
+			known := user.Quota >= 0 && len(byUser[user.Id]) > 0
+			for _, row := range byUser[user.Id] {
+				bucket := walletBalanceForSource(&candidate, row.Source)
+				if bucket == nil {
+					known = false
+					break
+				}
+				if row.Direction == WalletEvidenceCredit {
+					*bucket += row.Quota
+				} else if *bucket >= row.Quota {
+					*bucket -= row.Quota
+				} else {
+					known = false
+					break
+				}
+			}
+			if known && candidate.PlatformRechargeQuota+candidate.RechargeBonusQuota+candidate.PlatformGrantQuota == user.Quota {
+				candidate.UnknownLegacyQuota = 0
+			} else {
+				candidate.PlatformRechargeQuota, candidate.RechargeBonusQuota, candidate.PlatformGrantQuota = 0, 0, 0
+			}
+			if err := tx.Save(&candidate).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 // MigrateLegacyWalletBalances adds a provenance snapshot for every user that
@@ -128,4 +270,54 @@ func CreditWalletSource(tx *gorm.DB, userID int, source string, quota int, crede
 		balance.PlatformGrantQuota += quota
 	}
 	return tx.Save(balance).Error
+}
+
+// DebitKnownWalletSources consumes only proved buckets in the documented
+// order: platform recharge, recharge bonus, then platform grant.  The user
+// aggregate, buckets and receipt are written in one transaction supplied by
+// the caller; unknown legacy quota is never spent or used as collateral.
+func DebitKnownWalletSources(tx *gorm.DB, userID int, quota int, eventID string) error {
+	if tx == nil || userID <= 0 || quota <= 0 || eventID == "" {
+		return ErrWalletSourceInvalid
+	}
+	var existing WalletDebitReceipt
+	if err := tx.Where("event_id = ?", eventID).First(&existing).Error; err == nil {
+		if existing.UserID == userID && existing.Quota == quota {
+			return nil
+		}
+		return ErrWalletSourceInvalid
+	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return err
+	}
+	balance, err := ensureWalletBalance(tx, userID)
+	if err != nil {
+		return err
+	}
+	if balance.PlatformRechargeQuota+balance.RechargeBonusQuota+balance.PlatformGrantQuota < quota {
+		return ErrWalletSourceInvalid
+	}
+	remaining := quota
+	take := func(bucket *int) int {
+		amount := min(*bucket, remaining)
+		*bucket -= amount
+		remaining -= amount
+		return amount
+	}
+	platformRecharge := take(&balance.PlatformRechargeQuota)
+	rechargeBonus := take(&balance.RechargeBonusQuota)
+	platformGrant := take(&balance.PlatformGrantQuota)
+	if remaining != 0 {
+		return ErrWalletSourceInvalid
+	}
+	result := tx.Model(&User{}).Where("id = ? AND quota >= ?", userID, quota).Update("quota", gorm.Expr("quota - ?", quota))
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected != 1 {
+		return gorm.ErrRecordNotFound
+	}
+	if err := tx.Save(balance).Error; err != nil {
+		return err
+	}
+	return tx.Create(&WalletDebitReceipt{UserID: userID, EventID: eventID, Quota: quota, PlatformRechargeQuota: platformRecharge, RechargeBonusQuota: rechargeBonus, PlatformGrantQuota: platformGrant}).Error
 }
