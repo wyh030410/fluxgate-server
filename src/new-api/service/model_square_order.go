@@ -2,6 +2,7 @@ package service
 
 import (
 	"cmp"
+	"math"
 	"math/big"
 	"slices"
 	"strings"
@@ -42,6 +43,10 @@ var publicCacheTokenStatsCache struct {
 	expiresAt              time.Time
 	minAccounts            int
 	maxContributionPercent int
+	// queryFailed is intentionally internal. Both a failed query and a valid
+	// but insufficient aggregate are exposed as the same anonymous
+	// unavailable response.
+	queryFailed bool
 }
 
 // GetPublicCacheTokenStats reports a rolling seven-day aggregate when the
@@ -67,14 +72,22 @@ func GetPublicCacheTokenStats(now time.Time) (PublicCacheTokenStats, error) {
 	start, end := asOf.Add(-publicCacheTokenWindow).Unix(), asOf.Unix()-1
 	accounts, err := model.GetCacheTokenUsageByAccount(start, end)
 	if err != nil {
-		return stats, err
+		cachePublicCacheTokenStats(stats, now, setting, true)
+		return stats, nil
 	}
 	var total model.CacheTokenUsageTotal
 	positiveAccounts := make([]model.CacheTokenUsageByAccount, 0, len(accounts))
 	invalidAccount := false
 	for _, account := range accounts {
-		total.TokenUsed += account.TokenUsed
-		total.CacheReadTokens += account.CacheReadTokens
+		var ok bool
+		if total.TokenUsed, ok = checkedPublicCacheTokenAdd(total.TokenUsed, account.TokenUsed); !ok {
+			cachePublicCacheTokenStats(stats, now, setting, true)
+			return stats, nil
+		}
+		if total.CacheReadTokens, ok = checkedPublicCacheTokenAdd(total.CacheReadTokens, account.CacheReadTokens); !ok {
+			cachePublicCacheTokenStats(stats, now, setting, true)
+			return stats, nil
+		}
 		if account.Version != model.CacheTokenStatsVersionNormalizedInput {
 			total.Reliable = false
 		}
@@ -96,19 +109,31 @@ func GetPublicCacheTokenStats(now time.Time) (PublicCacheTokenStats, error) {
 	}
 	if invalidAccount || !total.Reliable || total.TokenUsed <= 0 || len(positiveAccounts) < setting.MinAccounts || !accountsMeetPublicCacheTokenStatsPolicy(positiveAccounts, total.TokenUsed, setting.MaxAccountContributionPercent) {
 		stats.Available = false
-		publicCacheTokenStatsCache.stats = stats
-		publicCacheTokenStatsCache.expiresAt = now.Add(publicCacheTokenStatsTTL)
-		publicCacheTokenStatsCache.minAccounts = setting.MinAccounts
-		publicCacheTokenStatsCache.maxContributionPercent = setting.MaxAccountContributionPercent
+		cachePublicCacheTokenStats(stats, now, setting, false)
 		return stats, nil
 	}
 	rate := float64(total.CacheReadTokens) / float64(total.TokenUsed)
 	stats.CacheReadTokenRate = &rate
+	cachePublicCacheTokenStats(stats, now, setting, false)
+	return stats, nil
+}
+
+func cachePublicCacheTokenStats(stats PublicCacheTokenStats, now time.Time, setting operation_setting.PublicCacheTokenStatsSetting, queryFailed bool) {
 	publicCacheTokenStatsCache.stats = stats
 	publicCacheTokenStatsCache.expiresAt = now.Add(publicCacheTokenStatsTTL)
 	publicCacheTokenStatsCache.minAccounts = setting.MinAccounts
 	publicCacheTokenStatsCache.maxContributionPercent = setting.MaxAccountContributionPercent
-	return stats, nil
+	publicCacheTokenStatsCache.queryFailed = queryFailed
+}
+
+func checkedPublicCacheTokenAdd(left, right int64) (int64, bool) {
+	if right > 0 && left > math.MaxInt64-right {
+		return 0, false
+	}
+	if right < 0 && left < math.MinInt64-right {
+		return 0, false
+	}
+	return left + right, true
 }
 
 func accountsMeetPublicCacheTokenStatsPolicy(accounts []model.CacheTokenUsageByAccount, total int64, maxPercent int) bool {
@@ -135,6 +160,7 @@ func InvalidatePublicCacheTokenStatsCache() {
 	publicCacheTokenStatsCache.Lock()
 	publicCacheTokenStatsCache.stats = PublicCacheTokenStats{}
 	publicCacheTokenStatsCache.expiresAt = time.Time{}
+	publicCacheTokenStatsCache.queryFailed = false
 	publicCacheTokenStatsCache.Unlock()
 }
 

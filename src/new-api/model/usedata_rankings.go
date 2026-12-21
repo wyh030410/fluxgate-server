@@ -1,11 +1,18 @@
 package model
 
 import (
+	"errors"
 	"fmt"
+	"math"
 
 	"github.com/QuantumNous/new-api/common"
 	"gorm.io/gorm"
 )
+
+// ErrCacheTokenUsageOverflow means the closed-window aggregate cannot be
+// represented faithfully. Callers must treat it as unavailable, never as a
+// wrapped or partial public statistic.
+var ErrCacheTokenUsageOverflow = errors.New("cache token usage aggregate overflow")
 
 type RankingQuotaTotal struct {
 	ModelName   string `json:"model_name"`
@@ -63,29 +70,87 @@ type CacheTokenUsageByAccount struct {
 // GetCacheTokenUsageTotal returns the token-weighted cache-read numerator and
 // its complete-token denominator for a closed time range.
 func GetCacheTokenUsageTotal(startTime int64, endTime int64) (CacheTokenUsageTotal, error) {
-	var total CacheTokenUsageTotal
-	query := DB.Table("quota_data").
-		Select("COALESCE(sum(cache_token_denominator), 0) as token_used, COALESCE(sum(cache_read_tokens), 0) as cache_read_tokens, COALESCE(min(cache_token_stats_version), 0) as version")
-	query = applyRankingQuotaTimeRange(query, startTime, endTime)
-	err := query.Scan(&total).Error
+	accounts, err := GetCacheTokenUsageByAccount(startTime, endTime)
+	if err != nil {
+		return CacheTokenUsageTotal{}, err
+	}
+	if len(accounts) == 0 {
+		return CacheTokenUsageTotal{}, nil
+	}
+	total := CacheTokenUsageTotal{Version: CacheTokenStatsVersionNormalizedInput}
+	for _, account := range accounts {
+		var ok bool
+		if total.TokenUsed, ok = checkedCacheTokenAdd(total.TokenUsed, account.TokenUsed); !ok {
+			return CacheTokenUsageTotal{}, ErrCacheTokenUsageOverflow
+		}
+		if total.CacheReadTokens, ok = checkedCacheTokenAdd(total.CacheReadTokens, account.CacheReadTokens); !ok {
+			return CacheTokenUsageTotal{}, ErrCacheTokenUsageOverflow
+		}
+		if account.Version < total.Version {
+			total.Version = account.Version
+		}
+	}
 	total.Reliable = total.Version == CacheTokenStatsVersionNormalizedInput && total.TokenUsed >= total.CacheReadTokens
-	return total, err
+	return total, nil
 }
 
 // GetCacheTokenUsageByAccount merges the closed window by the real account
 // identity. It includes zero/system user IDs and zero denominators so callers
 // can reject any unknown row while counting only real positive accounts.
 func GetCacheTokenUsageByAccount(startTime int64, endTime int64) ([]CacheTokenUsageByAccount, error) {
-	var rows []CacheTokenUsageByAccount
+	// Do not ask the database to SUM these signed 64-bit columns. SQLite and
+	// PostgreSQL reject an overflowing SUM while other engines can differ; raw
+	// rows plus checked addition give every engine the same fail-closed result.
+	type cacheTokenUsageRow struct {
+		UserID          int   `gorm:"column:user_id"`
+		TokenUsed       int64 `gorm:"column:token_used"`
+		CacheReadTokens int64 `gorm:"column:cache_read_tokens"`
+		Version         int   `gorm:"column:version"`
+	}
+	var source []cacheTokenUsageRow
 	query := DB.Table("quota_data").
-		Select("user_id, COALESCE(sum(cache_token_denominator), 0) as token_used, COALESCE(sum(cache_read_tokens), 0) as cache_read_tokens, COALESCE(min(cache_token_stats_version), 0) as version").
-		Group("user_id")
+		Select("user_id, cache_token_denominator as token_used, cache_read_tokens, cache_token_stats_version as version")
 	query = applyRankingQuotaTimeRange(query, startTime, endTime)
-	err := query.Find(&rows).Error
+	err := query.Find(&source).Error
+	if err != nil {
+		return nil, err
+	}
+	byAccount := make(map[int]CacheTokenUsageByAccount, len(source))
+	for _, row := range source {
+		account, exists := byAccount[row.UserID]
+		if !exists {
+			account = CacheTokenUsageByAccount{UserID: row.UserID, Version: row.Version}
+		}
+		var ok bool
+		if account.TokenUsed, ok = checkedCacheTokenAdd(account.TokenUsed, row.TokenUsed); !ok {
+			return nil, ErrCacheTokenUsageOverflow
+		}
+		if account.CacheReadTokens, ok = checkedCacheTokenAdd(account.CacheReadTokens, row.CacheReadTokens); !ok {
+			return nil, ErrCacheTokenUsageOverflow
+		}
+		if exists && row.Version < account.Version {
+			account.Version = row.Version
+		}
+		byAccount[row.UserID] = account
+	}
+	rows := make([]CacheTokenUsageByAccount, 0, len(byAccount))
+	for _, account := range byAccount {
+		rows = append(rows, account)
+	}
 	for i := range rows {
 		rows[i].Reliable = rows[i].Version == CacheTokenStatsVersionNormalizedInput && rows[i].TokenUsed >= rows[i].CacheReadTokens
 	}
-	return rows, err
+	return rows, nil
+}
+
+func checkedCacheTokenAdd(left, right int64) (int64, bool) {
+	if right > 0 && left > math.MaxInt64-right {
+		return 0, false
+	}
+	if right < 0 && left < math.MinInt64-right {
+		return 0, false
+	}
+	return left + right, true
 }
 
 // GetModelUsageTotals sums requests and tokens per model, including models

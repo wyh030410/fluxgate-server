@@ -1,6 +1,7 @@
 package model
 
 import (
+	"math"
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
@@ -8,6 +9,21 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 )
+
+func TestGetCacheTokenUsageByAccountRejectsDatabaseSumOverflow(t *testing.T) {
+	previousDB := DB
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&QuotaData{}))
+	DB = db
+	t.Cleanup(func() { DB = previousDB })
+	require.NoError(t, db.Create([]QuotaData{
+		{UserID: 1, CreatedAt: 1, CacheTokenDenominator: math.MaxInt64, CacheTokenStatsVersion: CacheTokenStatsVersionNormalizedInput},
+		{UserID: 1, CreatedAt: 2, CacheTokenDenominator: 1, CacheTokenStatsVersion: CacheTokenStatsVersionNormalizedInput},
+	}).Error)
+	_, err = GetCacheTokenUsageByAccount(0, 0)
+	require.ErrorIs(t, err, ErrCacheTokenUsageOverflow)
+}
 
 func TestCacheTokenStatsMixedBucketIsolatedAcrossWriteOrder(t *testing.T) {
 	previousDB := DB
