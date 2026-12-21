@@ -585,6 +585,13 @@ func inviteUser(inviterId int) error {
 }
 
 func (user *User) TransferAffQuotaToQuota(quota int) error {
+	return user.TransferAffQuotaToQuotaWithIsolation(quota, "")
+}
+
+// TransferAffQuotaToQuotaWithIsolation keeps the historical path unchanged
+// unless this database explicitly enables provenance isolation.  In that
+// mode a client retry key selects one durable server receipt.
+func (user *User) TransferAffQuotaToQuotaWithIsolation(quota int, idempotencyKey string) error {
 	// 检查quota是否小于最小额度
 	if float64(quota) < common.QuotaPerUnit {
 		return common.NewMessage("Minimum transfer quota is {{min}}!", map[string]any{"min": logger.FormatQuota(common.QuotaFromFloat(common.QuotaPerUnit))})
@@ -607,6 +614,20 @@ func (user *User) TransferAffQuotaToQuota(quota int) error {
 	if user.AffQuota < quota {
 		return common.NewMessage("Invitation quota is insufficient!")
 	}
+	if walletLedgerIsolationEnabled(tx) {
+		if idempotencyKey == "" {
+			return ErrWalletSourceInvalid
+		}
+		var existing WalletBusinessReceipt
+		if err := tx.Where("operator_id = ? AND operation = ? AND idempotency_key = ?", user.Id, "aff_transfer", idempotencyKey).First(&existing).Error; err == nil {
+			if existing.UserID != user.Id || existing.Quota != quota {
+				return ErrWalletSourceInvalid
+			}
+			return tx.Commit().Error
+		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+	}
 
 	// 更新用户额度
 	user.AffQuota -= quota
@@ -615,6 +636,15 @@ func (user *User) TransferAffQuotaToQuota(quota int) error {
 	// 保存用户状态
 	if err := tx.Save(user).Error; err != nil {
 		return err
+	}
+	if walletLedgerIsolationEnabled(tx) {
+		credential := "aff-transfer:" + strconv.Itoa(user.Id) + ":" + idempotencyKey
+		if err := RecordIsolatedWalletCredit(tx, user.Id, WalletSourcePlatformGrant, quota, credential, user.Id); err != nil {
+			return err
+		}
+		if err := tx.Create(&WalletBusinessReceipt{OperatorID: user.Id, Operation: "aff_transfer", IdempotencyKey: idempotencyKey, UserID: user.Id, Quota: quota, BeforeQuota: user.Quota - quota, AfterQuota: user.Quota, Reason: "affiliate quota transfer", SourceCredential: credential}).Error; err != nil {
+			return err
+		}
 	}
 
 	// 提交事务

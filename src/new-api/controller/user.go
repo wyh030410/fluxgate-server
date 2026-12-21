@@ -431,7 +431,7 @@ func TransferAffQuota(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
-	err = user.TransferAffQuotaToQuota(tran.Quota)
+	err = user.TransferAffQuotaToQuotaWithIsolation(tran.Quota, c.GetHeader("Idempotency-Key"))
 	var message *common.Message
 	if errors.As(err, &message) {
 		common.ApiError(c, err)
