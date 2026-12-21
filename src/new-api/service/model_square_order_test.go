@@ -167,6 +167,9 @@ func TestGetPublicCacheTokenStatsDisablingExportBypassesHotCache(t *testing.T) {
 	require.NoError(t, err)
 	require.Greater(t, queries, 0)
 	before := queries
+	_, err = GetPublicCacheTokenStats(now.Add(time.Second))
+	require.NoError(t, err)
+	assert.Equal(t, before, queries, "TTL hit must not query again")
 	common.DataExportEnabled = false
 	stats, err := GetPublicCacheTokenStats(now.Add(time.Second))
 	require.NoError(t, err)
