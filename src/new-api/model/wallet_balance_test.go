@@ -587,7 +587,7 @@ func TestWalletLedgerIsolationMigrationBusinessInterleaving(t *testing.T) {
 			expectedRecharge, expectedUnknown := 90, 0
 			if !tc.migrationFirst {
 				expectedQuota = 120
-				expectedRecharge, expectedUnknown = 0, 120
+				expectedRecharge, expectedUnknown = 20, 100
 			}
 			assert.Equal(t, expectedQuota, after.Quota)
 			assert.Equal(t, after.Quota, balance.PlatformRechargeQuota+balance.RechargeBonusQuota+balance.PlatformGrantQuota+balance.UnknownLegacyQuota)
@@ -625,7 +625,7 @@ func TestWalletLedgerIsolationMigrationBusinessInterleaving(t *testing.T) {
 			}
 			expectedDebitCount, expectedCreditCount := 1, 1
 			if !tc.migrationFirst {
-				expectedDebitCount, expectedCreditCount = 0, 0
+				expectedDebitCount, expectedCreditCount = 0, 1
 			}
 			assert.Equal(t, expectedDebitCount, debitCount)
 			assert.Equal(t, expectedCreditCount, creditCount)

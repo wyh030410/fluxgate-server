@@ -124,10 +124,24 @@ func creditTopUpWithLedger(tx *gorm.DB, topUp *TopUp, quota int, updates map[str
 	if topUp == nil {
 		return ErrTopUpNotFound
 	}
+	// Snapshot the pre-credit aggregate before changing users.quota.  Creating
+	// a balance after the legacy update would classify this very top-up as
+	// unknown_legacy and then add it to recharge again, breaking conservation.
+	var balance *WalletBalance
+	var err error
+	if walletLedgerIsolationEnabled(tx) {
+		balance, err = ensureWalletBalance(tx, topUp.UserId)
+		if err != nil {
+			return err
+		}
+	}
 	if err := creditTopUpQuota(tx, topUp.UserId, quota, updates); err != nil {
 		return err
 	}
-	return RecordIsolatedWalletCredit(tx, topUp.UserId, WalletSourcePlatformRecharge, quota, "topup:"+topUp.TradeNo, 0)
+	if balance == nil {
+		return nil
+	}
+	return recordWalletCredit(tx, balance, topUp.UserId, WalletSourcePlatformRecharge, quota, "topup:"+topUp.TradeNo, 0)
 }
 
 func (topUp *TopUp) Update() error {
