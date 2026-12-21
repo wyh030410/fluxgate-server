@@ -1,0 +1,19 @@
+{
+  "source": "F:/fluxgate-build-tmp/cutover-95/reports/phase1-production-topology-REDACTED.md",
+  "observed_at": "2026-12-21",
+  "production_candidate": {
+    "running_sub2api": "0.2.26 upstream image",
+    "repository_sub2api": "0.2.25 source",
+    "candidate_build": "build the checked-out source; do not label it 0.2.26 without provenance"
+  },
+  "current_owners": [
+    { "paths": ["/api/user/*", "/api/oauth/*", "/api/v1/desktop/*", "/api/pricing", "/api/status"], "owner": "new-api", "cutover": "no compatible Sub2API route" },
+    { "paths": ["/v1/*", "/pg/chat/completions", "/dashboard/billing/*"], "owner": "new-api relay", "cutover": "requires protocol and billing contract comparison" },
+    { "paths": ["/", "/models.html", "/docs.html", "/brand/*", "/download/*"], "owner": "nginx static", "cutover": "retain static rule" },
+    { "paths": ["/health", "/api/v1/*", "/v1/*"], "owner": "Sub2API admin/pool", "cutover": "not presently public fluxgate.tech owner" }
+  ],
+  "desktop_callback": {
+    "server_accepted": "http://127.0.0.1:<port>/callback",
+    "fluxgate_scheme": "client-side only; never configure it as a server callback"
+  }
+}

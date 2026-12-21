@@ -38,12 +38,17 @@ function targetUser(source) {
   };
 }
 
-function targetKey(source, userRef) {
+function targetKey(source, userRef, revoked) {
   const ref = sourceRef("token", source.id);
   const key = requiredString(source.key, "key", ref);
   const expiresAt = source.expired_time === -1 || source.expired_time === 0
     ? null
     : new Date(source.expired_time * 1000).toISOString();
+  const sourceExhausted = source.status === 4 || (source.status === active && source.unlimited_quota === false && source.remain_quota <= 0);
+  const sourceLimited = source.status === active && source.unlimited_quota === false && source.remain_quota > 0;
+  if (sourceLimited) {
+    return { source_ref: ref, user_ref: userRef, blocked: "source integer quota has no approved USD conversion" };
+  }
   return {
     source_ref: ref,
     user_ref: userRef,
@@ -51,7 +56,9 @@ function targetKey(source, userRef) {
     // include it in reports, errors, stdout, or reconciliation output.
     key,
     name: String(source.name ?? "legacy key").trim() || "legacy key",
-    status: source.status === active ? "active" : "disabled",
+    status: revoked ? "disabled" : sourceExhausted ? "quota_exhausted" : source.status === active ? "active" : "disabled",
+    quota_mode: source.status === active && source.unlimited_quota === true ? "unlimited" : sourceExhausted ? "exhausted" : "not_migrated",
+    ...(revoked ? { revocation_origin: "target" } : {}),
     expires_at: expiresAt,
     ip_whitelist: String(source.allow_ips ?? "").split(/[\n,]/).map((v) => v.trim()).filter(Boolean),
   };
@@ -62,8 +69,10 @@ export function buildImportPlan(snapshot, previousPlan = { users: [], keys: [] }
     throw new Error("snapshot must contain users and tokens arrays");
   }
   const previous = new Map([...previousPlan.users, ...previousPlan.keys].map((record) => [record.source_ref, record.fingerprint]));
+  const revoked = new Set(previousPlan.revoked ?? []);
   const users = [];
   const keys = [];
+  const blocked = [];
   const skipped = [];
   const userRefs = new Map();
 
@@ -78,13 +87,17 @@ export function buildImportPlan(snapshot, previousPlan = { users: [], keys: [] }
   for (const source of snapshot.tokens) {
     const userRef = userRefs.get(source.user_id);
     if (!userRef) throw new Error(`${sourceRef("token", source.id)}: owner is absent from snapshot`);
-    const converted = targetKey(source, userRef);
+    const converted = targetKey(source, userRef, revoked.has(sourceRef("token", source.id)));
+    if (converted.blocked) {
+      blocked.push(converted);
+      continue;
+    }
     const semantic = { ...converted, key: fingerprint(converted.key) };
     const record = { ...converted, fingerprint: fingerprint(semantic) };
     if (previous.get(record.source_ref) === record.fingerprint) skipped.push(record.source_ref);
     else keys.push(record);
   }
-  return { version: 1, users, keys, skipped, unmapped: [
+  return { version: 1, users, keys, blocked, skipped, unmapped: [
     "users.password: target authentication/session contract differs; require target password reset or SSO binding",
     "users.quota and tokens.remain_quota/used_quota: source integer quota unit has no verified USD conversion; do not infer balances or key limits",
     "tokens.group and model limits: source names require an approved target group/model mapping",

@@ -124,6 +124,9 @@ func TestAPIKeyAuthPreservesMigratedLegacyKeyStatus(t *testing.T) {
 		"fixture-migrated-disabled-key": {
 			ID: 702, UserID: user.ID, Key: "fixture-migrated-disabled-key", Status: service.StatusAPIKeyDisabled, User: user,
 		},
+		"fixture-migrated-exhausted-key": {
+			ID: 703, UserID: user.ID, Key: "fixture-migrated-exhausted-key", Status: service.StatusAPIKeyQuotaExhausted, User: user,
+		},
 	}
 	repo := &stubApiKeyRepo{getByKey: func(_ context.Context, key string) (*service.APIKey, error) {
 		apiKey, ok := keys[key]
@@ -140,6 +143,7 @@ func TestAPIKeyAuthPreservesMigratedLegacyKeyStatus(t *testing.T) {
 	for key, wantStatus := range map[string]int{
 		"fixture-migrated-active-key":   http.StatusOK,
 		"fixture-migrated-disabled-key": http.StatusUnauthorized,
+		"fixture-migrated-exhausted-key": http.StatusTooManyRequests,
 	} {
 		w := httptest.NewRecorder()
 		req := httptest.NewRequest(http.MethodGet, "/t", nil)
@@ -147,6 +151,29 @@ func TestAPIKeyAuthPreservesMigratedLegacyKeyStatus(t *testing.T) {
 		router.ServeHTTP(w, req)
 		require.Equal(t, wantStatus, w.Code, key)
 	}
+}
+
+func TestAPIKeyAuthRevokedLegacyKeyStaysRejectedAfterRollback(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	user := &service.User{ID: 72, Role: service.RoleUser, Status: service.StatusActive, Balance: 10}
+	// This models a target-side revoke recorded after cutover. Replaying an old
+	// source snapshot must import the revoked status, not the former active one.
+	apiKey := &service.APIKey{ID: 704, UserID: user.ID, Key: "fixture-revoked-legacy-key", Status: service.StatusAPIKeyDisabled, User: user}
+	repo := &stubApiKeyRepo{getByKey: func(_ context.Context, key string) (*service.APIKey, error) {
+		if key != apiKey.Key {
+			return nil, service.ErrAPIKeyNotFound
+		}
+		clone := *apiKey
+		userClone := *user
+		clone.User = &userClone
+		return &clone, nil
+	}}
+	router := newAuthTestRouter(service.NewAPIKeyService(repo, nil, nil, nil, nil, nil, &config.Config{}), nil, &config.Config{})
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/t", nil)
+	req.Header.Set("x-api-key", apiKey.Key)
+	router.ServeHTTP(w, req)
+	require.Equal(t, http.StatusUnauthorized, w.Code)
 }
 
 func TestSimpleModeBypassesQuotaCheck(t *testing.T) {

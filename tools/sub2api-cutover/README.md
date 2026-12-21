@@ -26,6 +26,12 @@ limits (need an approved target mapping). The source schema is
 `src/new-api/model/user.go` and `src/new-api/model/token.go`; target constraints
 are `src/sub2api/backend/ent/schema/user.go` and `api_key.go`.
 
+An explicitly unlimited source key becomes `quota_mode: unlimited`; an exhausted
+finite key becomes `quota_exhausted`, never unlimited. A finite positive source
+quota is placed in `blocked` until a USD conversion is approved. Persist target
+revocations as `previousPlan.revoked` source references: a rerun or source-side
+rollback cannot reactivate them.
+
 The Sub2API API-key middleware already rejects a disabled key before a request
 is handled; the existing focused test is
 `src/sub2api/backend/internal/server/middleware/api_key_auth_test.go`.
