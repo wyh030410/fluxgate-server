@@ -1137,6 +1137,49 @@ func TestRecalculate_NegativeDelta(t *testing.T) {
 	assert.Equal(t, preConsumed-actualQuota, log.Quota)
 }
 
+// Completion polling can redeliver the same cumulative task usage. The
+// persisted task quota, rather than the delivery attempt, is the settlement
+// baseline: 150 -> 200 charges 50 once; another 200 is a no-op; a later 150
+// restores exactly the same 50 to the funding source and token.
+func TestRecalculateTaskQuotaCumulativeUsageIsIdempotentAndRefundsDelta(t *testing.T) {
+	truncate(t)
+	ctx := context.Background()
+	const userID, tokenID, channelID = 1_901, 1_901, 1_901
+	const postReservationQuota, postReservationToken = 1_000, 1_000
+	seedUser(t, userID, postReservationQuota)
+	seedToken(t, tokenID, userID, "sk-task-cumulative", postReservationToken)
+	seedChannel(t, channelID)
+	seedChargedAccounting(t, userID, channelID, tokenID, 150, 1)
+	task := makeTask(userID, channelID, 150, tokenID, BillingSourceWallet, 0)
+	task.TaskID = "task-cumulative-150-200"
+	require.NoError(t, model.DB.Create(task).Error)
+
+	RecalculateTaskQuota(ctx, task, 200, common.NewMessage("cumulative usage reached 200"))
+	require.Equal(t, postReservationQuota-50, getUserQuota(t, userID))
+	require.Equal(t, postReservationToken-50, getTokenRemainQuota(t, tokenID))
+	used, requests := getUserUsageAccounting(t, userID)
+	require.Equal(t, 200, used)
+	require.Equal(t, 1, requests)
+	require.Equal(t, int64(200), getChannelUsedQuota(t, channelID))
+	require.Equal(t, int64(1), countLogs(t))
+
+	var retry model.Task
+	require.NoError(t, model.DB.First(&retry, task.ID).Error)
+	RecalculateTaskQuota(ctx, &retry, 200, common.NewMessage("duplicate cumulative delivery"))
+	require.Equal(t, postReservationQuota-50, getUserQuota(t, userID))
+	require.Equal(t, postReservationToken-50, getTokenRemainQuota(t, tokenID))
+	require.Equal(t, int64(1), countLogs(t))
+
+	RecalculateTaskQuota(ctx, &retry, 150, common.NewMessage("authorized usage corrected down"))
+	require.Equal(t, postReservationQuota, getUserQuota(t, userID))
+	require.Equal(t, postReservationToken, getTokenRemainQuota(t, tokenID))
+	used, requests = getUserUsageAccounting(t, userID)
+	require.Equal(t, 150, used)
+	require.Equal(t, 1, requests)
+	require.Equal(t, int64(150), getChannelUsedQuota(t, channelID))
+	require.Equal(t, int64(2), countLogs(t))
+}
+
 func TestRecalculate_ZeroDelta(t *testing.T) {
 	truncate(t)
 	ctx := context.Background()
