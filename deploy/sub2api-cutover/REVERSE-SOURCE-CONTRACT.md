@@ -1,0 +1,142 @@
+# 反向追平工具的源端读取契约（release → gateway）
+
+这份契约是 release 对 gateway 反向追平工具（`GATE_REVERSE_TOOL`）的要求，用于回滚后半段（README §5.2）：T 开放后有业务写入时，由工具把 T 的变化写回 N-old，再由 rollback.sh 独立逐户对账。
+- 文中只有表名、视图、列名、角色名和环境变量名，**没有任何值**。
+- 视图和角色只在隔离演练里创建。生产库建视图和角色要等所有者批准（README §9 第 18 项）。
+- 视图定义：
+  - T 侧：[sql/reverse-source-t.sql](sql/reverse-source-t.sql)
+  - N-old 侧：[sql/reverse-source-nold.sql](sql/reverse-source-nold.sql)
+- 两份都在隔离演练库上执行通过，记录在 REHEARSAL.md §2。
+
+## 1. 只读源
+
+| 一侧 | 库 | 工具读的对象（schema `cutover_ro`） | 角色 | 权限 |
+|---|---|---|---|---|
+| T（读） | T 的 sub2api 库 | `t_users`、`t_keys`、`t_usage`、`t_user_subscriptions`、`t_user_allowed_groups`、`t_user_platform_quotas` | `cutover_reverse_ro` | 只有 `cutover_ro` 的 USAGE 和视图的 SELECT；public 下的表全部收回；角色默认 `default_transaction_read_only=on`。演练实测：读 `public.users` 被拒；`SET default_transaction_read_only=off` 后再 `BEGIN READ WRITE` 写 public 表，仍然报 permission denied |
+| N-old（读） | N-old 的 new-api 库 | `n_users`、`n_tokens`、`n_reverse_logs` | `cutover_reverse_ro` | 同上，只读视图 |
+| N-old（写） | 同上 | public 的 `users`、`tokens`、`logs` | `cutover_reverse_writer` | 视图的 SELECT；`users`、`tokens`、`logs` 的 SELECT、INSERT、UPDATE；这三张表序列的 USAGE。没有 DELETE，也不能读写其他表（实测读 `top_ups` 被拒） |
+
+- 工具**自己**通过这两个角色读取两侧，不再由 release 交给它 JSON（源端独立读取）。
+- 工具不连接 S-old，也不写 T。
+- 导入工具读取 N-old 时，可以复用 `cutover_reverse_ro` 的同类角色（L11）。
+
+视图要点（完整定义见 SQL 文件）：
+
+| 视图 | 列 |
+|---|---|
+| `t_users` | `t_user_id`、`n_user_id`、`user_ref`、`role`、`email`、`username`、`enabled`、`deleted`、`balance_units`、`password_hash_if_changed`、`concurrency`、`rpm_limit` |
+| `t_keys` | `t_key_id`、`t_user_id`、`n_token_id`、`key_value`、`key_format`（`sk` 或 `custom`）、`enabled`、`deleted`、`expires_epoch`、`quota_mode`、`remain_units`、`group_name`、`ip_allow`、`ip_block`、`rate_limit_5h`、`rate_limit_1d`、`rate_limit_7d` |
+| `t_usage` | `request_id`、`t_user_id`、`t_key_id`、`model`、`input_tokens`、`output_tokens`、`cost_units`、`stream`、`created_epoch`（只含 T 自己的请求，不含 `s2a-old:` 历史） |
+| `t_user_subscriptions` | `t_user_id`、`group_name`、`status`、`starts_epoch`、`expires_epoch`、`deleted` |
+| `t_user_allowed_groups` | `t_user_id`、`group_name` |
+| `t_user_platform_quotas` | `t_user_id`、`platform`、`daily_limit_usd`、`weekly_limit_usd`、`monthly_limit_usd` |
+| `n_users` | `n_user_id`、`user_ref`、`role`、`email`、`username`、`enabled`、`deleted`、`balance_units`、`quota`、`aff_quota`、`used_quota`、`user_group` |
+| `n_tokens` | `n_token_id`、`n_user_id`、`key_value`、`enabled`、`deleted`、`status`、`expires_epoch`、`quota_mode`、`remain_units`、`group_name`（为空时取用户的分组）、`token_group`、`ip_allow`、`model_limits_enabled`、`model_limits` |
+| `n_reverse_logs` | `request_id`、`n_user_id`、`n_token_id`、`cost_units`、`created_epoch`（只含 `reverse:` 前缀的消费日志） |
+
+## 2. 稳定关联
+
+| 对象 | 关联键 | 来源 |
+|---|---|---|
+| 用户 | `user_ref` | 导入的客户：`n:<N-old users.id>`。T 侧先查导入回执 `cutover_import_receipts`（`entity_type='user'`、`target_id`），没有回执时取 `users.notes` 的 `new-api:<id>`（演练替身的写法）。T 上新注册的客户：`t:<T users.id>`，在 N-old 建成用户名 `t2a-<T users.id>`，N-old 侧的 `user_ref` 由这个用户名还原。**不用 e-mail 作关联键**：e-mail 可能为空（gateway 迁移 253 允许空 e-mail），在 T 上也可能被改 |
+| key | key 的规范值 `key_value` | 规范值是 T 上的 key 去掉开头的 `sk-`，非 `sk-` 格式的自定义 key 原样保留（`key_format=custom`）。N-old 的 `tokens.key` 本来就不带 `sk-`，所以两侧规范值相同。导入的 key 另有 `n_token_id`：T 侧先查回执（`entity_type` 为 `key` 或 `token`），没有回执时取 `api_keys.name` 的 `new-api:<id> ` 前缀。T 上新建的 key 按规范值在 N-old 插入一次；`tokens.key` 有唯一约束，这一点就是幂等键 |
+| 分组 | 分组名 | T 的 `groups.name` 等于 N-old 的分组字符串。N-old token 的分组为空时，取该用户的 `users.group` |
+| 订阅 | 无映射 | T 的订阅按分组和时间窗计（`user_subscriptions.group_id`），N-old 的订阅按套餐和额度计（`user_subscriptions.plan_id`、`amount_total`），两边结构不同，也没有批准的换算。在 gateway 给出映射并经所有者批准以前，按第 3 节「只在一侧存在」处理 |
+| T 的请求 | `reverse:<T usage_logs.request_id>` | 写入 N-old `logs.request_id`，每个 T 请求只写一次 |
+| 导入时写进 T 的来源前缀 | — | 用户：`users.notes = 'new-api:<id>'`（演练替身），或者回执表（gateway 导入工具）。key：`api_keys.name = 'new-api:<id> <原名>'`（替身），或者回执表。S-old 历史用量：`request_id = 's2a-old:<id>'`。导入后没改过的密码：`password_hash` 以 `!imported` 开头（替身），或等于 `cutover-login-disabled`（gateway 导入工具） |
+
+## 3. N3 字段：两侧列名与换算
+
+单位：N-old 的额度是整数，500000 = $1；T 的金额是美元小数。换算统一用 `round(美元 * 500000)`。
+
+| 字段（覆盖声明名） | T 侧 | N-old 侧 | 怎么核对 |
+|---|---|---|---|
+| `user_balance` | `round(users.balance * 500000)` | `users.quota + users.aff_quota` | 两侧逐户相等 |
+| `user_status` | `status='active'` 为启用，其余都算停用 | `status=1` 为启用，其余都算停用 | 两侧逐户相等 |
+| `user_password` | `password_hash`，在 T 上改过时才有值 | `users.password`（bcrypt） | T 上改过就相等；没改过时 N-old 保持原值 |
+| `user_email` | `email` | `email`（导入时由用户名生成的 `@import.invalid` 地址不写回） | 工具负责写回 |
+| `user_deletion` | `deleted_at` | `deleted_at` | 被删除的客户不出现在逐户账本里 |
+| `user_registration` | 没有回执、也没有 `new-api:` 前缀的 role=user 客户 | 用户名 `t2a-<T id>` | 两侧都出现在逐户账本里 |
+| `usage_charges` | `t_usage.cost_units`，按用户求和、计行数 | `logs`（`type=2`，`request_id='reverse:<…>'`，`quota=cost_units`）；`users.used_quota` 和 `tokens.used_quota` 增加同样的数 | 每户的扣费和行数等于 N-old 自封存以来的变化 |
+| `key_value` | `key_value`（含 `custom`） | `tokens.key` | 每户启用中的 key 集合相同 |
+| `key_revocation` | `enabled=false`（停用或删除） | `status<>1` 或 `deleted_at` 非空 | 同上：被吊销的 key 在 N-old 也必须离开启用集合 |
+| `key_expiry` | `expires_at`；空值表示永不过期，记作 -1 | `expired_time`；-1 表示永不过期，其余是 Unix 秒。**0 不是「永不过期」**，而是 1970-01-01，即已过期，工具不得把空值写成 0 | 每把启用 key 的值相等 |
+| `key_quota` | `quota=0` 表示不限额；否则剩余额度 = `round((quota - quota_used) * 500000)`，最小 0 | `unlimited_quota=true`；否则看 `remain_quota` | 不限额对不限额；限额时剩余额度相等。收紧（T 上调低）必须写回 |
+| `key_group` | `group_name` | `group_name`（token 的分组为空时取用户的分组） | 相等 |
+| `key_ip_allowlist` | `ip_whitelist`（JSON 数组），排序后用逗号连接 | `allow_ips`（按换行分隔）；去掉空格和逗号，排序后用逗号连接 | 相等 |
+| `key_limits_t_only` | `ip_blacklist`、`rate_limit_5h`、`rate_limit_1d`、`rate_limit_7d` | 无 | **只在 T 侧存在**：必须和开放时一样（新建的 key 必须是 0 和空）。T 上改过就拒绝回滚 |
+| `key_model_limits` | 无（T 按分组限模型） | `model_limits_enabled`、`model_limits` | **只在 N-old 侧存在**：工具不得修改，追平前后逐把相等；工具新建的 key 不带模型限制 |
+| `user_group` | 只有专属分组授权 `user_allowed_groups`，用户本身没有分组 | `users.group` | 两侧无映射：T 的授权必须和开放时一样，N-old 的 `users.group` 不得被工具修改 |
+| `user_concurrency` | `users.concurrency` | 无 | 只在 T 侧存在：和开放时一样。T 上新注册的客户必须等于 T 设置 `default_concurrency`（没有设置时为 5） |
+| `user_rpm` | `users.rpm_limit`（0 表示不限） | 无 | 同上，新注册的客户等于 `default_user_rpm_limit`（没有设置时为 0） |
+| `user_subscriptions` | `t_user_subscriptions` | `user_subscriptions`（套餐制） | 两侧无映射：T 必须和开放时一样（新注册的客户没有订阅），N-old 不得被工具修改 |
+| `user_platform_quotas` | `t_user_platform_quotas` | 无 | 只在 T 侧存在：和开放时一样 |
+| `source_reader` | — | — | 工具自己通过第 1 节的角色和视图读取两侧，不依赖 release 交给它的文件 |
+
+- 「只在一侧存在」的字段，工具同样要声明覆盖。声明的意思是：工具会检查这些字段，T 侧有变化时以退出码 3 拒绝；N-old 侧的这些字段不写。
+- rollback.sh 也会独立核对这些字段，用的是开放时的逐户快照 `t-open-fixed.txt` 和追平前后的 N-old 快照。
+
+## 4. rollback.sh 的调用约定
+
+调用顺序（`rollback.sh` 的 `reverse_catchup`，状态 `new_frozen`，T 和 N-old 的应用都已停止）：
+
+1. **覆盖声明**：`"$PIN_REVERSE_TOOL_PATH" capabilities`
+   - 输出每行一个 `covers=<字段名>`，字段名取第 3 节第一列，共 21 个。
+   - 退出码 0。
+   - 少声明任何一个字段、命令不存在，或退出码不是 0，rollback.sh 都会拒绝（退出码 3），在日志里列出缺了哪些字段，状态保持 `new_frozen`，N-old 不开放写入。
+2. **追平**：`"$PIN_REVERSE_TOOL_PATH" catch-up --state "$STATE_DIR"`，带下面的环境变量。
+3. rollback.sh 独立做逐户对账（第 3 节），对账通过后才继续回滚。
+
+传给工具的环境变量（只有变量名，值不进仓库，也不进日志）：
+
+| 变量 | 内容 |
+|---|---|
+| `REVERSE_T_DSN` | T 的连接串，角色 `cutover_reverse_ro` |
+| `REVERSE_NOLD_DSN` | N-old 的连接串，角色 `cutover_reverse_writer` |
+| `REVERSE_HANDOVER_ID` | `handover.record` 里的 `handover_id` |
+| `REVERSE_SOURCE_INSTANCE` | 固定为 `fluxgate-sub2api-t`（gateway 表里的 `source_instance`） |
+| `REVERSE_STATE_DIR` | 状态目录（只读使用） |
+| `REVERSE_OUT_DIR` | 工具的输出目录 `$STATE_DIR/reverse/`，权限 0700；写预映像和摘要 |
+| `REVERSE_OPEN_AT` | T 开放时刻（UTC，ISO 8601） |
+| `REVERSE_T_OPEN_WATERMARK` | `t-open-watermark.txt` 的路径 |
+| `REVERSE_T_FINAL_WATERMARK` | `t-final-watermark.txt` 的路径（T 封存后的水位） |
+| `REVERSE_T_OPEN_FIXED` | `t-open-fixed.txt` 的路径（开放时只在 T 侧存在的字段的逐户快照，§3） |
+| `REVERSE_NOLD_SEALED_WATERMARK` | `newapi-sealed.txt` 的路径 |
+
+- 两个连接串放在 `PIN_REVERSE_ENV_FILE` 指向的文件里，权限 0600。rollback.sh 只把它导入工具进程的环境，不打印。
+- 演练替身另外使用 `DOCKER`、`NEWAPI_PG`、`T_PG`（经 `docker exec` 连接），这些变量只在演练里用。
+
+退出码：
+
+| 码 | 含义 | rollback.sh 的处理 |
+|---|---|---|
+| 0 | 全部写入，工具自己的核对没有差异。重跑时没有任何变化，也返回 0，并输出 `changed=0` | 继续做独立逐户对账 |
+| 1 | 出错，事务已回滚，什么都没写 | 退出码 1，状态保持 `new_frozen` |
+| 2 | 参数错误 | 退出码 1，状态保持 `new_frozen` |
+| 3 | 拒绝：遇到不支持的映射，或者 T 上改了只在 T 侧存在的字段；什么都没写 | 退出码 3（拒绝），状态保持 `new_frozen` |
+| 4 | 写入后工具自己核对出差异，事务已回滚 | 退出码 1，状态保持 `new_frozen` |
+
+输出格式：只有标识符，没有 key、密码、e-mail 或金额明细。
+- stdout 和 `$REVERSE_OUT_DIR/summary.env` 每行一个 `键=值`：
+  - `handover_id=`、`reverse_users=`、`reverse_keys=`、`reverse_charges=`、`changed=`
+  - 每个声明覆盖的字段一行 `covers=<名>`
+- 拒绝或出现差异时，每条输出 `account=<user_ref> field=<字段名> reason=<短语>`。
+
+幂等：
+- 写 N-old 全程只用**一个事务**。
+- 第一次运行先把每户追平前的 `used_quota` 和 `quota` 写进 `$REVERSE_OUT_DIR/pre-image.tsv`（先写临时文件再改名），以后每次重跑都用这份预映像，按绝对值写入。
+- 插入的幂等键：
+  - 用户：`t2a-<T id>`
+  - key：规范值
+  - 消费日志：`reverse:<T request_id>`
+- 中途被杀以后重跑，结果和只跑一次相同。
+- rollback.sh 在第一次追平之前保存 N-old 的逐户账本（`reverse-n-before.txt`），重跑时沿用。
+
+## 5. 与 gateway 现有候选的对照（截至 c306a8d）
+
+见 REHEARSAL.md §2 的反向工具一节。要点：
+- 候选的命令是 `cutover-replay <reverse-replay|reconcile> <restricted.json>`，只用 `CUTOVER_TARGET_DSN`。
+- 它只读写自己的 `cutover_*` 表，不读 T，也不写 N-old 的 `users`、`tokens`、`logs`。
+- 它没有 `capabilities` 命令，也没有 `catch-up --state`。
+- N3-RELEASE.md 写的输入字段名是 snake_case，但 Go 结构体没有 json 标签：用文档的写法运行时，bcb09c0 返回「lacks stable source identity」。
+- 接入前这些都要补齐，或者按本契约改。
