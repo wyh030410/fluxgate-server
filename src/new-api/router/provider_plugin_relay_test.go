@@ -115,6 +115,12 @@ type relayHarness struct {
 	active   atomic.Int64
 }
 
+// External MySQL/PostgreSQL fixtures reuse one database for the complete
+// named test group. Give each harness a non-empty, process-unique affiliate
+// code because those engines enforce the users.aff_code unique index for the
+// empty string as well.
+var relayHarnessSequence atomic.Int64
+
 // waitIdle waits for the gateway's handlers and the background work they
 // started, such as a refund, to finish: a client may read a whole reply
 // before its handler settled the bill.
@@ -146,7 +152,8 @@ func newRelayHarness(t *testing.T) *relayHarness {
 	// Relay accounting cases assert post-request wallet reconciliation.  Keep
 	// that contract explicit now that production defaults to absorbing an
 	// undercharge unless the account opted in before the request.
-	user := model.User{Username: "provider-relay", Status: common.UserStatusEnabled, Group: "default", Quota: 100_000_000}
+	sequence := relayHarnessSequence.Add(1)
+	user := model.User{Username: fmt.Sprintf("provider-relay-%d", sequence), AffCode: fmt.Sprintf("relay-%d", sequence), Status: common.UserStatusEnabled, Group: "default", Quota: 100_000_000}
 	user.SetSetting(dto.UserSetting{ChargeUnderestimatedUsage: true})
 	require.NoError(t, model.DB.Create(&user).Error)
 	token := model.Token{UserId: user.Id, Key: relayTestToken, Status: common.TokenStatusEnabled, ExpiredTime: -1, RemainQuota: 100_000_000, Group: "default"}
