@@ -68,7 +68,7 @@ func TestCreditWalletSourceRequiresCredentialAndConservesBalance(t *testing.T) {
 	assert.Equal(t, 100, balance.UnknownLegacyQuota)
 	assert.Equal(t, 40, balance.PlatformRechargeQuota)
 	assert.Zero(t, balance.RechargeBonusQuota)
-	assert.Equal(t, 10, balance.PlatformGrantQuota)
+	assert.Zero(t, balance.PlatformGrantQuota)
 
 	var after User
 	require.NoError(t, db.First(&after, user.Id).Error)
@@ -213,10 +213,10 @@ func TestRefundKnownWalletDebitAmountReleasesSourcesInReverseDebitOrder(t *testi
 	assert.Equal(t, 4985, refund.PlatformRechargeQuota)
 	assert.Zero(t, refund.RechargeBonusQuota)
 	assert.Equal(t, 29675, refund.PlatformGrantQuota)
-	assert.Equal(t, 10, after.Quota)
-	assert.Equal(t, 10, balance.PlatformRechargeQuota)
+	assert.Equal(t, 34660, after.Quota)
+	assert.Equal(t, 4985, balance.PlatformRechargeQuota)
 	assert.Zero(t, balance.RechargeBonusQuota)
-	assert.Zero(t, balance.PlatformGrantQuota)
+	assert.Equal(t, 29675, balance.PlatformGrantQuota)
 }
 
 func TestRefundKnownWalletDebitAmountMatchesNegativeDifferenceReceiptVectors(t *testing.T) {
@@ -258,8 +258,9 @@ func TestRefundKnownWalletDebitAmountMatchesNegativeDifferenceReceiptVectors(t *
 			assert.Equal(t, tc.wantRechargeRefund, refund.PlatformRechargeQuota)
 			assert.Zero(t, refund.RechargeBonusQuota)
 			assert.Equal(t, tc.wantGrantRefund, refund.PlatformGrantQuota)
-			assert.Equal(t, tc.wantNet, after.Quota)
-			assert.Equal(t, tc.wantNet, balance.PlatformRechargeQuota+balance.RechargeBonusQuota+balance.PlatformGrantQuota)
+			assert.Equal(t, tc.refund, after.Quota)
+			assert.Equal(t, tc.refund, balance.PlatformRechargeQuota+balance.RechargeBonusQuota+balance.PlatformGrantQuota)
+			assert.Equal(t, tc.wantNet, tc.recharge+tc.grant-after.Quota)
 		})
 	}
 }

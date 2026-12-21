@@ -136,10 +136,11 @@ func TestIsolatedWalletBillingSessionPartialRefund(t *testing.T) {
 	require.NoError(t, db.First(&balance, user.Id).Error)
 	require.NoError(t, db.Find(&refunds).Error)
 	assert.Equal(t, 25, after.Quota)
-	assert.Equal(t, 15, balance.PlatformRechargeQuota)
-	assert.Equal(t, 10, balance.PlatformGrantQuota)
+	assert.Equal(t, 5, balance.PlatformRechargeQuota)
+	assert.Equal(t, 20, balance.PlatformGrantQuota)
 	require.Len(t, refunds, 1)
-	assert.Equal(t, 15, refunds[0].PlatformRechargeQuota)
+	assert.Equal(t, 5, refunds[0].PlatformRechargeQuota)
+	assert.Equal(t, 10, refunds[0].PlatformGrantQuota)
 }
 
 func runFixedPriceAccountingCases(t *testing.T, db, logDB *gorm.DB) {

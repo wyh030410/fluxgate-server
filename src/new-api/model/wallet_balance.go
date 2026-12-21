@@ -313,7 +313,11 @@ func RebuildLegacyWalletBalances(db *gorm.DB, batchID string, evidence []LegacyW
 		}
 
 		var users []User
-		if err := tx.Select("id", "quota").Find(&users).Error; err != nil {
+		// The reconstruction writes source buckets derived from users.quota.  Lock
+		// the same user rows that normal credits/debits lock before taking that
+		// snapshot, otherwise a new batch can overwrite a concurrently committed
+		// online source update with stale evidence.
+		if err := lockForUpdate(tx).Select("id", "quota").Find(&users).Error; err != nil {
 			return err
 		}
 		var rows []WalletBalanceMigrationEvidence
