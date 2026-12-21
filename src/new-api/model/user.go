@@ -678,7 +678,13 @@ func (user *User) Insert(inviterId int) error {
 			if err := user.prepareForInsert(tx); err != nil {
 				return err
 			}
-			user.Quota = common.QuotaForNewUser
+			initialQuota := common.QuotaForNewUser
+			user.Quota = initialQuota
+			inviteeQuota := 0
+			if inviterId != 0 && operation_setting.IsPaymentComplianceConfirmed() && common.QuotaForInvitee > 0 {
+				inviteeQuota = common.QuotaForInvitee
+				user.Quota += inviteeQuota
+			}
 			user.AffCode = common.GetRandomString(4)
 
 			// 初始化用户设置，包括默认的边栏配置
@@ -691,7 +697,13 @@ func (user *User) Insert(inviterId int) error {
 			if err := tx.Create(user).Error; err != nil {
 				return err
 			}
-			return RecordIsolatedWalletInitial(tx, user.Id, user.Quota, "registration:"+strconv.Itoa(user.Id))
+			if err := RecordIsolatedWalletInitial(tx, user.Id, initialQuota, "registration:"+strconv.Itoa(user.Id)); err != nil {
+				return err
+			}
+			if inviteeQuota > 0 {
+				return RecordIsolatedWalletCredit(tx, user.Id, WalletSourcePlatformGrant, inviteeQuota, "invitee:"+strconv.Itoa(user.Id)+":inviter:"+strconv.Itoa(inviterId), 0)
+			}
+			return nil
 		})
 	}); err != nil {
 		return err
@@ -722,7 +734,6 @@ func (user *User) finishInsert(inviterId int) {
 	}
 	if inviterId != 0 && operation_setting.IsPaymentComplianceConfirmed() {
 		if common.QuotaForInvitee > 0 {
-			_ = IncreaseUserQuota(user.Id, common.QuotaForInvitee, true)
 			RecordLog(user.Id, LogTypeSystem, common.NewMessage("Invitation code bonus {{quota}}", map[string]any{"quota": logger.FormatQuota(common.QuotaForInvitee)}))
 		}
 		if common.QuotaForInviter > 0 {
@@ -745,7 +756,13 @@ func (user *User) InsertWithTx(tx *gorm.DB, inviterId int) error {
 		if err := user.prepareForInsert(tx); err != nil {
 			return err
 		}
-		user.Quota = common.QuotaForNewUser
+		initialQuota := common.QuotaForNewUser
+		user.Quota = initialQuota
+		inviteeQuota := 0
+		if inviterId != 0 && operation_setting.IsPaymentComplianceConfirmed() && common.QuotaForInvitee > 0 {
+			inviteeQuota = common.QuotaForInvitee
+			user.Quota += inviteeQuota
+		}
 		user.AffCode = common.GetRandomString(4)
 
 		// 初始化用户设置
@@ -757,7 +774,13 @@ func (user *User) InsertWithTx(tx *gorm.DB, inviterId int) error {
 		if err := tx.Create(user).Error; err != nil {
 			return err
 		}
-		return RecordIsolatedWalletInitial(tx, user.Id, user.Quota, "registration:"+strconv.Itoa(user.Id))
+		if err := RecordIsolatedWalletInitial(tx, user.Id, initialQuota, "registration:"+strconv.Itoa(user.Id)); err != nil {
+			return err
+		}
+		if inviteeQuota > 0 {
+			return RecordIsolatedWalletCredit(tx, user.Id, WalletSourcePlatformGrant, inviteeQuota, "invitee:"+strconv.Itoa(user.Id)+":inviter:"+strconv.Itoa(inviterId), 0)
+		}
+		return nil
 	})
 }
 
@@ -782,7 +805,6 @@ func (user *User) FinalizeOAuthUserCreation(inviterId int) {
 	}
 	if inviterId != 0 && operation_setting.IsPaymentComplianceConfirmed() {
 		if common.QuotaForInvitee > 0 {
-			_ = IncreaseUserQuota(user.Id, common.QuotaForInvitee, true)
 			RecordLog(user.Id, LogTypeSystem, common.NewMessage("Invitation code bonus {{quota}}", map[string]any{"quota": logger.FormatQuota(common.QuotaForInvitee)}))
 		}
 		if common.QuotaForInviter > 0 {
