@@ -76,6 +76,28 @@ type InMemoryRateLimiter struct {
 	reservations       map[string]int
 	mutex              sync.Mutex
 	expirationDuration time.Duration
+	now                func() time.Time
+}
+
+// SetClockForTesting makes sliding-window boundaries deterministic for a
+// single limiter.  Production callers leave the clock unset and use time.Now.
+func (l *InMemoryRateLimiter) SetClockForTesting(clock func() time.Time) func() {
+	l.mutex.Lock()
+	previous := l.now
+	l.now = clock
+	l.mutex.Unlock()
+	return func() {
+		l.mutex.Lock()
+		l.now = previous
+		l.mutex.Unlock()
+	}
+}
+
+func (l *InMemoryRateLimiter) currentTime() time.Time {
+	if l.now != nil {
+		return l.now()
+	}
+	return time.Now()
 }
 
 // Init initializes the limiter once. Repeated calls leave the first configuration unchanged.
@@ -153,7 +175,7 @@ func (l *InMemoryRateLimiter) Request(key string, maxRequestNum int, duration in
 	l.mutex.Lock()
 	defer l.mutex.Unlock()
 
-	now := time.Now()
+	now := l.currentTime()
 	entry := l.touchEntry(key, now)
 	entry.requests.removeExpired(now.Unix(), duration)
 
@@ -179,7 +201,7 @@ func (l *InMemoryRateLimiter) Reserve(key string, maxRequests int, duration int6
 	l.mutex.Lock()
 	defer l.mutex.Unlock()
 
-	now := time.Now()
+	now := l.currentTime()
 	entry := l.touchEntry(key, now)
 	entry.requests.removeExpired(now.Unix(), duration)
 	if entry.requests.length+l.reservations[key] >= maxRequests {
@@ -204,7 +226,7 @@ func (r *RateLimitReservation) Complete(success bool) {
 			delete(l.reservations, r.key)
 		}
 		if success {
-			now := time.Now()
+			now := l.currentTime()
 			l.touchEntry(r.key, now).requests.append(now.Unix())
 		}
 	})

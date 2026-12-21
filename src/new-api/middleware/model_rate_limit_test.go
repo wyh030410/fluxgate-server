@@ -79,6 +79,26 @@ func TestModelRateLimitStreamFailuresDoNotConsumeSuccessLimit(t *testing.T) {
 	}
 }
 
+func TestModelMemoryRateLimitReleasesOnlyExpiredSlot(t *testing.T) {
+	require.NoError(t, i18n.Init())
+	base := time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
+	now := base
+	restore := inMemoryRateLimiter.SetClockForTesting(func() time.Time { return now })
+	t.Cleanup(restore)
+	subject := "clock-boundary-" + strconv.Itoa(7200000+int(modelRateLimitTestUsers.Add(1)))
+	router := gin.New()
+	router.GET("/", memoryRateLimitHandler(subject, 60, 0, 2), func(c *gin.Context) { c.Status(http.StatusOK) })
+
+	assert.Equal(t, http.StatusOK, performRateLimitRequest(router, "/", "127.0.0.1:1000").Code)
+	now = now.Add(time.Second)
+	assert.Equal(t, http.StatusOK, performRateLimitRequest(router, "/", "127.0.0.1:1000").Code)
+	now = base.Add(59 * time.Second)
+	assert.Equal(t, http.StatusTooManyRequests, performRateLimitRequest(router, "/", "127.0.0.1:1000").Code)
+	now = base.Add(60 * time.Second)
+	assert.Equal(t, http.StatusOK, performRateLimitRequest(router, "/", "127.0.0.1:1000").Code, "only the earliest request expires at the 60-second boundary")
+	assert.Equal(t, http.StatusTooManyRequests, performRateLimitRequest(router, "/", "127.0.0.1:1000").Code, "the second request is still inside the window")
+}
+
 func TestModelMemoryRateLimitReservesConcurrentSuccessAdmission(t *testing.T) {
 	require.NoError(t, i18n.Init())
 	subject := strconv.Itoa(7200000 + int(modelRateLimitTestUsers.Add(1)))
