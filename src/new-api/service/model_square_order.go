@@ -2,7 +2,6 @@ package service
 
 import (
 	"cmp"
-	"math"
 	"math/big"
 	"slices"
 	"strings"
@@ -75,37 +74,19 @@ func GetPublicCacheTokenStats(now time.Time) (PublicCacheTokenStats, error) {
 		cachePublicCacheTokenStats(stats, now, setting, true)
 		return stats, nil
 	}
-	var total model.CacheTokenUsageTotal
+	total, err := model.GetCacheTokenUsageTotal(start, end)
+	if err != nil {
+		cachePublicCacheTokenStats(stats, now, setting, true)
+		return stats, nil
+	}
 	positiveAccounts := make([]model.CacheTokenUsageByAccount, 0, len(accounts))
 	invalidAccount := false
 	for _, account := range accounts {
-		var ok bool
-		if total.TokenUsed, ok = checkedPublicCacheTokenAdd(total.TokenUsed, account.TokenUsed); !ok {
-			cachePublicCacheTokenStats(stats, now, setting, true)
-			return stats, nil
-		}
-		if total.CacheReadTokens, ok = checkedPublicCacheTokenAdd(total.CacheReadTokens, account.CacheReadTokens); !ok {
-			cachePublicCacheTokenStats(stats, now, setting, true)
-			return stats, nil
-		}
-		if account.Version != model.CacheTokenStatsVersionNormalizedInput {
-			total.Reliable = false
-		}
 		if account.UserID > 0 && account.TokenUsed > 0 {
 			positiveAccounts = append(positiveAccounts, account)
 		} else if account.UserID <= 0 && account.TokenUsed > 0 {
 			invalidAccount = true
 		}
-	}
-	if len(accounts) > 0 && total.TokenUsed >= total.CacheReadTokens {
-		allV1 := true
-		for _, account := range accounts {
-			if account.Version != model.CacheTokenStatsVersionNormalizedInput {
-				allV1 = false
-				break
-			}
-		}
-		total.Reliable = allV1
 	}
 	if invalidAccount || !total.Reliable || total.TokenUsed <= 0 || len(positiveAccounts) < setting.MinAccounts || !accountsMeetPublicCacheTokenStatsPolicy(positiveAccounts, total.TokenUsed, setting.MaxAccountContributionPercent) {
 		stats.Available = false
@@ -124,16 +105,6 @@ func cachePublicCacheTokenStats(stats PublicCacheTokenStats, now time.Time, sett
 	publicCacheTokenStatsCache.minAccounts = setting.MinAccounts
 	publicCacheTokenStatsCache.maxContributionPercent = setting.MaxAccountContributionPercent
 	publicCacheTokenStatsCache.queryFailed = queryFailed
-}
-
-func checkedPublicCacheTokenAdd(left, right int64) (int64, bool) {
-	if right > 0 && left > math.MaxInt64-right {
-		return 0, false
-	}
-	if right < 0 && left < math.MinInt64-right {
-		return 0, false
-	}
-	return left + right, true
 }
 
 func accountsMeetPublicCacheTokenStatsPolicy(accounts []model.CacheTokenUsageByAccount, total int64, maxPercent int) bool {
