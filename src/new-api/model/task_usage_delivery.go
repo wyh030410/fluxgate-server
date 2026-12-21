@@ -33,6 +33,10 @@ type TaskUsageDeliveryParams struct {
 // transaction boundaries. Production leaves it nil.
 var taskUsageDeliveryAfterInsert func() error
 
+// taskUsageDeliveryBeforeClear is test-only fault injection for the final
+// recovery-marker update. Production leaves it nil.
+var taskUsageDeliveryBeforeClear func() error
+
 // DeliverTaskUsage records a task contribution at most once. The receipt and
 // quota_data row share DB and one transaction, so a failure cannot leave only
 // one of them committed. A duplicate logical task is a successful no-op.
@@ -120,6 +124,11 @@ func DeliverPendingTerminalUsage(taskID int64, params TaskUsageDeliveryParams) e
 		}
 		if err := DeliverTaskUsageTx(tx, params); err != nil {
 			return err
+		}
+		if taskUsageDeliveryBeforeClear != nil {
+			if err := taskUsageDeliveryBeforeClear(); err != nil {
+				return err
+			}
 		}
 		task.PrivateData.TerminalUsagePending = false
 		task.PrivateData.TerminalUsage = nil

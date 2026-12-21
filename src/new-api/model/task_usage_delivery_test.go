@@ -5,6 +5,7 @@ import (
 	"sync"
 	"testing"
 
+	commonRelay "github.com/QuantumNous/new-api/relay/common"
 	"github.com/stretchr/testify/require"
 )
 
@@ -81,4 +82,46 @@ func TestDeliverTaskUsageConcurrentDuplicateHasOneContribution(t *testing.T) {
 	require.NoError(t, DB.First(&row).Error)
 	require.Equal(t, 200, row.TokenUsed)
 	require.EqualValues(t, 30, row.CacheReadTokens)
+}
+
+func TestDeliverPendingTerminalUsageRollsBackWhenMarkerClearFails(t *testing.T) {
+	truncateTables(t)
+	require.NoError(t, DB.Exec("DELETE FROM task_usage_deliveries").Error)
+	require.NoError(t, DB.Exec("DELETE FROM quota_data").Error)
+
+	task := &Task{
+		TaskID: "pending-terminal-usage",
+		Status: TaskStatusSuccess,
+		PrivateData: TaskPrivateData{
+			TerminalUsagePending: true,
+			TerminalUsage:        &commonRelay.TaskInfo{},
+		},
+	}
+	require.NoError(t, DB.Create(task).Error)
+	params := taskUsageDeliveryParams("pending-terminal-usage")
+	taskUsageDeliveryBeforeClear = func() error { return errors.New("injected marker clear failure") }
+	t.Cleanup(func() { taskUsageDeliveryBeforeClear = nil })
+	require.Error(t, DeliverPendingTerminalUsage(task.ID, params))
+
+	var persisted Task
+	require.NoError(t, DB.First(&persisted, task.ID).Error)
+	require.True(t, persisted.PrivateData.TerminalUsagePending)
+	require.NotNil(t, persisted.PrivateData.TerminalUsage)
+	var receipts, rows int64
+	require.NoError(t, DB.Model(&TaskUsageDelivery{}).Count(&receipts).Error)
+	require.NoError(t, DB.Model(&QuotaData{}).Count(&rows).Error)
+	require.Zero(t, receipts)
+	require.Zero(t, rows)
+
+	taskUsageDeliveryBeforeClear = nil
+	require.NoError(t, DeliverPendingTerminalUsage(task.ID, params))
+	require.NoError(t, DeliverPendingTerminalUsage(task.ID, params))
+	persisted = Task{}
+	require.NoError(t, DB.First(&persisted, task.ID).Error)
+	require.False(t, persisted.PrivateData.TerminalUsagePending)
+	require.Nil(t, persisted.PrivateData.TerminalUsage)
+	require.NoError(t, DB.Model(&TaskUsageDelivery{}).Count(&receipts).Error)
+	require.NoError(t, DB.Model(&QuotaData{}).Count(&rows).Error)
+	require.EqualValues(t, 1, receipts)
+	require.EqualValues(t, 1, rows)
 }
