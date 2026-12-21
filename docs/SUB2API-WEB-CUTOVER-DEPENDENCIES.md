@@ -178,6 +178,22 @@ does not consume `/api/v1/settings/public`.  No final migration SHA was
 supplied at the time of this update, so every final-SHA row remains **pending
 verification** in the same isolated nginx-plus-direct test topology.
 
+## Release handoff: injected authentication assets
+
+Current deployment source `deploy/nginx/fluxgate` injects, in this exact
+order, `gate-v2.js?v=3`, `fg-nav.js?v=5`, then `fg-auth.js?v=7` into SPA
+HTML through `sub_filter` (the relevant directives are lines 71, 78 and 95).
+The static-site change introduces the same-origin retry-deadline helper before
+`fg-auth`; release must add `/brand/fg-contract-retry.js?v=1` before
+`fg-auth.js`, and bump the changed `fg-auth.js` cache version in both static
+HTML and every nginx injection together.  This is a release-owned configuration
+requirement only: PR34 does not modify the deployment file.
+
+`gate-v2` and the real new-api SPA were not exercised in the local browser
+fixture.  The fixture covers only static pages and a substitute `/sign-in`
+page with injected `fg-nav`/`fg-auth`; real SPA/gate ordering remains a release
+validation item.
+
 ## Release route audit supplement (PR41 fixed `0d126be`)
 
 Source: [PR41 ROUTES.md](https://github.com/wyh030410/fluxgate-server/blob/0d126beeda7e5a19441fb4d7652d40584aa4fb9d/deploy/sub2api-cutover/ROUTES.md).

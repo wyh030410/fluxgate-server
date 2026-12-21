@@ -178,6 +178,14 @@
     }).catch(function () {}).then(function () { clearCache(); });
   }
 
+  var contractStore = window.FluxgateContractRetry || (function () {
+    var prefix = 'fg-contract-retry:v1:';
+    function key(url) { var u = new URL(url, location.href); return prefix + u.origin + u.pathname; }
+    function deadline(url) { var d = Number(sessionStorage.getItem(key(url)) || 0); if (!isFinite(d) || d <= Date.now()) { sessionStorage.removeItem(key(url)); return 0; } return d; }
+    function remember(url, header) { var n = Number(header), d = Date.now() + (isFinite(n) && n >= 0 ? n : 0) * 1000; sessionStorage.setItem(key(url), String(d)); return d; }
+    function clear(url) { sessionStorage.removeItem(key(url)); }
+    return { deadline: deadline, remember: remember, clear: clear };
+  })();
   var statusPromise = null;
   var statusRetryTimer = null;
   function retryAfter(value) {
@@ -188,13 +196,13 @@
   }
   function getStatus() {
     if (!statusPromise) {
-      var store = window.FluxgateContractRetry, blockedUntil = store && store.deadline('/api/status');
+      var store = contractStore, blockedUntil = store.deadline('/api/status');
       if (blockedUntil) return Promise.resolve({ __fgStatusUnavailable: true, retryAt: blockedUntil });
       statusPromise = fetch('/api/status', { credentials: 'same-origin' })
         .then(function (r) { return r.json().catch(function () { return null; }).then(function (j) {
-          if (r.ok) { if (window.FluxgateContractRetry) FluxgateContractRetry.clear('/api/status'); return (j && j.data) || {}; }
+          if (r.ok) { contractStore.clear('/api/status'); return (j && j.data) || {}; }
           if (r.status === 503 && j && j.error === 'pending_contract') {
-            var until = window.FluxgateContractRetry ? FluxgateContractRetry.remember('/api/status', r.headers.get('Retry-After')) : Date.now() + retryAfter(r.headers.get('Retry-After')) * 1000;
+            var until = contractStore.remember('/api/status', r.headers.get('Retry-After'));
             return { __fgStatusUnavailable: true, retryAt: until };
           }
           throw new Error('status unavailable');
@@ -520,6 +528,8 @@
       if (st.retryAt) statusRetryTimer = setTimeout(function () { statusPromise = null; if (S.open) getStatus().then(applyStatus); }, Math.max(0, st.retryAt - Date.now()) + 20);
       return;
     }
+    if (!S.opts.gate) R.notice.hidden = true;
+    if (!S.opts.gate) R.ntext.textContent = '';
     var oidc = !!(st && st.oidc_enabled && st.oidc_client_id && st.oidc_authorization_endpoint);
     R.google.setAttribute('aria-disabled', oidc ? 'false' : 'true');
     R.gnote.hidden = oidc;

@@ -1282,6 +1282,10 @@
         ])
         if (!raw) throw new Error('公开模型价格接口无数据；未显示任何参考价。')
         this.statusWarning = status && status.__fgError ? status.__fgError.message : ''
+        clearTimeout(this._statusRetryTimer)
+        if (status && status.__fgError && status.__fgError.retryAt) {
+          this._statusRetryTimer = setTimeout(() => this.load(), Math.max(0, status.__fgError.retryAt - Date.now()) + 20)
+        }
         this.site = (status && !status.__fgError && status.data) || {}
         this.perf = normalizePerf(perf && !perf.__fgError ? perf : null)
         this.official = official && !official.__fgError ? official : null
