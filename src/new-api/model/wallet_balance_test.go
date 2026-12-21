@@ -553,8 +553,10 @@ func TestWalletLedgerIsolationMigrationBusinessInterleaving(t *testing.T) {
 			}
 			first, second := migrate, businessAndConsume
 			if !tc.migrationFirst {
-				// A top-up can settle before the migration, but consumption waits
-				// until the reconstruction has classified the legacy component.
+				// A top-up can settle before the migration.  The old opening
+				// balance remains unknown in this ordering and must not become
+				// spendable merely because a later reconstruction saw matching
+				// evidence.
 				first, second = business, migrate
 			}
 			go func() { ready <- struct{}{}; <-firstGate; firstDone <- first() }()
@@ -566,23 +568,31 @@ func TestWalletLedgerIsolationMigrationBusinessInterleaving(t *testing.T) {
 			close(secondGate)
 			require.NoError(t, <-secondDone)
 			if !tc.migrationFirst {
-				require.NoError(t, consume())
+				require.ErrorIs(t, consume(), ErrWalletSourceInvalid)
 			}
 
 			// Retrying a completed migration and its stable debit key must be a
 			// no-op.  Business-first evidence contains the business events; for
 			// migration-first the transaction has already mirrored its source.
 			require.NoError(t, migrate())
-			require.NoError(t, consume())
+			if tc.migrationFirst {
+				require.NoError(t, consume())
+			}
 
 			var after User
 			var balance WalletBalance
 			require.NoError(t, db.First(&after, user.Id).Error)
 			require.NoError(t, db.First(&balance, user.Id).Error)
-			assert.Equal(t, 90, after.Quota)
+			expectedQuota := 90
+			expectedRecharge, expectedUnknown := 90, 0
+			if !tc.migrationFirst {
+				expectedQuota = 120
+				expectedRecharge, expectedUnknown = 0, 120
+			}
+			assert.Equal(t, expectedQuota, after.Quota)
 			assert.Equal(t, after.Quota, balance.PlatformRechargeQuota+balance.RechargeBonusQuota+balance.PlatformGrantQuota+balance.UnknownLegacyQuota)
-			assert.Equal(t, 90, balance.PlatformRechargeQuota)
-			assert.Zero(t, balance.UnknownLegacyQuota)
+			assert.Equal(t, expectedRecharge, balance.PlatformRechargeQuota)
+			assert.Equal(t, expectedUnknown, balance.UnknownLegacyQuota)
 
 			var debitReceipts []WalletDebitReceipt
 			var creditReceipts []WalletCreditReceipt
@@ -613,8 +623,12 @@ func TestWalletLedgerIsolationMigrationBusinessInterleaving(t *testing.T) {
 					batchCount++
 				}
 			}
-			assert.Equal(t, 1, debitCount)
-			assert.Equal(t, 1, creditCount)
+			expectedDebitCount, expectedCreditCount := 1, 1
+			if !tc.migrationFirst {
+				expectedDebitCount, expectedCreditCount = 0, 0
+			}
+			assert.Equal(t, expectedDebitCount, debitCount)
+			assert.Equal(t, expectedCreditCount, creditCount)
 			assert.Equal(t, 1, batchCount)
 			if tc.migrationFirst {
 				assert.Equal(t, 1, eventCount)
