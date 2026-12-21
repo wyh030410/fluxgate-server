@@ -59,14 +59,14 @@ func TestPricingAnonymousCacheStatsPublicContract(t *testing.T) {
 	service.InvalidatePublicCacheTokenStatsCache()
 	require.NoError(t, db.Exec("DELETE FROM quota_data").Error)
 	for id := 1; id <= 9; id++ {
-		require.NoError(t, db.Create(&model.QuotaData{UserID: id, CreatedAt: asOf.Add(-time.Hour).Unix(), CacheTokenDenominator: 100, CacheReadTokens: 25, CacheTokenStatsVersion: 1}).Error)
+		require.NoError(t, db.Create(&model.QuotaData{UserID: id, CreatedAt: asOf.Add(-time.Hour).Unix(), CacheTokenDenominator: 100, CacheReadTokens: 25, CacheTokenStatsVersion: model.CacheTokenStatsVersionNormalizedInput}).Error)
 	}
 	tooSmall := call()
 	assert.Equal(t, unknown, tooSmall)
 	assert.Equal(t, map[string]any{"available": false, "as_of": float64(asOf.Unix()), "cache_read_token_rate": nil}, tooSmall)
 
 	service.InvalidatePublicCacheTokenStatsCache()
-	require.NoError(t, db.Create(&model.QuotaData{UserID: 10, CreatedAt: asOf.Add(-time.Hour).Unix(), CacheTokenDenominator: 100, CacheReadTokens: 25, CacheTokenStatsVersion: 1}).Error)
+	require.NoError(t, db.Create(&model.QuotaData{UserID: 10, CreatedAt: asOf.Add(-time.Hour).Unix(), CacheTokenDenominator: 100, CacheReadTokens: 25, CacheTokenStatsVersion: model.CacheTokenStatsVersionNormalizedInput}).Error)
 	available := call()
 	assert.Equal(t, map[string]any{"available": true, "as_of": float64(asOf.Unix()), "cache_read_token_rate": 0.25}, available)
 }
