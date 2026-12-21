@@ -381,17 +381,18 @@ func recalculateTaskQuotaWithUsage(ctx context.Context, task *model.Task, actual
 		attachQuotaSaturationToOther(other, clamp)
 	}
 	model.RecordTaskBillingLog(model.RecordTaskBillingLogParams{
-		UserId:      task.UserId,
-		LogType:     logType,
-		Content:     []*common.Message{reason},
-		ChannelId:   task.ChannelId,
-		ModelName:   taskModelName(task),
-		Quota:       logQuota,
-		TokenId:     task.PrivateData.TokenId,
-		Group:       task.Group,
-		Other:       other,
-		NodeName:    task.PrivateData.NodeName,
-		UsageTokens: usageTokens,
+		UserId:         task.UserId,
+		LogType:        logType,
+		Content:        []*common.Message{reason},
+		ChannelId:      task.ChannelId,
+		ModelName:      taskModelName(task),
+		Quota:          logQuota,
+		TokenId:        task.PrivateData.TokenId,
+		Group:          task.Group,
+		Other:          other,
+		NodeName:       task.PrivateData.NodeName,
+		UsageTokens:    usageTokens,
+		UsageDelivered: ctx.Value(taskUsageDeliveredContextKey{}) == true,
 	})
 }
 

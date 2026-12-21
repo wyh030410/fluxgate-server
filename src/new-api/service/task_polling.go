@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -772,6 +773,9 @@ func truncateBase64(s string) string {
 //
 // 表达式求值失败会保留预扣额度，因此也视为已接管，避免错误全退。
 func settleTaskBillingOnComplete(ctx context.Context, adaptor TaskPollingAdaptor, task *model.Task, taskResult *relaycommon.TaskInfo) bool {
+	if recordTerminalTaskUsage(ctx, task, taskResult) {
+		ctx = context.WithValue(ctx, taskUsageDeliveredContextKey{}, true)
+	}
 	if bc := task.PrivateData.BillingContext; bc != nil && bc.TieredSnapshot != nil {
 		// 用量表达式结算只适用于成功任务；失败任务由调用方全额退款。
 		if task.Status == model.TaskStatusFailure {
@@ -809,6 +813,51 @@ func settleTaskBillingOnComplete(ctx context.Context, adaptor TaskPollingAdaptor
 		return RecalculateTaskQuotaByTokens(ctx, task, tokens)
 	}
 	return false
+}
+
+type taskUsageDeliveredContextKey struct{}
+
+// recordTerminalTaskUsage persists one dashboard contribution for a logical
+// task. It deliberately does not participate in billing: settlement and logs
+// retain their established behaviour even if export storage is unavailable.
+func recordTerminalTaskUsage(ctx context.Context, task *model.Task, result *relaycommon.TaskInfo) bool {
+	if !common.DataExportEnabled || task == nil || result == nil || task.ID == 0 {
+		return false
+	}
+	params := model.TaskUsageDeliveryParams{
+		LogicalTaskID: strconv.FormatInt(task.ID, 10),
+		QuotaDataLogParams: model.QuotaDataLogParams{
+			UserID:                 task.UserId,
+			Username:               task.Username,
+			ModelName:              taskModelName(task),
+			CreatedAt:              task.FinishTime,
+			TokenUsed:              result.TotalTokens,
+			UseGroup:               task.Group,
+			TokenID:                task.PrivateData.TokenId,
+			ChannelID:              task.ChannelId,
+			NodeName:               task.PrivateData.NodeName,
+			CacheTokenStatsVersion: 0,
+		},
+	}
+	if params.CreatedAt == 0 {
+		params.CreatedAt = common.GetTimestamp()
+	}
+	if result.InputTokens != nil && result.CacheReadTokens != nil &&
+		*result.InputTokens >= 0 && *result.CacheReadTokens >= 0 && *result.CacheReadTokens <= *result.InputTokens &&
+		!result.CacheInputNotApplicable {
+		params.CacheTokenDenominator = int64(*result.InputTokens)
+		params.CacheReadTokens = int64(*result.CacheReadTokens)
+		params.CacheTokenStatsVersion = model.CacheTokenStatsVersionNormalizedInput
+	} else if result.CacheInputNotApplicable && result.InputTokens == nil && result.CacheReadTokens == nil {
+		// A known-not-applicable task is neutral to the cache aggregate. It
+		// must not be confused with missing or contradictory evidence.
+		params.CacheTokenStatsVersion = model.CacheTokenStatsVersionNormalizedInput
+	}
+	if err := model.DeliverTaskUsage(params); err != nil {
+		logger.LogError(ctx, common.LogText("failed to persist task usage delivery for task %s: %s", task.TaskID, err.Error()))
+		return false
+	}
+	return true
 }
 
 func classifyPollHTTP(statusCode int) string {

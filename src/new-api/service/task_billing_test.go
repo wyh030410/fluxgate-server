@@ -55,6 +55,8 @@ func TestMain(m *testing.M) {
 		&model.Token{},
 		&model.Log{},
 		&model.Channel{},
+		&model.QuotaData{},
+		&model.TaskUsageDelivery{},
 		&model.Midjourney{},
 		&model.TopUp{},
 		&model.UserSubscription{},
@@ -78,6 +80,8 @@ func truncate(t *testing.T) {
 		model.DB.Exec("DELETE FROM users")
 		model.DB.Exec("DELETE FROM tokens")
 		model.DB.Exec("DELETE FROM logs")
+		model.DB.Exec("DELETE FROM quota_data")
+		model.DB.Exec("DELETE FROM task_usage_deliveries")
 		model.DB.Exec("DELETE FROM channels")
 		model.DB.Exec("DELETE FROM midjourneys")
 		model.DB.Exec("DELETE FROM top_ups")

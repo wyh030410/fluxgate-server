@@ -456,17 +456,18 @@ func RecordConsumeLog(c *gin.Context, userId int, params RecordConsumeLogParams)
 }
 
 type RecordTaskBillingLogParams struct {
-	UserId      int
-	LogType     int
-	Content     []*common.Message
-	ChannelId   int
-	ModelName   string
-	Quota       int
-	TokenId     int
-	Group       string
-	Other       *LogOther
-	UsageTokens int
-	NodeName    string // 任务发起节点；为空时回退当前节点
+	UserId         int
+	LogType        int
+	Content        []*common.Message
+	ChannelId      int
+	ModelName      string
+	Quota          int
+	TokenId        int
+	Group          string
+	Other          *LogOther
+	UsageTokens    int
+	UsageDelivered bool
+	NodeName       string // 任务发起节点；为空时回退当前节点
 }
 
 func RecordTaskBillingLog(params RecordTaskBillingLogParams) {
@@ -500,7 +501,7 @@ func RecordTaskBillingLog(params RecordTaskBillingLogParams) {
 	if err != nil {
 		common.SysLog(common.LogText("failed to record task billing log: %s", err.Error()))
 	}
-	if params.LogType == LogTypeConsume && common.DataExportEnabled {
+	if params.LogType == LogTypeConsume && common.DataExportEnabled && !params.UsageDelivered {
 		nodeName := params.NodeName
 		if nodeName == "" {
 			nodeName = common.NodeName
