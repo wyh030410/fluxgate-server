@@ -67,6 +67,10 @@ test("public model page uses the pricing configuration and documents unknown dat
   assert.match(tag, /\bno-key\b/);
   assert.match(tag, /\bno-perf\b/);
   assert.doesNotMatch(tag, /data-key-open/);
+  assert.doesNotMatch(models, /href="\/keys"/);
+  assert.doesNotMatch(models, /FLUXGATE_CATALOG|function render\(\)/);
+  assert.match(models, /<section class="how reveal">/);
+  assert.match(models, /https:\/\/fluxgate\.tech\/v1/);
   assert.match(models, /5 分钟.*1 小时/);
   assert.match(models, /暂无数据/);
   assert.match(models, /GET \/v1\/models/);

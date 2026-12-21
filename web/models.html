@@ -23,7 +23,6 @@
   <p>公开计价使用后台当前配置。接入自己的应用或 Claude Code 时，请以登录后密钥可见的模型 ID 为准。</p>
   <div class="actions">
     <a href="/docs.html">查看接入文档</a>
-    <a href="/keys">创建 API 密钥</a>
   </div>
   <p class="client-link">想直接对话？<a href="/#download">使用 Windows 客户端</a>，登录后即可选择模型。</p>
   <p class="pricing-note">价格按每百万 tokens 计，后台未提供的费率会如实显示为未知。</p>
@@ -33,4 +32,4 @@
   <h2>API 接口地址</h2>
   <p>OpenAI 兼容 Base URL：<code>https://fluxgate.tech/v1</code></p>
   <p>Claude Code 使用 Anthropic 兼容地址：<code>https://fluxgate.tech</code></p>
-</section><p class="note">实际扣费以控制台记录为准。</p></main><script src="/theme.js"></script><script>(function(){function esc(s){return String(s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}function render(){var box=document.getElementById('models'),data=window.FLUXGATE_CATALOG||[];box.innerHTML=data.map(function(m){return '<article class="card reveal"><small>Anthropic</small><span class="badge">约 3 折</span><h2>'+esc(m.name)+'</h2><p class="desc">'+esc(m.description)+'</p><div class="prices"><s>官方价 '+esc(m.official)+'</s><b>本站价 '+esc(m.price)+'</b>'+(m.cache?'<small>缓存读 / 写 '+esc(m.cache)+'</small>':'')+(m.extra?'<small>'+esc(m.extra)+'</small>':'')+'</div><div class="model-id"><code>'+esc(m.id)+'</code><button type="button" data-copy="'+esc(m.id)+'">复制</button></div></article>'}).join('');box.addEventListener('click',function(e){var b=e.target.closest('[data-copy]');if(!b)return;navigator.clipboard&&navigator.clipboard.writeText(b.dataset.copy);b.textContent='已复制';setTimeout(function(){b.textContent='复制'},1200)});var nodes=document.querySelectorAll('.reveal');if(!('IntersectionObserver'in window)){nodes.forEach(function(n){n.classList.add('in')});return}var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target)}})},{threshold:.1});nodes.forEach(function(n){io.observe(n)})}window.addEventListener('DOMContentLoaded',render)})()</script></body></html>
+</section><p class="note">实际扣费以控制台记录为准。</p></main><script src="/theme.js"></script></body></html>
