@@ -177,10 +177,130 @@ func TestRefundKnownWalletDebitAmountCapsSourcesAndRejectsConflict(t *testing.T)
 	require.NoError(t, db.First(&balance, user.Id).Error)
 	require.NoError(t, db.Find(&refunds).Error)
 	assert.Equal(t, 25, after.Quota)
-	assert.Equal(t, 15, balance.PlatformRechargeQuota)
-	assert.Equal(t, 10, balance.PlatformGrantQuota)
+	assert.Equal(t, 5, balance.PlatformRechargeQuota)
+	assert.Equal(t, 20, balance.PlatformGrantQuota)
 	require.Len(t, refunds, 1)
-	assert.Equal(t, 15, refunds[0].PlatformRechargeQuota)
+	assert.Equal(t, 5, refunds[0].PlatformRechargeQuota)
+	assert.Equal(t, 10, refunds[0].PlatformGrantQuota)
+}
+
+func TestRefundKnownWalletDebitAmountReleasesSourcesInReverseDebitOrder(t *testing.T) {
+	db := newWalletBalanceMigrationDB(t)
+	require.NoError(t, PrepareWalletLedgerIsolation(db))
+	user := &User{Username: "reverse-refund", Password: "hash", Status: common.UserStatusEnabled, AffCode: "reverse-refund"}
+	require.NoError(t, db.Create(user).Error)
+	ledger := WalletLedgerIsolation{DB: db}
+
+	// D1: the reserve debits paid recharge first and then grant.  A final cost
+	// of 10 must release the grant before paid recharge: 4985 / 0 / 29675.
+	require.NoError(t, ledger.Credit(user.Id, WalletSourcePlatformRecharge, 4995, "topup:d1", 0))
+	require.NoError(t, ledger.Credit(user.Id, WalletSourcePlatformGrant, 29675, "grant:d1", 1))
+	require.NoError(t, ledger.ConsumeKnown(user.Id, 34670, "billing:d1:reserve"))
+	require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
+		return RefundKnownWalletDebitAmount(tx, "billing:d1:reserve", "billing:d1:settle-refund", 34660)
+	}))
+	// Stable redelivery is inert.
+	require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
+		return RefundKnownWalletDebitAmount(tx, "billing:d1:reserve", "billing:d1:settle-refund", 34660)
+	}))
+
+	var refund WalletDebitRefundReceipt
+	var balance WalletBalance
+	var after User
+	require.NoError(t, db.Where("refund_event_id = ?", "billing:d1:settle-refund").First(&refund).Error)
+	require.NoError(t, db.First(&balance, user.Id).Error)
+	require.NoError(t, db.First(&after, user.Id).Error)
+	assert.Equal(t, 4985, refund.PlatformRechargeQuota)
+	assert.Zero(t, refund.RechargeBonusQuota)
+	assert.Equal(t, 29675, refund.PlatformGrantQuota)
+	assert.Equal(t, 10, after.Quota)
+	assert.Equal(t, 10, balance.PlatformRechargeQuota)
+	assert.Zero(t, balance.RechargeBonusQuota)
+	assert.Zero(t, balance.PlatformGrantQuota)
+}
+
+func TestRefundKnownWalletDebitAmountMatchesNegativeDifferenceReceiptVectors(t *testing.T) {
+	cases := []struct {
+		name               string
+		recharge, grant    int
+		refund             int
+		wantRechargeRefund int
+		wantGrantRefund    int
+		wantNet            int
+	}{
+		// Fixed QA receipt vectors, in recharge / recharge_bonus / grant order.
+		{name: "D1", recharge: 4995, grant: 29675, refund: 34660, wantRechargeRefund: 4985, wantGrantRefund: 29675, wantNet: 10},
+		{name: "G1", recharge: 4995, grant: 29669, refund: 34654, wantRechargeRefund: 4985, wantGrantRefund: 29669, wantNet: 10},
+		{name: "G2", recharge: 4995, grant: 29671, refund: 34566, wantRechargeRefund: 4895, wantGrantRefund: 29671, wantNet: 100},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			db := newWalletBalanceMigrationDB(t)
+			require.NoError(t, PrepareWalletLedgerIsolation(db))
+			user := &User{Username: "negative-diff-" + tc.name, Password: "hash", Status: common.UserStatusEnabled, AffCode: "negative-diff-" + tc.name}
+			require.NoError(t, db.Create(user).Error)
+			ledger := WalletLedgerIsolation{DB: db}
+			require.NoError(t, ledger.Credit(user.Id, WalletSourcePlatformRecharge, tc.recharge, "topup:"+tc.name, 0))
+			require.NoError(t, ledger.Credit(user.Id, WalletSourcePlatformGrant, tc.grant, "grant:"+tc.name, 1))
+			debitEvent := "billing:" + tc.name + ":reserve"
+			refundEvent := "billing:" + tc.name + ":settle-refund"
+			require.NoError(t, ledger.ConsumeKnown(user.Id, tc.recharge+tc.grant, debitEvent))
+			require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
+				return RefundKnownWalletDebitAmount(tx, debitEvent, refundEvent, tc.refund)
+			}))
+
+			var refund WalletDebitRefundReceipt
+			var balance WalletBalance
+			var after User
+			require.NoError(t, db.Where("refund_event_id = ?", refundEvent).First(&refund).Error)
+			require.NoError(t, db.First(&balance, user.Id).Error)
+			require.NoError(t, db.First(&after, user.Id).Error)
+			assert.Equal(t, tc.wantRechargeRefund, refund.PlatformRechargeQuota)
+			assert.Zero(t, refund.RechargeBonusQuota)
+			assert.Equal(t, tc.wantGrantRefund, refund.PlatformGrantQuota)
+			assert.Equal(t, tc.wantNet, after.Quota)
+			assert.Equal(t, tc.wantNet, balance.PlatformRechargeQuota+balance.RechargeBonusQuota+balance.PlatformGrantQuota)
+		})
+	}
+}
+
+func TestRefundKnownWalletDebitAmountCapsReverseSourcesAcrossPartialRefunds(t *testing.T) {
+	db := newWalletBalanceMigrationDB(t)
+	require.NoError(t, PrepareWalletLedgerIsolation(db))
+	user := &User{Username: "reverse-refund-caps", Password: "hash", Status: common.UserStatusEnabled, AffCode: "reverse-refund-caps"}
+	require.NoError(t, db.Create(user).Error)
+	ledger := WalletLedgerIsolation{DB: db}
+	require.NoError(t, ledger.Credit(user.Id, WalletSourcePlatformRecharge, 100, "topup:reverse", 0))
+	require.NoError(t, ledger.Credit(user.Id, WalletSourceRechargeBonus, 20, "bonus:reverse", 1))
+	require.NoError(t, ledger.Credit(user.Id, WalletSourcePlatformGrant, 30, "grant:reverse", 2))
+	require.NoError(t, ledger.ConsumeKnown(user.Id, 150, "billing:reverse:reserve"))
+
+	require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
+		return RefundKnownWalletDebitAmount(tx, "billing:reverse:reserve", "billing:reverse:first", 35)
+	}))
+	require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
+		return RefundKnownWalletDebitAmount(tx, "billing:reverse:reserve", "billing:reverse:second", 65)
+	}))
+	// A third refund cannot cross the debit cap and leaves all buckets intact.
+	require.Error(t, db.Transaction(func(tx *gorm.DB) error {
+		return RefundKnownWalletDebitAmount(tx, "billing:reverse:reserve", "billing:reverse:over", 51)
+	}))
+
+	var refunds []WalletDebitRefundReceipt
+	var balance WalletBalance
+	require.NoError(t, db.Where("debit_event_id = ?", "billing:reverse:reserve").Order("refund_event_id").Find(&refunds).Error)
+	require.NoError(t, db.First(&balance, user.Id).Error)
+	require.Len(t, refunds, 2)
+	// First 35: 30 grant + 5 bonus.  Second 65: remaining 15 bonus + 50 recharge.
+	assert.Equal(t, 0, refunds[0].PlatformRechargeQuota)
+	assert.Equal(t, 5, refunds[0].RechargeBonusQuota)
+	assert.Equal(t, 30, refunds[0].PlatformGrantQuota)
+	assert.Equal(t, 50, refunds[1].PlatformRechargeQuota)
+	assert.Equal(t, 15, refunds[1].RechargeBonusQuota)
+	assert.Zero(t, refunds[1].PlatformGrantQuota)
+	assert.Equal(t, 50, balance.PlatformRechargeQuota)
+	assert.Equal(t, 20, balance.RechargeBonusQuota)
+	assert.Equal(t, 30, balance.PlatformGrantQuota)
 }
 
 func TestRebuildLegacyWalletBalancesClassifiesOnlyProvenResidual(t *testing.T) {

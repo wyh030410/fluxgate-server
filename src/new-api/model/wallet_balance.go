@@ -574,9 +574,11 @@ func RefundKnownWalletDebit(tx *gorm.DB, debitEventID, refundEventID string) err
 	return tx.Create(&WalletDebitRefundReceipt{DebitEventID: debitEventID, RefundEventID: refundEventID, UserID: debit.UserID, Quota: debit.Quota, PlatformRechargeQuota: debit.PlatformRechargeQuota, RechargeBonusQuota: debit.RechargeBonusQuota, PlatformGrantQuota: debit.PlatformGrantQuota}).Error
 }
 
-// RefundKnownWalletDebitAmount restores only part of a debit, preserving the
-// original source order and refusing to restore more than the debit used.
-// It is used when final usage is lower than a pre-consumed amount.
+// RefundKnownWalletDebitAmount restores only part of a debit without restoring
+// more than that debit used.  A partial refund is released in the inverse of
+// the debit priority: platform grants first, then recharge bonuses, and then
+// paid recharge.  This leaves each bucket with the same net debit it would
+// have had if the final amount had been charged once.
 func RefundKnownWalletDebitAmount(tx *gorm.DB, debitEventID, refundEventID string, quota int) error {
 	if tx == nil || debitEventID == "" || refundEventID == "" || quota <= 0 {
 		return ErrWalletSourceInvalid
@@ -610,9 +612,11 @@ func RefundKnownWalletDebitAmount(tx *gorm.DB, debitEventID, refundEventID strin
 		remaining -= amount
 		return amount
 	}
-	recharge := take(debit.PlatformRechargeQuota - usedRecharge)
-	bonus := take(debit.RechargeBonusQuota - usedBonus)
-	grant := take(debit.PlatformGrantQuota - usedGrant)
+	// Do not let a damaged historic receipt turn a refund into a negative
+	// allocation.  The remaining check below still rejects an over-refund.
+	grant := take(max(0, debit.PlatformGrantQuota-usedGrant))
+	bonus := take(max(0, debit.RechargeBonusQuota-usedBonus))
+	recharge := take(max(0, debit.PlatformRechargeQuota-usedRecharge))
 	if remaining != 0 {
 		return ErrWalletSourceInvalid
 	}
