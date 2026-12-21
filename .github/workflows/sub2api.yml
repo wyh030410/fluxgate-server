@@ -55,7 +55,7 @@ jobs:
         run: |
           set -o pipefail
           go test -count=1 -json ./internal/cutover | tee cutover-test.json
-          for name in TestReverseReplaySuccess TestReverseReplayDuplicate TestReverseReplayUnsupportedMappingKeepsFrozen TestReconcileN3RejectsPrivilegeExpansion; do
+          for name in TestReverseReplaySuccess TestReverseReplayDuplicate TestReverseReplayUnsupportedMappingKeepsFrozen TestReconcileN3RejectsPrivilegeExpansion TestReconcileN3SnapshotsCatchesIndependentSourceAndTargetChanges; do
             jq -e --arg name "$name" 'select(.Action == "pass" and .Package == "github.com/Wei-Shaw/sub2api/internal/cutover" and .Test == $name) | true' cutover-test.json >/dev/null
           done
 
