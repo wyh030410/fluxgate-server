@@ -160,6 +160,22 @@ func walletLedgerIsolationEnabled(tx *gorm.DB) bool {
 	return tx.Where("id = ? AND enabled = ?", 1, true).First(&mode).Error == nil
 }
 
+func WalletLedgerIsolationEnabled() bool { return walletLedgerIsolationEnabled(DB) }
+
+// ConsumeKnownWalletSourcesForRequest is the normal relay-facing isolated
+// debit.  The request ID, not the usage amount, makes a retry idempotent.
+func ConsumeKnownWalletSourcesForRequest(userID, quota int, requestID string) error {
+	if !WalletLedgerIsolationEnabled() {
+		return errors.New("wallet ledger isolation is not enabled")
+	}
+	if requestID == "" {
+		return ErrWalletSourceInvalid
+	}
+	return DB.Transaction(func(tx *gorm.DB) error {
+		return DebitKnownWalletSources(tx, userID, quota, "consume:"+requestID)
+	})
+}
+
 // RecordIsolatedWalletInitial mirrors a newly created user's already-written
 // initial quota.  It does not change users.quota, so it cannot double-credit.
 func RecordIsolatedWalletInitial(tx *gorm.DB, userID, quota int, credential string) error {
