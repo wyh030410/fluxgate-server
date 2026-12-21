@@ -12,12 +12,12 @@
   {
     "scenario": "normal",
     "method": "GET",
-    "path": "/preview/assets/main-BwCtAR2l.js"
+    "path": "/preview/assets/main-CUzG44CQ.js"
   },
   {
     "scenario": "normal",
     "method": "GET",
-    "path": "/preview/assets/main-DkfYBjzf.css"
+    "path": "/preview/assets/main-8WnF4jxt.css"
   },
   {
     "scenario": "normal",
@@ -57,12 +57,12 @@
   {
     "scenario": "empty",
     "method": "GET",
-    "path": "/preview/assets/main-BwCtAR2l.js"
+    "path": "/preview/assets/main-CUzG44CQ.js"
   },
   {
     "scenario": "empty",
     "method": "GET",
-    "path": "/preview/assets/main-DkfYBjzf.css"
+    "path": "/preview/assets/main-8WnF4jxt.css"
   },
   {
     "scenario": "empty",
@@ -97,12 +97,12 @@
   {
     "scenario": "error",
     "method": "GET",
-    "path": "/preview/assets/main-BwCtAR2l.js"
+    "path": "/preview/assets/main-CUzG44CQ.js"
   },
   {
     "scenario": "error",
     "method": "GET",
-    "path": "/preview/assets/main-DkfYBjzf.css"
+    "path": "/preview/assets/main-8WnF4jxt.css"
   },
   {
     "scenario": "error",
@@ -137,12 +137,12 @@
   {
     "scenario": "timeout",
     "method": "GET",
-    "path": "/preview/assets/main-BwCtAR2l.js"
+    "path": "/preview/assets/main-CUzG44CQ.js"
   },
   {
     "scenario": "timeout",
     "method": "GET",
-    "path": "/preview/assets/main-DkfYBjzf.css"
+    "path": "/preview/assets/main-8WnF4jxt.css"
   },
   {
     "scenario": "timeout",
@@ -177,12 +177,12 @@
   {
     "scenario": "partial",
     "method": "GET",
-    "path": "/preview/assets/main-BwCtAR2l.js"
+    "path": "/preview/assets/main-CUzG44CQ.js"
   },
   {
     "scenario": "partial",
     "method": "GET",
-    "path": "/preview/assets/main-DkfYBjzf.css"
+    "path": "/preview/assets/main-8WnF4jxt.css"
   },
   {
     "scenario": "partial",
@@ -208,6 +208,26 @@
     "scenario": "partial",
     "method": "GET",
     "path": "/api/pricing"
+  },
+  {
+    "scenario": "partial",
+    "method": "GET",
+    "path": "/preview/"
+  },
+  {
+    "scenario": "partial",
+    "method": "GET",
+    "path": "/preview/assets/main-CUzG44CQ.js"
+  },
+  {
+    "scenario": "partial",
+    "method": "GET",
+    "path": "/preview/assets/main-8WnF4jxt.css"
+  },
+  {
+    "scenario": "partial",
+    "method": "GET",
+    "path": "/brand/logo.svg"
   },
   {
     "scenario": "partial",
@@ -217,12 +237,12 @@
   {
     "scenario": "partial",
     "method": "GET",
-    "path": "/preview/assets/main-BwCtAR2l.js"
+    "path": "/preview/assets/main-CUzG44CQ.js"
   },
   {
     "scenario": "partial",
     "method": "GET",
-    "path": "/preview/assets/main-DkfYBjzf.css"
+    "path": "/preview/assets/main-8WnF4jxt.css"
   },
   {
     "scenario": "partial",

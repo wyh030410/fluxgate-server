@@ -23,4 +23,12 @@ The acceptance service exists only in `test/live-fixtures.mjs`. It serves fixtur
 
 ## Dependencies and credits
 
-React 19.3.1, React DOM 19.3.1, Vite 8.4.5 and @vitejs/plugin-react 6.3.1 are pinned in `package-lock.json` (MIT; see package metadata and `THIRD_PARTY_NOTICES.md`). The visual layer is local CSS and local `AmbientBeams`; no code/assets are copied from React Bits, Aceternity, libraries.dev, Motion Primitives or Animate UI. Their public pages are design references only: [React Bits](https://reactbits.dev/), [Aceternity Card Spotlight](https://ui.aceternity.com/components/card-spotlight), [Aceternity Liquid Glass](https://ui.aceternity.com/components/liquid-glass), [Metal](https://libraries.dev/metal.html), [Beam](https://libraries.dev/beam.html), [Orbs](https://libraries.dev/orbs.html), [Motion Primitives](https://motion-primitives.com/), [Animate UI](https://animate-ui.com/).
+React 19.3.1, React DOM 19.3.1, Vite 8.4.5 and @vitejs/plugin-react 6.3.1 are pinned in `package-lock.json` (MIT; see package metadata and `THIRD_PARTY_NOTICES.md`). The visual layer is local CSS; no code/assets are copied from React Bits, Aceternity, libraries.dev, Motion Primitives or Animate UI. Their public pages are design references only: [React Bits](https://reactbits.dev/), [Aceternity Card Spotlight](https://ui.aceternity.com/components/card-spotlight), [Aceternity Liquid Glass](https://ui.aceternity.com/components/liquid-glass), [Metal](https://libraries.dev/metal.html), [Beam](https://libraries.dev/beam.html), [Orbs](https://libraries.dev/orbs.html), [Motion Primitives](https://motion-primitives.com/), [Animate UI](https://animate-ui.com/).
+
+## Component-reference differences
+
+The homepage uses one local CSS background (`.beams`) rather than React Bits
+Beams/Liquid Chrome, and uses ordinary bordered cards rather than Aceternity
+Liquid Glass or Spotlight Card. Its waiting client sketch is static CSS rather
+than libraries.dev Orbs. This preserves the requested visual intent while
+avoiding WebGL, pointer tracking, and unverified third-party component terms.

@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import { spawn } from 'node:child_process'
-import { readFile, mkdir, rm, writeFile } from 'node:fs/promises'
+import { readFile, mkdir, writeFile } from 'node:fs/promises'
 import { extname, join, normalize } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
@@ -71,7 +71,7 @@ const runCurl = args => new Promise((resolve, reject) => {
   child.once('exit', code => code === 0 ? resolve() : reject(new Error(`curl exited ${code}`)))
 })
 
-await rm(evidence, { recursive: true, force: true }); await mkdir(evidence, { recursive: true })
+await mkdir(evidence, { recursive: true })
 let browser
 try {
   await listen(); await health()
@@ -100,6 +100,28 @@ try {
   }
   const pricingRequests = requests.filter(entry => entry.path === '/api/pricing')
   assert.deepEqual([...new Set(pricingRequests.map(entry => entry.scenario))].sort(), ['empty', 'error', 'normal', 'partial', 'timeout'])
+  const homeContext = await browser.newContext({ viewport: { width: 1280, height: 900 } })
+  const home = await homeContext.newPage()
+  await home.goto(`${host}/preview/`, { waitUntil: 'networkidle' })
+  const inspectHome = () => home.evaluate(() => {
+    const within = selector => [...document.querySelectorAll(selector)].map(node => {
+      const box = node.getBoundingClientRect()
+      return { text: node.textContent?.trim(), left: box.left, right: box.right, top: box.top, bottom: box.bottom, visible: box.width > 0 && box.height > 0 }
+    })
+    return { innerWidth, title: within('h1'), nav: within('header nav a'), download: within('a[download]'), r3: within('.r3Note') }
+  })
+  let homeRecord = await inspectHome()
+  assert.equal(homeRecord.innerWidth, 1280)
+  assert.ok(homeRecord.title[0].visible && homeRecord.download.some(item => item.visible) && homeRecord.r3[0].visible)
+  assert.ok([...homeRecord.nav, ...homeRecord.title, ...homeRecord.download, ...homeRecord.r3].every(item => item.left >= 0 && item.right <= homeRecord.innerWidth), 'desktop homepage is not clipped')
+  await home.screenshot({ path: join(evidence, 'home-1280.png'), fullPage: true })
+  await home.setViewportSize({ width: 390, height: 844 }); await home.waitForTimeout(80)
+  homeRecord = { desktop: homeRecord, mobile: await inspectHome() }
+  assert.equal(homeRecord.mobile.innerWidth, 390)
+  assert.ok([...homeRecord.mobile.nav, ...homeRecord.mobile.title, ...homeRecord.mobile.download, ...homeRecord.mobile.r3].every(item => item.left >= 0 && item.right <= homeRecord.mobile.innerWidth), '390 CSS px homepage is not clipped')
+  await home.screenshot({ path: join(evidence, 'home-390.png'), fullPage: true })
+  await writeFile(join(evidence, 'home-layout.json'), JSON.stringify(homeRecord, null, 2))
+  await homeContext.close()
   const context = await browser.newContext({ permissions: ['clipboard-read', 'clipboard-write'] })
   const page = await context.newPage()
   await page.goto(`${host}/preview/docs.html`, { waitUntil: 'networkidle' })
