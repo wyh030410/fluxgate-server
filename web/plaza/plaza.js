@@ -414,6 +414,7 @@
   .eyebrow{font-family:var(--mono);font-size:11px;letter-spacing:.22em;text-transform:uppercase;color:var(--ink3);text-align:center;margin:0}
   h2{font-size:clamp(28px,4.4vw,44px);font-weight:400;text-align:center;margin:10px 0 6px;letter-spacing:.01em}
   .sub{text-align:center;color:var(--ink2);font-size:14px;margin:0}
+  .contract-notice{max-width:680px;margin:16px auto 0;padding:10px 12px;border:1px solid color-mix(in srgb,var(--dear) 35%,transparent);border-radius:10px;background:color-mix(in srgb,var(--dear) 9%,transparent);color:var(--ink);font-size:14px;line-height:1.6}
   .toolbar{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;align-items:center;margin:22px 0 0}
   .seg{display:inline-flex;padding:3px;border-radius:999px;background:var(--chip)}
   .seg button{padding:6px 14px;border-radius:999px;font-size:13px;color:var(--ink2)}
@@ -1251,28 +1252,60 @@
     }
 
     async load() {
+      if (this._loading) return
+      this._loading = true
       this.root.innerHTML = `<style>${CSS}</style><div class="state">正在读取模型价格…</div>`
       const attr = (n, d) => this.getAttribute(n) ?? d
-      // 公开接口不带登录凭据：跨域部署时 new-api 的 CORS 是通配符，带凭据会被浏览器拒绝
-      const json = (url) => (url ? fetch(url).then((r) => (r.ok ? r.json() : null)) : Promise.resolve(null))
-      const soft = (p) => p.catch(() => null)
+      const retryAfter = (value) => {
+        const seconds = Number(value)
+        if (Number.isFinite(seconds) && seconds >= 0) return Math.ceil(seconds)
+        const at = Date.parse(value || '')
+        return Number.isFinite(at) ? Math.max(0, Math.ceil((at - Date.now()) / 1000)) : null
+      }
+      const retryStore = window.FluxgateContractRetry
+      const pendingError = (label, until) => {
+        const wait = until ? Math.max(0, Math.ceil((until - Date.now()) / 1000)) : null
+        const later = wait == null ? '请稍后重试。' : `请在 ${wait} 秒后重试。`
+        const omitted = label === '站点状态' ? '状态未显示。' : '未显示任何参考价。'
+        const e = new Error(`${label}暂不可用：接口契约尚未就绪，${omitted}${later}`)
+        e.pendingContract = true; e.retryAt = until || 0; return e
+      }
+      // Keep the response distinction: a pending contract is not an empty price list.
+      const json = (url, label) => {
+        if (!url) return Promise.resolve(null)
+        const blockedUntil = retryStore && retryStore.deadline(url)
+        if (blockedUntil) return Promise.reject(pendingError(label, blockedUntil))
+        return fetch(url).then(async (r) => {
+        let body = null
+        try { body = await r.json() } catch (_) {}
+        if (r.ok) { if (retryStore) retryStore.clear(url); return body }
+        if (r.status === 503 && body && body.error === 'pending_contract') {
+          const until = retryStore ? retryStore.remember(url, r.headers.get('Retry-After')) : Date.now() + (retryAfter(r.headers.get('Retry-After')) || 0) * 1000
+          throw pendingError(label, until)
+        }
+        throw new Error(`${label}读取失败（HTTP ${r.status}）`)
+        })
+      }
+      const soft = (p) => p.catch((error) => ({ __fgError: error }))
       try {
         const officialUrl = attr('official', SCRIPT_SRC ? new URL('official.json', SCRIPT_SRC).href : 'official.json')
         const configUrl = attr('config', SCRIPT_SRC ? new URL('plaza.config.json', SCRIPT_SRC).href : 'plaza.config.json')
-        const sharedPricing = window.__fluxgatePricing ? window.__fluxgatePricing() : json(attr('api', '/api/pricing'))
+        const sharedPricing = window.__fluxgatePricing ? window.__fluxgatePricing() : json(attr('api', '/api/pricing'), '模型价格')
         const [raw, status, perf, official, labels, config] = await Promise.all([
           sharedPricing,
-          soft(json(attr('status', '/api/status'))),
-          this.hasAttribute('no-perf') ? Promise.resolve(null) : soft(json(attr('perf', '/api/perf-metrics/summary?hours=24'))),
-          soft(json(officialUrl)),
-          soft(json(this.getAttribute('labels'))),
-          soft(json(configUrl + (configUrl.includes('?') ? '&' : '?') + 't=' + Date.now()))
+          soft(json(attr('status', '/api/status'), '站点状态')),
+          this.hasAttribute('no-perf') ? Promise.resolve(null) : soft(json(attr('perf', '/api/perf-metrics/summary?hours=24'), '性能指标')),
+          soft(json(officialUrl, '官方参考价')),
+          soft(json(this.getAttribute('labels'), '分组标签')),
+          soft(json(configUrl + (configUrl.includes('?') ? '&' : '?') + 't=' + Date.now(), '展示配置'))
         ])
-        if (!raw) throw new Error('pricing 接口无数据')
-        this.site = (status && status.data) || {}
-        this.perf = normalizePerf(perf)
-        this.official = official
-        this.published = normalizeCfg(config)
+        if (!raw) throw new Error('公开模型价格接口无数据；未显示任何参考价。')
+        this.statusWarning = status && status.__fgError ? status.__fgError.message : ''
+        if (status && status.__fgError && status.__fgError.retryAt) this.scheduleStatusRetry(status.__fgError.retryAt)
+        this.site = (status && !status.__fgError && status.data) || {}
+        this.perf = normalizePerf(perf && !perf.__fgError ? perf : null)
+        this.official = official && !official.__fgError ? official : null
+        this.published = normalizeCfg(config && !config.__fgError ? config : null)
         // 兼容旧的 labels 属性
         const configuredLabels = window.FLUXGATE_GROUPS || {}
         for (const [g, l] of Object.entries({ ...configuredLabels, ...(labels || {}) })) {
@@ -1281,9 +1314,98 @@
         this.editing = false
         this.cfg = this.published
         this.data = raw
+        if (!this.statusWarning) this.clearStatusRetry()
         this.checkAdmin()
       } catch (e) {
-        this.root.innerHTML = `<style>${CSS}</style><div class="state">价格读取失败：${esc(e.message)}</div>`
+        const retryAt = e && e.retryAt
+        clearTimeout(this._pricingRetryTimer)
+        clearInterval(this._pricingCountdownTimer)
+        this.root.innerHTML = `<style>${CSS}</style><div class="state"><span data-contract-copy>${esc(e.message)}</span>${retryAt ? '<br><button data-contract-retry disabled>正在安排重试</button>' : ''}</div>`
+        const retry = this.root.querySelector('[data-contract-retry]')
+        if (retry) {
+          retry.addEventListener('click', () => this.load())
+          const copy = this.root.querySelector('[data-contract-copy]')
+          const paint = () => {
+            const seconds = Math.max(0, Math.ceil((retryAt - Date.now()) / 1000))
+            retry.textContent = seconds ? `将在 ${seconds} 秒后自动重试` : '正在重新读取公开价格'
+            if (copy) copy.textContent = `公开模型价格暂不可用：接口契约尚未就绪，未显示任何参考价。${seconds ? `将在 ${seconds} 秒后自动重试。` : '正在重新读取公开价格。'}`
+          }
+          paint()
+          this._pricingCountdownTimer = setInterval(paint, 1000)
+          this._pricingRetryTimer = setTimeout(() => this.load(), Math.max(0, retryAt - Date.now()) + 20)
+        }
+      } finally {
+        this._loading = false
+      }
+    }
+
+    clearStatusRetry() {
+      clearTimeout(this._statusRetryTimer)
+      clearInterval(this._statusCountdownTimer)
+      this._statusRetryTimer = this._statusCountdownTimer = 0
+    }
+
+    statusWarningText(retryAt) {
+      const seconds = retryAt ? Math.max(0, Math.ceil((retryAt - Date.now()) / 1000)) : null
+      return `站点状态暂不可用：接口契约尚未就绪，状态未显示。${seconds == null ? '请稍后重试。' : (seconds ? `将在 ${seconds} 秒后自动重试。` : '正在重新检查。')}`
+    }
+
+    updateStatusNotice() {
+      let notice = this.root.querySelector('[data-contract-status]')
+      if (!this.statusWarning) { if (notice) notice.remove(); return }
+      if (!notice) {
+        const wrap = this.root.querySelector('.wrap')
+        const fan = wrap && wrap.querySelector('.fan')
+        if (!wrap || !fan) return
+        notice = document.createElement('p')
+        notice.className = 'contract-notice'
+        notice.setAttribute('role', 'status')
+        notice.setAttribute('data-contract-status', '')
+        notice.innerHTML = '<span data-contract-status-copy></span> 当前价格仍来自公开价格接口；实际价格以登录后可见的模型和控制台记录为准。'
+        wrap.insertBefore(notice, fan)
+      }
+      const copy = notice.querySelector('[data-contract-status-copy]')
+      if (copy) copy.textContent = this.statusWarning
+    }
+
+    scheduleStatusRetry(retryAt) {
+      this.clearStatusRetry()
+      const tick = () => {
+        this.statusWarning = this.statusWarningText(retryAt)
+        this.updateStatusNotice()
+      }
+      tick()
+      this._statusCountdownTimer = setInterval(tick, 1000)
+      this._statusRetryTimer = setTimeout(() => this.refreshStatus(), Math.max(0, retryAt - Date.now()) + 20)
+    }
+
+    async refreshStatus() {
+      const url = this.getAttribute('status') ?? '/api/status'
+      const retryStore = window.FluxgateContractRetry
+      const blockedUntil = retryStore && retryStore.deadline(url)
+      if (blockedUntil) { this.scheduleStatusRetry(blockedUntil); return }
+      try {
+        const response = await fetch(url)
+        let body = null
+        try { body = await response.json() } catch (_) {}
+        if (response.ok) {
+          if (retryStore) retryStore.clear(url)
+          this.site = (body && body.data) || {}
+          this.statusWarning = ''
+          this.clearStatusRetry()
+          this.updateStatusNotice()
+          return
+        }
+        if (response.status === 503 && body && body.error === 'pending_contract') {
+          const retryAt = retryStore ? retryStore.remember(url, response.headers.get('Retry-After')) : Date.now()
+          this.scheduleStatusRetry(retryAt)
+          return
+        }
+        throw new Error(`站点状态读取失败（HTTP ${response.status}）`)
+      } catch (error) {
+        this.clearStatusRetry()
+        this.statusWarning = error.message || '站点状态读取失败。'
+        this.updateStatusNotice()
       }
     }
 
@@ -1410,6 +1532,7 @@
           <p class="eyebrow">Model Plaza</p>
           <h2>模型广场</h2>
           <p class="sub">${this.vendors.length} 家厂商 · ${this.vendors.reduce((n, x) => n + x.models.length, 0)} 个模型 · 选一家厂商，沿着分支看渠道与价格</p>
+          ${this.statusWarning ? `<p class="contract-notice" role="status" data-contract-status><span data-contract-status-copy>${esc(this.statusWarning)}</span> 当前价格仍来自公开价格接口；实际价格以登录后可见的模型和控制台记录为准。</p>` : ''}
           <div class="fan" tabindex="0" role="group" aria-label="厂商">${this.vendors.map((x, i) => this.vendorCard(x, i)).join('')}</div>
           <div class="ruler">
             <span>${esc(v.name)}</span>

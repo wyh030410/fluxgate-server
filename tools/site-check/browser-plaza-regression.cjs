@@ -10,12 +10,11 @@ const { test } = require('node:test')
 const revision = process.argv[2] || 'HEAD'
 const origin = 'http://127.0.0.1'
 
-async function run(page, width, phase) {
-  const fixture = require('./fixtures/pricing-phase' + phase + '.json')
+async function serve(page, pricingResponse) {
   await page.route('**/*', async route => {
     const url = new URL(route.request().url())
     if (url.origin !== origin) return route.abort()
-    if (url.pathname === '/api/pricing') return route.fulfill({ json: fixture })
+    if (url.pathname === '/api/pricing') return route.fulfill(pricingResponse)
     if (url.pathname === '/plaza/official.json') {
       return route.fulfill({ json: { models: { 'deepseek-v4-flash': [0.15, 0.6, 0.003, 'deepseek'] } } })
     }
@@ -27,6 +26,10 @@ async function run(page, width, phase) {
     return route.fulfill({ body, contentType: contentType + '; charset=utf-8' })
   })
   await page.goto(origin + '/models.html')
+}
+
+async function run(page, width, phase) {
+  await serve(page, { json: require('./fixtures/pricing-phase' + phase + '.json') })
   assert.equal(await page.evaluate(() => innerWidth), width)
   const plaza = page.locator('model-plaza')
   const vendor = phase === 1 ? '其他' : 'DeepSeek'
@@ -79,6 +82,16 @@ async function run(page, width, phase) {
 test('pricing DOM ' + revision, async t => {
   const browser = await chromium.launch({ channel: 'chrome', executablePath: process.env.CHROME_PATH })
   try {
+    for (const status of [404, 500]) {
+      await t.test('legacy pricing HTTP ' + status, async () => {
+        const page = await browser.newPage()
+        try {
+          await serve(page, { status, body: 'Unavailable' })
+          await page.locator('model-plaza [data-contract-copy]').waitFor()
+          assert.equal(await page.locator('model-plaza .state').innerText(), '模型价格读取失败（HTTP ' + status + '）')
+        } finally { await page.close() }
+      })
+    }
     for (const width of [390, 1280]) {
       for (const phase of [1, 2]) {
         await t.test(width + 'px ' + (phase === 1 ? 'fallback label' : 'official price bounds'), async () => {

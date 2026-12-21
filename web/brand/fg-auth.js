@@ -64,12 +64,19 @@
   }
   function writeCache(u) { try { sessionStorage.setItem(CACHE_KEY, JSON.stringify(u)); } catch (e) {} }
   function clearCache() { try { sessionStorage.removeItem(CACHE_KEY); } catch (e) {} }
-  function bundleUser(d) {
+  /*
+   * A cached profile is display-only data, never an authentication decision.
+   * The server endpoint used below must reject expired and revoked sessions
+   * before returning this shape.  Do not add a client-side expiry fallback:
+   * the gateway owns identity, expiry and revocation semantics.
+   */
+  function verifiedUserFromServer(d) {
     var user = d && d.user ? d.user : d;
-    if (!user || !user.id) return null;
+    var session = d && d.session;
+    if (!user || !user.id || !session || !session.sid) return null;
     return {
       id: user.id, username: user.username || '', display_name: user.display_name || '',
-      avatar: user.avatar || user.avatar_url || '', sid: (d && d.session && d.session.sid) || ((readCache() || {}).sid) || '', ts: Date.now()
+      avatar: user.avatar || user.avatar_url || '', sid: session.sid, ts: Date.now()
     };
   }
   function learnUser(user) {
@@ -87,7 +94,7 @@
   }
   function observeAuthResponse(url, status, body) {
     if (!observesAuth(url)) return;
-    var path = authPath(url), data = body && body.success ? body.data : null, user = bundleUser(data);
+    var path = authPath(url), data = body && body.success ? body.data : null, user = verifiedUserFromServer(data);
     if (user) { learnUser(user); return; }
     if (path === '/api/user/auth/refresh' && (status === 401 || !hasSession())) {
       clearCache();
@@ -149,13 +156,11 @@
   var userPromise = null;
   function getUser() {
     if (!hasSession()) { clearCache(); return Promise.resolve(null); }
-    var c = readCache();
-    if (c) return Promise.resolve(c);
     /* The SPA owns its refresh. Its XHR/fetch response is observed above. */
     if (!isStaticPage) return Promise.resolve(null);
     if (userPromise) return userPromise;
     userPromise = refresh().then(function (res) {
-      var u = res.body && res.body.success ? bundleUser(res.body.data) : null;
+      var u = res.body && res.body.success ? verifiedUserFromServer(res.body.data) : null;
       if (u) learnUser(u); else clearCache();
       return u;
     }, function () { return null; }).then(function (u) { userPromise = null; return u; });
@@ -173,12 +178,41 @@
     }).catch(function () {}).then(function () { clearCache(); });
   }
 
+  var contractStore = window.FluxgateContractRetry || (function () {
+    var prefix = 'fg-contract-retry:v1:';
+    function key(url) { var u = new URL(url, location.href); return prefix + u.origin + u.pathname; }
+    function deadline(url) { var d = Number(sessionStorage.getItem(key(url)) || 0); if (!isFinite(d) || d <= Date.now()) { sessionStorage.removeItem(key(url)); return 0; } return d; }
+    function remember(url, header) {
+      var n = Number(header), at = Date.parse(header || '');
+      var seconds = isFinite(n) && n >= 0 ? Math.ceil(n) : (isFinite(at) ? Math.max(0, Math.ceil((at - Date.now()) / 1000)) : 0);
+      var d = Date.now() + seconds * 1000;
+      sessionStorage.setItem(key(url), String(d)); return d;
+    }
+    function clear(url) { sessionStorage.removeItem(key(url)); }
+    return { deadline: deadline, remember: remember, clear: clear };
+  })();
   var statusPromise = null;
+  var statusRetryTimer = null;
+  var statusCountdownTimer = null;
+  function retryAfter(value) {
+    var seconds = Number(value);
+    if (isFinite(seconds) && seconds >= 0) return Math.ceil(seconds);
+    var at = Date.parse(value || '');
+    return isFinite(at) ? Math.max(0, Math.ceil((at - Date.now()) / 1000)) : null;
+  }
   function getStatus() {
     if (!statusPromise) {
+      var store = contractStore, blockedUntil = store.deadline('/api/status');
+      if (blockedUntil) return Promise.resolve({ __fgStatusUnavailable: true, retryAt: blockedUntil });
       statusPromise = fetch('/api/status', { credentials: 'same-origin' })
-        .then(function (r) { return r.json(); })
-        .then(function (j) { return (j && j.data) || {}; })
+        .then(function (r) { return r.json().catch(function () { return null; }).then(function (j) {
+          if (r.ok) { contractStore.clear('/api/status'); return (j && j.data) || {}; }
+          if (r.status === 503 && j && j.error === 'pending_contract') {
+            var until = contractStore.remember('/api/status', r.headers.get('Retry-After'));
+            return { __fgStatusUnavailable: true, retryAt: until };
+          }
+          throw new Error('status unavailable');
+        }); })
         .catch(function () { statusPromise = null; return {}; });
     }
     return statusPromise;
@@ -491,6 +525,29 @@
     if (!S.open || !S.refs) return;
     var R = S.refs;
     S.status = st || {};
+    if (st && st.__fgStatusUnavailable) {
+      R.notice.hidden = false;
+      function renderPendingStatus() {
+        var seconds = st.retryAt ? Math.max(0, Math.ceil((st.retryAt - Date.now()) / 1000)) : null;
+        var later = seconds == null ? '请稍后重试。' : (seconds ? '将在 ' + seconds + ' 秒后自动重试。' : '正在重新检查。');
+        R.ntext.textContent = '站点状态暂不可用，登录方式和开放状态未确认。' + later;
+      }
+      renderPendingStatus();
+      clearTimeout(statusRetryTimer);
+      clearInterval(statusCountdownTimer);
+      statusCountdownTimer = setInterval(renderPendingStatus, 1000);
+      if (st.retryAt) statusRetryTimer = setTimeout(function () { statusPromise = null; if (S.open) getStatus().then(applyStatus); }, Math.max(0, st.retryAt - Date.now()) + 20);
+      return;
+    }
+    clearTimeout(statusRetryTimer);
+    clearInterval(statusCountdownTimer);
+    if (S.opts.gate) {
+      R.notice.hidden = false;
+      R.ntext.textContent = '登录后即可访问「' + S.opts.label + '」。';
+    } else {
+      R.notice.hidden = true;
+      R.ntext.textContent = '';
+    }
     var oidc = !!(st && st.oidc_enabled && st.oidc_client_id && st.oidc_authorization_endpoint);
     R.google.setAttribute('aria-disabled', oidc ? 'false' : 'true');
     R.gnote.hidden = oidc;
@@ -557,7 +614,7 @@
       var j = res.body;
       if (j && j.success) {
         var d = j.data || {};
-        var user = bundleUser(d);
+        var user = verifiedUserFromServer(d);
         if (user) { onLoggedIn(user); return; }
         /* 2FA or another verification step: finish on the full sign-in page */
         var t = S.opts.target || defaultTarget() || '/dashboard';
@@ -630,13 +687,11 @@
     }
     if (!H.slot) return;
     if (!hasSession()) { clearCache(); renderGuest(); return; }
-    var c = readCache();
-    if (!isStaticPage && !c) {
+    if (!isStaticPage) {
       D.documentElement.classList.remove('fg-authed');
       H.slot.innerHTML = '';
       return;
     }
-    if (c) renderUser(c);
     getUser().then(function (u) { if (u) renderUser(u); else renderGuest(); });
   }
   function syncSessionHint() {

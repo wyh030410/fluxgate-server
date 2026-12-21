@@ -30,6 +30,26 @@ test("every web/**/*.js file parses", () => {
   assert.deepEqual(broken, []);
 });
 
+test("public auth never treats a cached profile as a verified session", () => {
+  const auth = readFileSync(path.join(WEB, "brand/fg-auth.js"), "utf8");
+  assert.match(auth, /function verifiedUserFromServer\(d\)/);
+  assert.match(auth, /!user \|\| !user\.id \|\| !session \|\| !session\.sid/);
+  assert.match(auth, /gateway owns identity, expiry and revocation semantics/);
+  assert.doesNotMatch(auth, /if \(c\) return Promise\.resolve\(c\)/);
+  assert.doesNotMatch(auth, /if \(c\) renderUser\(c\)/);
+});
+
+test("auth browser fixture is tooling only and declares its simulated limits", () => {
+  const fixture = path.join(REPO, "tools/site-check/fg-auth-fixture-server.mjs");
+  const source = readFileSync(fixture, "utf8");
+  assert.match(source, /Deliberately fake, local-only browser fixture/);
+  assert.match(source, /literal non-secret test marker/);
+  assert.match(source, /username !== 'fixture-user'/);
+  assert.match(source, /__fixture\/valid/);
+  assert.match(source, /__fixture\/expired/);
+  assert.equal(existsSync(path.join(WEB, "fg-auth-fixture-server.mjs")), false);
+});
+
 test("every web/**/*.json file is valid JSON", () => {
   const broken = [];
   for (const f of files.filter((f) => f.endsWith(".json"))) {
@@ -75,6 +95,23 @@ test("public model page uses the pricing configuration and documents unknown dat
   assert.match(models, /5 分钟.*1 小时/);
   assert.match(models, /暂无数据/);
   assert.match(models, /GET \/v1\/models/);
+});
+
+test("public pricing and status pending-contract responses are explicit and retry-aware", () => {
+  const models = readFileSync(path.join(WEB, "models.html"), "utf8");
+  const plaza = readFileSync(path.join(WEB, "plaza/plaza.js"), "utf8");
+  const home = readFileSync(path.join(WEB, "home.html"), "utf8");
+  const auth = readFileSync(path.join(WEB, "brand/fg-auth.js"), "utf8");
+  for (const source of [plaza, home, auth]) {
+    assert.match(source, /pending_contract/);
+    assert.match(source, /Retry-After/);
+  }
+  assert.match(plaza, /未显示任何参考价/);
+  assert.match(plaza, /状态未显示/);
+  assert.match(plaza, /当前价格仍来自公开价格接口/);
+  assert.match(home, /公开模型目录暂不可用/);
+  assert.match(auth, /登录方式和开放状态未确认/);
+  assert.match(models, /\bno-perf\b/, "optional perf must not gate the public price page");
 });
 
 test("documentation contains no unresolved public host placeholder", () => {
