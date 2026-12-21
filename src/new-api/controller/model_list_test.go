@@ -28,7 +28,7 @@ import (
 
 func TestPricingAnonymousCacheStatsPublicContract(t *testing.T) {
 	db := setupModelListControllerTestDB(t)
-	require.NoError(t, db.AutoMigrate(&model.QuotaData{}))
+	require.NoError(t, db.AutoMigrate(&model.QuotaData{}, &model.Task{}))
 	previousExport := common.DataExportEnabled
 	previousSetting := *operation_setting.GetPublicCacheTokenStatsSetting()
 	common.DataExportEnabled = true
@@ -69,6 +69,12 @@ func TestPricingAnonymousCacheStatsPublicContract(t *testing.T) {
 	require.NoError(t, db.Create(&model.QuotaData{UserID: 10, CreatedAt: asOf.Add(-time.Hour).Unix(), CacheTokenDenominator: 100, CacheReadTokens: 25, CacheTokenStatsVersion: model.CacheTokenStatsVersionNormalizedInput}).Error)
 	available := call()
 	assert.Equal(t, map[string]any{"available": true, "as_of": float64(asOf.Unix()), "cache_read_token_rate": 0.25}, available)
+
+	// A persisted terminal snapshot must fail closed even if the previous
+	// anonymous request warmed an available aggregate.
+	require.NoError(t, db.Create(&model.Task{TaskID: "pending-anonymous-cache-stats", Status: model.TaskStatusSuccess, PrivateData: model.TaskPrivateData{TerminalUsagePending: true}}).Error)
+	pending := call()
+	assert.Equal(t, map[string]any{"available": false, "as_of": float64(asOf.Unix()), "cache_read_token_rate": nil}, pending)
 }
 
 func TestPricingAnonymousCacheRateIgnoresOutputAcrossProtocols(t *testing.T) {
