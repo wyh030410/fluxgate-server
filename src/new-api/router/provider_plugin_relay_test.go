@@ -29,6 +29,7 @@ import (
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/config"
 	"github.com/QuantumNous/new-api/setting/model_setting"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
@@ -135,7 +136,7 @@ func newRelayHarness(t *testing.T) *relayHarness {
 	require.NoError(t, i18n.Init())
 	ratio_setting.InitRatioSettings()
 	require.NoError(t, model.DB.AutoMigrate(&model.Channel{}, &model.Log{}, &model.Option{}, &model.Task{}, &model.QuotaData{},
-		&model.UserSubscription{}, &model.SubscriptionPreConsumeRecord{}, &model.UserAccessToken{}, &model.WalletSettlementReceipt{}))
+		&model.UserSubscription{}, &model.SubscriptionPreConsumeRecord{}, &model.UserAccessToken{}, &model.WalletSettlementReceipt{}, &model.TopUp{}))
 	require.True(t, model.DB.Migrator().HasTable(&model.WalletSettlementReceipt{}), "relay fixture must migrate durable settlement receipts")
 	previousMemory, previousLog, previousBatch, previousTimeout := common.MemoryCacheEnabled, common.LogConsumeEnabled, common.BatchUpdateEnabled, constant.StreamingTimeout
 	common.MemoryCacheEnabled, common.LogConsumeEnabled, common.BatchUpdateEnabled, constant.StreamingTimeout = true, true, false, 30
@@ -200,6 +201,10 @@ func (h *relayHarness) post(t *testing.T, path, body string) relayOutcome {
 }
 
 func (h *relayHarness) send(t *testing.T, path, contentType, body string) relayOutcome {
+	return h.sendWithToken(t, relayTestToken, path, contentType, body)
+}
+
+func (h *relayHarness) sendWithToken(t *testing.T, tokenKey, path, contentType, body string) relayOutcome {
 	t.Helper()
 	var before model.Token
 	require.NoError(t, model.DB.First(&before, h.tokenID).Error)
@@ -208,7 +213,7 @@ func (h *relayHarness) send(t *testing.T, path, contentType, body string) relayO
 
 	request, err := http.NewRequest(http.MethodPost, h.gateway.URL+path, strings.NewReader(body))
 	require.NoError(t, err)
-	request.Header.Set("Authorization", "Bearer "+relayTestToken)
+	request.Header.Set("Authorization", "Bearer "+tokenKey)
 	request.Header.Set("Content-Type", contentType)
 	request.Header.Set("X-Client-Trace", "trace-1")
 	response, err := http.DefaultClient.Do(request)
@@ -1215,6 +1220,42 @@ func TestAuthenticatedRelayProtocolsForwardOnce(t *testing.T) {
 			outcome := harness.post(t, protocol.path, protocol.body)
 			require.Equal(t, http.StatusOK, outcome.status, outcome.body)
 			assert.Len(t, harness.upstream.captured(), 1)
+		})
+	}
+}
+
+func TestNewUserRelayRateLimitSharesAccountAcrossKeys(t *testing.T) {
+	for _, limit := range []int{5} {
+		t.Run(fmt.Sprintf("limit=%d", limit), func(t *testing.T) {
+			oldEnabled, oldSuccess, oldTotal, oldDuration := setting.NewUserRequestRateLimitEnabled, setting.NewUserRequestRateLimitSuccessCount, setting.NewUserRequestRateLimitCount, setting.NewUserRequestRateLimitDurationMinutes
+			setting.NewUserRequestRateLimitEnabled = true
+			setting.NewUserRequestRateLimitSuccessCount = limit
+			setting.NewUserRequestRateLimitCount = 0
+			setting.NewUserRequestRateLimitDurationMinutes = 1
+			t.Cleanup(func() {
+				setting.NewUserRequestRateLimitEnabled, setting.NewUserRequestRateLimitSuccessCount, setting.NewUserRequestRateLimitCount, setting.NewUserRequestRateLimitDurationMinutes = oldEnabled, oldSuccess, oldTotal, oldDuration
+			})
+
+			harness := newRelayHarness(t)
+			require.NoError(t, model.DB.Model(&model.User{}).Where("id = ?", harness.userID).Update("new_user_rate_limit_at", common.GetTimestamp()).Error)
+			// A dash followed by digits is a documented token channel-pin suffix;
+			// keep this second credential unpinned so it follows normal routing.
+			secondKey := fmt.Sprintf("providerrelaytokenx%d", limit)
+			require.NoError(t, model.DB.Create(&model.Token{UserId: harness.userID, Key: secondKey, Status: common.TokenStatusEnabled, ExpiredTime: -1, RemainQuota: 100_000_000, Group: "default"}).Error)
+			registerRelayPlugin(t, strings.ReplaceAll(vendorPlugin, "%KEY%", fmt.Sprintf("relay-rate-%d", limit)))
+			harness.upstream.respond = respondWith(http.StatusOK, "application/json", `{"text":"hello"}`)
+			harness.install(t, harness.pluginChannel(fmt.Sprintf("relay-rate-%d", limit), "sk-static"))
+
+			paths := []string{"/v1/messages", "/v1/chat/completions", "/v1/responses"}
+			bodies := []string{`{"model":"` + relayTestModel + `","max_tokens":32,"messages":[{"role":"user","content":"hello"}]}`, relayTestBody, `{"model":"` + relayTestModel + `","input":"hello"}`}
+			for i := range limit {
+				outcome := harness.sendWithToken(t, []string{relayTestToken, secondKey}[i%2], paths[i%len(paths)], "application/json", bodies[i%len(bodies)])
+				require.Equal(t, http.StatusOK, outcome.status, outcome.body)
+			}
+			assert.Len(t, harness.upstream.captured(), limit)
+			outcome := harness.sendWithToken(t, secondKey, "/v1/chat/completions", "application/json", relayTestBody)
+			assert.Equal(t, http.StatusTooManyRequests, outcome.status, outcome.body)
+			assert.Len(t, harness.upstream.captured(), limit, "local rejection must not call upstream")
 		})
 	}
 }
