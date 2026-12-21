@@ -748,6 +748,47 @@ func TestRunTaskPollingOnceDoesNotRefundHistoricalFailedTask(t *testing.T) {
 	assert.Equal(t, int64(0), countLogs(t))
 }
 
+func TestRunTaskPollingOnceRecoversPendingTerminalUsageExactlyOnce(t *testing.T) {
+	truncate(t)
+	previousDataExport := common.DataExportEnabled
+	common.DataExportEnabled = true
+	t.Cleanup(func() { common.DataExportEnabled = previousDataExport })
+	require.NoError(t, model.DB.Exec("DELETE FROM task_usage_deliveries").Error)
+	require.NoError(t, model.DB.Exec("DELETE FROM quota_data").Error)
+
+	task := &model.Task{
+		TaskID: "pending-terminal-recovery",
+		Status: model.TaskStatusSuccess,
+		PrivateData: model.TaskPrivateData{
+			TerminalUsagePending: true,
+			TerminalUsage: &relaycommon.TaskInfo{
+				TotalTokens:             100,
+				CacheInputNotApplicable: true,
+			},
+		},
+	}
+	require.NoError(t, model.DB.Create(task).Error)
+	previousFactory := GetTaskAdaptorFunc
+	GetTaskAdaptorFunc = func(constant.TaskPlatform) TaskPollingAdaptor { return &taskPollingFetchAdaptor{} }
+	t.Cleanup(func() { GetTaskAdaptorFunc = previousFactory })
+
+	var wg sync.WaitGroup
+	for range 2 {
+		wg.Go(func() { RunTaskPollingOnce(context.Background(), nil) })
+	}
+	wg.Wait()
+
+	var persisted model.Task
+	require.NoError(t, model.DB.First(&persisted, task.ID).Error)
+	require.False(t, persisted.PrivateData.TerminalUsagePending)
+	require.Nil(t, persisted.PrivateData.TerminalUsage)
+	var receipts, rows int64
+	require.NoError(t, model.DB.Model(&model.TaskUsageDelivery{}).Count(&receipts).Error)
+	require.NoError(t, model.DB.Model(&model.QuotaData{}).Count(&rows).Error)
+	require.EqualValues(t, 1, receipts)
+	require.EqualValues(t, 1, rows)
+}
+
 func TestRunTaskPollingOnceContinuesAtFullProgress(t *testing.T) {
 	previousLimit := constant.TaskQueryLimit
 	constant.TaskQueryLimit = 100
