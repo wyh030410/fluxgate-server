@@ -70,6 +70,26 @@ type N3User struct { SourceInstance, AccountID, Groups, Subscription string; Con
 type N3Snapshot struct { Keys []N3Key `json:"keys"`; Users []N3User `json:"users"` }
 type N3Diff struct { AccountID, Field, Reason string }
 
+// ReadN3Snapshot intentionally performs SELECT-only reads. Source and target
+// callers must use separate database handles provisioned with read-only
+// credentials; an importer plan is never accepted as source evidence.
+func ReadN3Snapshot(ctx context.Context, db *sql.DB, source string) (N3Snapshot, error) {
+	if db == nil || source == "" { return N3Snapshot{}, errors.New("read-only source database and source instance are required") }
+	keys, err := db.QueryContext(ctx, `SELECT source_instance,account_id,key_ref,quota,groups,revoked,expires_at,models,credential_kind FROM cutover_n3_keys WHERE source_instance=$1 ORDER BY account_id,key_ref`, source); if err != nil { return N3Snapshot{}, err }; defer keys.Close()
+	var out N3Snapshot; for keys.Next() { var k N3Key; if err:=keys.Scan(&k.SourceInstance,&k.AccountID,&k.KeyRef,&k.Quota,&k.Groups,&k.Revoked,&k.ExpiresAt,&k.Models,&k.CredentialKind);err!=nil{return N3Snapshot{},err};out.Keys=append(out.Keys,k) };if err:=keys.Err();err!=nil{return N3Snapshot{},err}
+	users, err := db.QueryContext(ctx, `SELECT source_instance,account_id,groups,concurrency,rpm,subscription FROM cutover_n3_users WHERE source_instance=$1 ORDER BY account_id`, source); if err != nil { return N3Snapshot{}, err }; defer users.Close()
+	for users.Next(){var u N3User;if err:=users.Scan(&u.SourceInstance,&u.AccountID,&u.Groups,&u.Concurrency,&u.RPM,&u.Subscription);err!=nil{return N3Snapshot{},err};out.Users=append(out.Users,u)};if err:=users.Err();err!=nil{return N3Snapshot{},err};return out,nil
+}
+
+func ReconcileN3Snapshots(source, target N3Snapshot) []N3Diff {
+	keyTarget:=map[string]N3Key{};for _,k:=range target.Keys{keyTarget[k.AccountID+"\x00"+k.KeyRef]=k};var out []N3Diff
+	for _,k:=range source.Keys{ got,ok:=keyTarget[k.AccountID+"\x00"+k.KeyRef];if !ok{out=append(out,N3Diff{k.AccountID,"key","missing"});continue}; if got.Quota>k.Quota{out=append(out,N3Diff{k.AccountID,"quota","permission_expanded"})}; if got.Groups!=k.Groups{out=append(out,N3Diff{k.AccountID,"groups","mismatch"})};if got.Revoked!=k.Revoked{out=append(out,N3Diff{k.AccountID,"revoked","mismatch"})};if got.ExpiresAt!=k.ExpiresAt{out=append(out,N3Diff{k.AccountID,"expires_at","mismatch"})};if got.Models!=k.Models{out=append(out,N3Diff{k.AccountID,"models","mismatch"})};if got.CredentialKind!=k.CredentialKind{out=append(out,N3Diff{k.AccountID,"credential_kind","mismatch"})} }
+	userTarget:=map[string]N3User{};for _,u:=range target.Users{userTarget[u.AccountID]=u};for _,u:=range source.Users{got,ok:=userTarget[u.AccountID];if !ok{out=append(out,N3Diff{u.AccountID,"user","missing"});continue};if got.Groups!=u.Groups{out=append(out,N3Diff{u.AccountID,"groups","mismatch"})};if got.Concurrency>u.Concurrency{out=append(out,N3Diff{u.AccountID,"concurrency","permission_expanded"})};if got.RPM>u.RPM{out=append(out,N3Diff{u.AccountID,"rpm","permission_expanded"})};if got.Subscription!=u.Subscription{out=append(out,N3Diff{u.AccountID,"subscription","mismatch"})}}
+	return out
+}
+
+func VerifyNewFrozen(ctx context.Context, db *sql.DB, source string) error { var frozen, handed bool; if err:=db.QueryRowContext(ctx,`SELECT frozen,handed_off FROM cutover_writer_handoff WHERE source_instance=$1`,source).Scan(&frozen,&handed);err!=nil{return err};if !frozen||handed{return errors.New("writer state is not new_frozen")};return nil }
+
 // ReconcileN3 reads source expectations supplied by the isolated exporter and
 // target state independently. It returns identifiers and fields only.
 func ReconcileN3(ctx context.Context, db *sql.DB, expected []N3Key) ([]N3Diff,error) {

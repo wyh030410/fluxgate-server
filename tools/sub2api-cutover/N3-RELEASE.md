@@ -10,8 +10,9 @@ go build -o cutover-replay ./cmd/cutover-replay
 export CUTOVER_TARGET_DSN='postgresql://cutover:REDACTED@127.0.0.1:5432/cutover?sslmode=require'
 ```
 
-`CUTOVER_TARGET_DSN` is the only required runtime environment variable; pass
-the value through a protected environment mechanism, not shell history. Before
+`CUTOVER_TARGET_DSN` and `CUTOVER_SOURCE_DSN` are required for `reconcile`;
+both must be distinct least-privilege PostgreSQL roles with SELECT only on the
+cutover N3 tables. Pass values through a protected environment mechanism, not shell history. Before
 replay, call `cutover.PrepareReverseReplay` from the isolated preparation tool
 to create the cutover-only tables and insert a frozen writer row. Normal server
 startup never creates these tables.
@@ -27,7 +28,8 @@ reconcile_differences=0
 ```
 
 Run `./cutover-replay reverse-replay restricted-events.json` and then
-`./cutover-replay reconcile restricted-target-expectations.json`. A mismatch
+`./cutover-replay reconcile source-instance-name`. The latter reads source and
+target independently; it does not accept a plan as source evidence. A mismatch
 prints only `account`, `field`, and `reason` and exits 1. An unsupported event,
 missing target key, ownership mismatch, or a quota increase exits 1 and rolls
 the transaction back; the writer handoff remains frozen. There is no
