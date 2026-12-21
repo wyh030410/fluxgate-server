@@ -128,3 +128,20 @@ without separate image provenance.
 The desktop server callback is only `http://127.0.0.1:<port>/callback`.
 `fluxgate://` remains client-side only and must never be configured as a
 server callback.
+
+## Release route audit supplement (PR41 fixed `0d126be`)
+
+Source: [PR41 ROUTES.md](https://github.com/wyh030410/fluxgate-server/blob/0d126beeda7e5a19441fb4d7652d40584aa4fb9d/deploy/sub2api-cutover/ROUTES.md).
+Its 47/47 URL rehearsal is route/status evidence for a candidate nginx file,
+not functional acceptance of login, billing, pricing, or account data.
+
+| Release item | Old URL(s) | Candidate target / owner | Evidence | Confirmation still required |
+| --- | --- | --- | --- | --- |
+| #1 gate and `fg-auth` | `/` and injected SPA pages | Static home with no `gate-v2.js`, `fg-nav.js` or `fg-auth.js` injection until web replaces the new-api cookie flow; preserve `parseTarget` same-origin, `//`-rejecting return-path validation in any replacement. | PR41 route 1 and `nginx/fluxgate-sub2api.conf`; current `web/brand/fg-auth.js`. | Web: whether and how to inject a Sub2API-compatible implementation. |
+| #8 public pricing | `/api/pricing` | Fixed JSON 503 `pending_contract`; no Sub2API mapping currently. | PR41 route 8. | Gateway + web: public endpoint path and schema (unit, currency, cache categories, groups, unknowns). |
+| #9 public status | `/api/status` | Fixed JSON 503 `pending_contract`; no Sub2API mapping currently. | PR41 route 9. | Gateway + web: anonymous status schema. |
+| #15 reset links | `/forgot-password`, `/reset`, `/user/reset`, `/otp` | Sub2API SPA supports `/forgot-password` and `/reset-password`; the other old URLs are unknown SPA routes in the candidate. | PR41 route 15. | Web: explicit redirects/expiry treatment for existing email deep links and legacy reset tokens. |
+| #31 / #33 wallet and plans | `/console/topup`, `/wallet`, `/purchase`, `/plans` | Candidate sends all legacy entry points to Sub2API SPA `/purchase`. | PR41 routes 31 and 33. | Web: approve that `/purchase` is the intended balance/top-up/plans destination. |
+| #34 usage logs | `/usage-logs`, `/usage-logs/*` | Candidate 302 redirects to Sub2API SPA `/usage`. | PR41 route 34. | Web: approve semantic equivalence and pagination/ledger UX. |
+| #36 console deep links | `/playground` -> `/dashboard`; `/chat/*`, `/models`, `/security`, `/redemption-codes`, `/system-settings/*`, `/channels`, `/users`, and similar paths currently fall to Sub2API's unknown SPA route. | PR41 route 36. | Web: provide an explicit keep/redirect/retire list before release. |
+| #37 legal pages | `/terms`, `/user-agreement`, `/privacy-policy` | Candidate leaves them to the Sub2API SPA, whose legal route is `/legal/:documentId`; no concrete document IDs are supplied. | PR41 route 37. | Web + owner: actual two protocol document URLs and login-consent ownership. |
