@@ -22,7 +22,11 @@ func TestSubscriptionRelayHTTPProjectsPartialSettlement(t *testing.T) {
 	require.NoError(t, model.DB.Create(&model.SubscriptionPlan{Id: 1, Title: "relay-subscription", TotalAmount: 40}).Error)
 	require.NoError(t, model.DB.Create(&model.UserSubscription{UserId: user.Id, PlanId: 1, AmountTotal: 40, AmountUsed: 0, Status: "active", StartTime: time.Now().Add(-time.Minute).Unix(), EndTime: time.Now().Add(time.Hour).Unix()}).Error)
 	harness.upstream.respond = respondWith(http.StatusOK, "application/json", `{"id":"chatcmpl-sub","object":"chat.completion","created":1730000000,"model":"gpt-4o-mini","choices":[{"index":0,"message":{"role":"assistant","content":"hi"},"finish_reason":"stop"}],"usage":{"prompt_tokens":8000,"completion_tokens":9067,"total_tokens":17067}}`)
-	harness.install(t, harness.newChannel(constant.ChannelTypeOpenAI, "sk-static"))
+	channel := harness.install(t, harness.newChannel(constant.ChannelTypeOpenAI, "sk-static"))
+	var beforeUser model.User
+	require.NoError(t, model.DB.First(&beforeUser, user.Id).Error)
+	var beforeChannel model.Channel
+	require.NoError(t, model.DB.First(&beforeChannel, channel.Id).Error)
 
 	outcome := harness.post(t, "/v1/chat/completions", relayTestBody)
 	require.Equal(t, http.StatusOK, outcome.status, outcome.body)
@@ -40,6 +44,12 @@ func TestSubscriptionRelayHTTPProjectsPartialSettlement(t *testing.T) {
 	assert.Equal(t, int64(40), subscription.AmountUsed)
 	assert.Equal(t, 40, outcome.quota, "token allowance reflects the durable customer charge")
 	assert.Equal(t, 40, outcome.log.Quota, "consume log projects the durable customer charge")
+	var afterUser model.User
+	require.NoError(t, model.DB.First(&afterUser, user.Id).Error)
+	var afterChannel model.Channel
+	require.NoError(t, model.DB.First(&afterChannel, channel.Id).Error)
+	assert.Equal(t, 40, afterUser.UsedQuota-beforeUser.UsedQuota, "user usage projects the durable customer charge")
+	assert.EqualValues(t, 40, afterChannel.UsedQuota-beforeChannel.UsedQuota, "channel usage projects the durable customer charge")
 	assert.Equal(t, 8000, outcome.log.PromptTokens)
 	assert.Equal(t, 9067, outcome.log.CompletionTokens)
 }
