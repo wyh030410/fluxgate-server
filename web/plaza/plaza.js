@@ -507,7 +507,7 @@
   .pg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px;margin-top:10px}
   .pg dt{font-size:12px;color:var(--ink3)}
   .pg dd{margin:0;font-family:var(--mono);font-size:15px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
-  .pg dd small{font-weight:400;font-size:10.5px;color:var(--ink3);margin-left:2px}
+  .pg dd small{font-weight:400;font-size:10.5px;color:var(--ink3);margin-left:2px;white-space:normal;overflow-wrap:anywhere}
   .pg>div{min-width:0}
   .off{margin-top:8px;font-size:11.5px;color:var(--ink3);font-variant-numeric:tabular-nums;line-height:1.6}
   .off s{text-decoration-color:var(--ink3)}
@@ -1814,7 +1814,7 @@
         <ul class="tree">${models
           .map((m) => {
             const open = m.name === this.openKey
-            const priced = m.channels
+            const priced = (m.pricingConfigStatus === 'explicit' ? m.channels : [])
               .filter((c) => {
                 const mc = view(c)
                 return mc && mc.items.some((it) => it.m === m) && this.passFilters(mc, cheapest)
