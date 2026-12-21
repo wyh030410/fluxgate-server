@@ -269,6 +269,148 @@ func TestWalletLedgerIsolationConcurrentCredentialRetryAndRollback(t *testing.T)
 	assert.Zero(t, after.Quota)
 }
 
+// TestWalletLedgerIsolationMigrationBusinessInterleaving is deliberately a
+// separate barrier test from the database matrix below.  It exercises the
+// normal top-up settlement helper and the public isolated debit adapter while
+// a legacy reconstruction for the same user is waiting at a synchronization
+// barrier.  The two orders model a worker observing the migration before or
+// after the business transaction commits; retrying either operation must not
+// create a second source event, debit receipt, or migration batch.
+func TestWalletLedgerIsolationMigrationBusinessInterleaving(t *testing.T) {
+	db := newWalletBalanceMigrationDB(t)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	// An in-memory SQLite database is connection-local.  One connection also
+	// makes the barriers deterministic rather than turning the test into a
+	// flaky SQLITE_BUSY race.
+	sqlDB.SetMaxOpenConns(1)
+	require.NoError(t, PrepareWalletLedgerIsolation(db))
+	require.NoError(t, EnableWalletLedgerIsolation(db))
+
+	for _, tc := range []struct {
+		name           string
+		migrationFirst bool
+		failThenRetry  bool
+	}{
+		{name: "business-commits-before-migration"},
+		{name: "migration-commits-before-business", migrationFirst: true},
+		{name: "failed-migration-retries-before-business", migrationFirst: true, failThenRetry: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			user := &User{Username: "interleave-" + tc.name, Password: "hash", Status: common.UserStatusEnabled, Quota: 100, AffCode: "interleave-" + tc.name}
+			require.NoError(t, db.Create(user).Error)
+			batchID := "batch:" + tc.name
+			ledger := WalletLedgerIsolation{DB: db}
+
+			migrationEvidence := []LegacyWalletEvidence{
+				{EventID: "legacy-credit:" + tc.name, UserID: user.Id, Source: WalletSourcePlatformRecharge, Direction: WalletEvidenceCredit, Quota: 100, Credential: "legacy-credit:" + tc.name, OccurredAt: 1},
+			}
+			if !tc.migrationFirst {
+				migrationEvidence = append(migrationEvidence, LegacyWalletEvidence{EventID: "topup:" + tc.name, UserID: user.Id, Source: WalletSourcePlatformRecharge, Direction: WalletEvidenceCredit, Quota: 20, Credential: "topup:" + tc.name, OccurredAt: 2})
+			}
+
+			business := func() error {
+				return db.Transaction(func(tx *gorm.DB) error {
+					return creditTopUpWithLedger(tx, &TopUp{UserId: user.Id, TradeNo: "topup:" + tc.name}, 20, nil)
+				})
+			}
+			consume := func() error { return ledger.ConsumeKnown(user.Id, 30, "consume:"+tc.name) }
+			migrate := func() error { return RebuildLegacyWalletBalances(db, batchID, migrationEvidence) }
+
+			if tc.failThenRetry {
+				err := RebuildLegacyWalletBalances(db, batchID, []LegacyWalletEvidence{{EventID: "bad:" + tc.name, UserID: user.Id, Source: WalletSourcePlatformRecharge, Direction: WalletEvidenceCredit, Quota: 0, Credential: "bad", OccurredAt: 1}})
+				require.Error(t, err)
+				var batches int64
+				require.NoError(t, db.Model(&WalletBalanceMigrationBatch{}).Where("batch_id = ?", batchID).Count(&batches).Error)
+				assert.Zero(t, batches, "a rejected migration must not leave a batch marker behind")
+			}
+
+			// Both workers are started before either is permitted to commit.  The
+			// explicit release order makes both interleavings reproducible on all
+			// supported engines without depending on scheduler timing.
+			ready := make(chan struct{}, 2)
+			firstGate, secondGate := make(chan struct{}), make(chan struct{})
+			firstDone, secondDone := make(chan error, 1), make(chan error, 1)
+			businessAndConsume := func() error {
+				if err := business(); err != nil {
+					return err
+				}
+				return consume()
+			}
+			first, second := migrate, businessAndConsume
+			if !tc.migrationFirst {
+				// A top-up can settle before the migration, but consumption waits
+				// until the reconstruction has classified the legacy component.
+				first, second = business, migrate
+			}
+			go func() { ready <- struct{}{}; <-firstGate; firstDone <- first() }()
+			go func() { ready <- struct{}{}; <-secondGate; secondDone <- second() }()
+			<-ready
+			<-ready
+			close(firstGate)
+			require.NoError(t, <-firstDone)
+			close(secondGate)
+			require.NoError(t, <-secondDone)
+			if !tc.migrationFirst {
+				require.NoError(t, consume())
+			}
+
+			// Retrying a completed migration and its stable debit key must be a
+			// no-op.  Business-first evidence contains the business events; for
+			// migration-first the transaction has already mirrored its source.
+			require.NoError(t, migrate())
+			require.NoError(t, consume())
+
+			var after User
+			var balance WalletBalance
+			require.NoError(t, db.First(&after, user.Id).Error)
+			require.NoError(t, db.First(&balance, user.Id).Error)
+			assert.Equal(t, 90, after.Quota)
+			assert.Equal(t, after.Quota, balance.PlatformRechargeQuota+balance.RechargeBonusQuota+balance.PlatformGrantQuota+balance.UnknownLegacyQuota)
+			assert.Equal(t, 90, balance.PlatformRechargeQuota)
+			assert.Zero(t, balance.UnknownLegacyQuota)
+
+			var debitReceipts []WalletDebitReceipt
+			var creditReceipts []WalletCreditReceipt
+			var events []WalletBalanceMigrationEvidence
+			var batches []WalletBalanceMigrationBatch
+			require.NoError(t, db.Find(&debitReceipts).Error)
+			require.NoError(t, db.Find(&creditReceipts).Error)
+			require.NoError(t, db.Find(&events).Error)
+			require.NoError(t, db.Find(&batches).Error)
+			debitCount, creditCount, eventCount, batchCount := 0, 0, 0, 0
+			for _, receipt := range debitReceipts {
+				if receipt.EventID == "consume:"+tc.name {
+					debitCount++
+				}
+			}
+			for _, receipt := range creditReceipts {
+				if receipt.Credential == "topup:topup:"+tc.name {
+					creditCount++
+				}
+			}
+			for _, event := range events {
+				if event.BatchID == batchID {
+					eventCount++
+				}
+			}
+			for _, batch := range batches {
+				if batch.BatchID == batchID {
+					batchCount++
+				}
+			}
+			assert.Equal(t, 1, debitCount)
+			assert.Equal(t, 1, creditCount)
+			assert.Equal(t, 1, batchCount)
+			if tc.migrationFirst {
+				assert.Equal(t, 1, eventCount)
+			} else {
+				assert.Equal(t, 2, eventCount)
+			}
+		})
+	}
+}
+
 // TEST_MYSQL_DSN and TEST_POSTGRES_DSN must name empty, disposable databases.
 // Every external run receives a unique prefix and drops only that prefix's
 // tables; this is the repository-wide database matrix convention.

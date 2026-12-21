@@ -249,7 +249,20 @@ func RebuildLegacyWalletBalances(db *gorm.DB, batchID string, evidence []LegacyW
 		return errors.New("wallet balance migration batch is required")
 	}
 	return db.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&WalletBalanceMigrationBatch{BatchID: batchID}).Error; err != nil {
+		// A completed batch is immutable.  Rebuilding it after normal business
+		// credits or debits have committed would otherwise replace the live
+		// source buckets with the old migration snapshot.  We still validate the
+		// supplied event set below, but a matching retry is a no-op.
+		var batch WalletBalanceMigrationBatch
+		existingBatch := false
+		err := tx.Where("batch_id = ?", batchID).First(&batch).Error
+		if err == nil {
+			existingBatch = true
+		} else if errors.Is(err, gorm.ErrRecordNotFound) {
+			if err := tx.Create(&WalletBalanceMigrationBatch{BatchID: batchID}).Error; err != nil {
+				return err
+			}
+		} else {
 			return err
 		}
 		for _, event := range evidence {
@@ -270,6 +283,9 @@ func RebuildLegacyWalletBalances(db *gorm.DB, batchID string, evidence []LegacyW
 					return fmt.Errorf("conflicting wallet migration evidence %q", event.EventID)
 				}
 			}
+		}
+		if existingBatch {
+			return nil
 		}
 
 		var users []User
