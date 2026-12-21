@@ -62,6 +62,8 @@ type capturedRequest struct {
 	Body   string
 }
 
+var newUserRelayRateLimitTestSequence atomic.Int64
+
 // fakeUpstream records every request and answers with respond.
 type fakeUpstream struct {
 	*httptest.Server
@@ -1265,6 +1267,81 @@ func TestNewUserRelayRateLimitSharesAccountAcrossKeys(t *testing.T) {
 			assert.Len(t, harness.upstream.captured(), limit, "local rejection must not call upstream")
 		})
 	}
+}
+
+// The successful-request reservation must be shared by all keys for an
+// enrolled account. This exercises the complete HTTP chain (TokenAuth,
+// ModelRequestRateLimit and relay routing), rather than calling the limiter
+// directly, at the last available successful-request slot.
+func TestNewUserRelayRateLimitLastSuccessfulSlotIsAtomicAcrossKeys(t *testing.T) {
+	const limit = 5
+	unique := newUserRelayRateLimitTestSequence.Add(1)
+	oldEnabled, oldSuccess, oldTotal, oldDuration := setting.NewUserRequestRateLimitEnabled, setting.NewUserRequestRateLimitSuccessCount, setting.NewUserRequestRateLimitCount, setting.NewUserRequestRateLimitDurationMinutes
+	setting.NewUserRequestRateLimitEnabled = true
+	setting.NewUserRequestRateLimitSuccessCount = limit
+	setting.NewUserRequestRateLimitCount = 0
+	setting.NewUserRequestRateLimitDurationMinutes = 1
+	t.Cleanup(func() {
+		setting.NewUserRequestRateLimitEnabled, setting.NewUserRequestRateLimitSuccessCount, setting.NewUserRequestRateLimitCount, setting.NewUserRequestRateLimitDurationMinutes = oldEnabled, oldSuccess, oldTotal, oldDuration
+	})
+
+	harness := newRelayHarness(t)
+	user := model.User{Id: 901000 + int(unique), Username: fmt.Sprintf("rate-last-slot-%d", unique), AffCode: fmt.Sprintf("lastslot%d", unique), Status: common.UserStatusEnabled, Group: "default", Quota: 100_000_000, NewUserRateLimitAt: common.GetTimestamp()}
+	require.NoError(t, model.DB.Create(&user).Error)
+	keys := []string{fmt.Sprintf("providerrelaylastslotA%d", unique), fmt.Sprintf("providerrelaylastslotB%d", unique)}
+	for _, key := range keys {
+		require.NoError(t, model.DB.Create(&model.Token{UserId: user.Id, Key: key, Status: common.TokenStatusEnabled, ExpiredTime: -1, RemainQuota: 100_000_000, Group: "default"}).Error)
+	}
+	pluginKey := fmt.Sprintf("relay-last-slot-%d", unique)
+	registerRelayPlugin(t, strings.ReplaceAll(vendorPlugin, "%KEY%", pluginKey))
+	harness.upstream.respond = respondWith(http.StatusOK, "application/json", `{"text":"hello"}`)
+	harness.install(t, harness.pluginChannel(pluginKey, "sk-static"))
+
+	for i := 0; i < limit-1; i++ {
+		outcome := harness.sendWithToken(t, keys[i%len(keys)], "/v1/chat/completions", "application/json", relayTestBody)
+		require.Equal(t, http.StatusOK, outcome.status, outcome.body)
+	}
+	require.Len(t, harness.upstream.captured(), limit-1)
+
+	start := make(chan struct{})
+	statuses := make(chan int, len(keys))
+	for _, key := range keys {
+		go func(key string) {
+			<-start
+			request, err := http.NewRequest(http.MethodPost, harness.gateway.URL+"/v1/chat/completions", strings.NewReader(relayTestBody))
+			if err != nil {
+				statuses <- 0
+				return
+			}
+			request.Header.Set("Authorization", "Bearer "+key)
+			request.Header.Set("Content-Type", "application/json")
+			response, err := http.DefaultClient.Do(request)
+			if err != nil {
+				statuses <- 0
+				return
+			}
+			_, _ = io.Copy(io.Discard, response.Body)
+			_ = response.Body.Close()
+			statuses <- response.StatusCode
+		}(key)
+	}
+	close(start)
+
+	successes, rejected := 0, 0
+	for range keys {
+		switch <-statuses {
+		case http.StatusOK:
+			successes++
+		case http.StatusTooManyRequests:
+			rejected++
+		default:
+			t.Fatalf("unexpected concurrent relay status")
+		}
+	}
+	harness.waitIdle(t)
+	assert.Equal(t, 1, successes)
+	assert.Equal(t, 1, rejected)
+	assert.Len(t, harness.upstream.captured(), limit, "local 429 must not reach the upstream")
 }
 
 func TestPluginStreamErrors(t *testing.T) {
