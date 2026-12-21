@@ -97,6 +97,42 @@ type LegacyWalletEvidence struct {
 	OccurredAt int64
 }
 
+// WalletLedgerIsolation is an explicit opt-in adapter for migration and
+// verification environments.  It never changes the process-wide DB or startup
+// schema, so production remains on its existing wallet behavior until a later
+// product decision explicitly wires it in.
+type WalletLedgerIsolation struct {
+	DB *gorm.DB
+}
+
+// PrepareWalletLedgerIsolation creates only the tables required by an
+// explicitly selected isolated database.  Callers must not use this at
+// application startup or against a production connection.
+func PrepareWalletLedgerIsolation(db *gorm.DB) error {
+	if db == nil {
+		return errors.New("wallet ledger database is nil")
+	}
+	return db.AutoMigrate(&WalletBalance{}, &WalletCreditReceipt{}, &WalletDebitReceipt{}, &WalletBalanceMigrationBatch{}, &WalletBalanceMigrationEvidence{})
+}
+
+func (ledger WalletLedgerIsolation) Credit(userID int, source string, quota int, credential string, operatorID int) error {
+	if ledger.DB == nil {
+		return errors.New("wallet ledger database is nil")
+	}
+	return ledger.DB.Transaction(func(tx *gorm.DB) error {
+		return CreditWalletSource(tx, userID, source, quota, credential, operatorID)
+	})
+}
+
+func (ledger WalletLedgerIsolation) ConsumeKnown(userID int, quota int, eventID string) error {
+	if ledger.DB == nil {
+		return errors.New("wallet ledger database is nil")
+	}
+	return ledger.DB.Transaction(func(tx *gorm.DB) error {
+		return DebitKnownWalletSources(tx, userID, quota, eventID)
+	})
+}
+
 func walletSourceKnown(source string) bool {
 	return source == WalletSourcePlatformRecharge || source == WalletSourceRechargeBonus || source == WalletSourcePlatformGrant
 }

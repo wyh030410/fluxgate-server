@@ -175,3 +175,41 @@ func TestDebitKnownWalletSourcesIsAtomicAndLeavesUnknownUntouched(t *testing.T) 
 	require.NoError(t, db.Model(&WalletDebitReceipt{}).Where("event_id = ?", "consume:too-much").Count(&receipts).Error)
 	assert.Zero(t, receipts)
 }
+
+func TestWalletLedgerIsolationCreditsNormalSourcesAndReconcilesConsumption(t *testing.T) {
+	db := newWalletBalanceMigrationDB(t)
+	ledger := WalletLedgerIsolation{DB: db}
+	require.NoError(t, PrepareWalletLedgerIsolation(db))
+	user := &User{Username: "ledger-entrypoints", Password: "hash", Status: common.UserStatusEnabled, AffCode: "ledger-entrypoints"}
+	require.NoError(t, db.Create(user).Error)
+
+	// These are the explicit-isolation equivalents of a settled top-up, a
+	// top-up bonus, and registration/invitation/administrator grants.
+	require.NoError(t, ledger.Credit(user.Id, WalletSourcePlatformRecharge, 100, "topup:order-1", 0))
+	require.NoError(t, ledger.Credit(user.Id, WalletSourceRechargeBonus, 20, "topup-bonus:order-1", 0))
+	require.NoError(t, ledger.Credit(user.Id, WalletSourcePlatformGrant, 5, "registration:user-1", 9))
+	require.NoError(t, ledger.Credit(user.Id, WalletSourcePlatformGrant, 7, "invite:user-1", 9))
+	require.NoError(t, ledger.Credit(user.Id, WalletSourcePlatformGrant, 3, "admin:grant-1", 77))
+	// Stable credentials make callback retries harmless.
+	require.NoError(t, ledger.Credit(user.Id, WalletSourcePlatformRecharge, 100, "topup:order-1", 0))
+	require.NoError(t, ledger.ConsumeKnown(user.Id, 112, "consume:request-1"))
+	require.NoError(t, ledger.ConsumeKnown(user.Id, 112, "consume:request-1"))
+
+	var userAfter User
+	var balance WalletBalance
+	require.NoError(t, db.First(&userAfter, user.Id).Error)
+	require.NoError(t, db.First(&balance, user.Id).Error)
+	assert.Equal(t, 23, userAfter.Quota)
+	assert.Zero(t, balance.PlatformRechargeQuota)
+	assert.Equal(t, 8, balance.RechargeBonusQuota)
+	assert.Equal(t, 15, balance.PlatformGrantQuota)
+	assert.Equal(t, userAfter.Quota, balance.PlatformRechargeQuota+balance.RechargeBonusQuota+balance.PlatformGrantQuota+balance.UnknownLegacyQuota)
+
+	// A bad source or failed consumption rolls back without changing the total.
+	err := ledger.Credit(user.Id, WalletSourceUnknownLegacy, 1, "unknown:must-not-credit", 0)
+	require.Error(t, err)
+	err = ledger.ConsumeKnown(user.Id, 24, "consume:over-known")
+	require.Error(t, err)
+	require.NoError(t, db.First(&userAfter, user.Id).Error)
+	assert.Equal(t, 23, userAfter.Quota)
+}
