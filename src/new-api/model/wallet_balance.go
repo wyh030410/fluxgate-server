@@ -573,3 +573,61 @@ func RefundKnownWalletDebit(tx *gorm.DB, debitEventID, refundEventID string) err
 	}
 	return tx.Create(&WalletDebitRefundReceipt{DebitEventID: debitEventID, RefundEventID: refundEventID, UserID: debit.UserID, Quota: debit.Quota, PlatformRechargeQuota: debit.PlatformRechargeQuota, RechargeBonusQuota: debit.RechargeBonusQuota, PlatformGrantQuota: debit.PlatformGrantQuota}).Error
 }
+
+// RefundKnownWalletDebitAmount restores only part of a debit, preserving the
+// original source order and refusing to restore more than the debit used.
+// It is used when final usage is lower than a pre-consumed amount.
+func RefundKnownWalletDebitAmount(tx *gorm.DB, debitEventID, refundEventID string, quota int) error {
+	if tx == nil || debitEventID == "" || refundEventID == "" || quota <= 0 {
+		return ErrWalletSourceInvalid
+	}
+	var existing WalletDebitRefundReceipt
+	if err := tx.Where("refund_event_id = ?", refundEventID).First(&existing).Error; err == nil {
+		if existing.DebitEventID == debitEventID && existing.Quota == quota {
+			return nil
+		}
+		return ErrWalletSourceInvalid
+	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return err
+	}
+	var debit WalletDebitReceipt
+	if err := tx.Where("event_id = ?", debitEventID).First(&debit).Error; err != nil {
+		return err
+	}
+	var prior []WalletDebitRefundReceipt
+	if err := tx.Where("debit_event_id = ?", debitEventID).Find(&prior).Error; err != nil {
+		return err
+	}
+	usedRecharge, usedBonus, usedGrant := 0, 0, 0
+	for _, receipt := range prior {
+		usedRecharge += receipt.PlatformRechargeQuota
+		usedBonus += receipt.RechargeBonusQuota
+		usedGrant += receipt.PlatformGrantQuota
+	}
+	remaining := quota
+	take := func(available int) int {
+		amount := min(available, remaining)
+		remaining -= amount
+		return amount
+	}
+	recharge := take(debit.PlatformRechargeQuota - usedRecharge)
+	bonus := take(debit.RechargeBonusQuota - usedBonus)
+	grant := take(debit.PlatformGrantQuota - usedGrant)
+	if remaining != 0 {
+		return ErrWalletSourceInvalid
+	}
+	balance, err := ensureWalletBalance(tx, debit.UserID)
+	if err != nil {
+		return err
+	}
+	balance.PlatformRechargeQuota += recharge
+	balance.RechargeBonusQuota += bonus
+	balance.PlatformGrantQuota += grant
+	if err := tx.Model(&User{}).Where("id = ?", debit.UserID).Update("quota", gorm.Expr("quota + ?", quota)).Error; err != nil {
+		return err
+	}
+	if err := tx.Save(balance).Error; err != nil {
+		return err
+	}
+	return tx.Create(&WalletDebitRefundReceipt{DebitEventID: debitEventID, RefundEventID: refundEventID, UserID: debit.UserID, Quota: quota, PlatformRechargeQuota: recharge, RechargeBonusQuota: bonus, PlatformGrantQuota: grant}).Error
+}

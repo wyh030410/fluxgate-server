@@ -68,7 +68,7 @@ func TestCreditWalletSourceRequiresCredentialAndConservesBalance(t *testing.T) {
 	assert.Equal(t, 100, balance.UnknownLegacyQuota)
 	assert.Equal(t, 40, balance.PlatformRechargeQuota)
 	assert.Zero(t, balance.RechargeBonusQuota)
-	assert.Zero(t, balance.PlatformGrantQuota)
+	assert.Equal(t, 10, balance.PlatformGrantQuota)
 
 	var after User
 	require.NoError(t, db.First(&after, user.Id).Error)
@@ -145,6 +145,42 @@ func TestRefundKnownWalletDebitRestoresOriginalSourcesOnce(t *testing.T) {
 	require.Len(t, refunds, 1)
 	assert.Equal(t, 30, refunds[0].PlatformRechargeQuota)
 	assert.Equal(t, 10, refunds[0].PlatformGrantQuota)
+}
+
+func TestRefundKnownWalletDebitAmountCapsSourcesAndRejectsConflict(t *testing.T) {
+	db := newWalletBalanceMigrationDB(t)
+	require.NoError(t, PrepareWalletLedgerIsolation(db))
+	user := &User{Username: "partial-refund", Password: "hash", Status: common.UserStatusEnabled, AffCode: "partial-refund"}
+	require.NoError(t, db.Create(user).Error)
+	ledger := WalletLedgerIsolation{DB: db}
+	require.NoError(t, ledger.Credit(user.Id, WalletSourcePlatformRecharge, 30, "topup:partial", 0))
+	require.NoError(t, ledger.Credit(user.Id, WalletSourcePlatformGrant, 20, "grant:partial", 1))
+	require.NoError(t, ledger.ConsumeKnown(user.Id, 40, "billing:partial:reserve"))
+	require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
+		return RefundKnownWalletDebitAmount(tx, "billing:partial:reserve", "billing:partial:settle-refund", 15)
+	}))
+	// The exact retry is inert, while conflicting parameters and an over-refund
+	// leave the committed balance untouched.
+	require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
+		return RefundKnownWalletDebitAmount(tx, "billing:partial:reserve", "billing:partial:settle-refund", 15)
+	}))
+	require.Error(t, db.Transaction(func(tx *gorm.DB) error {
+		return RefundKnownWalletDebitAmount(tx, "billing:partial:reserve", "billing:partial:settle-refund", 16)
+	}))
+	require.Error(t, db.Transaction(func(tx *gorm.DB) error {
+		return RefundKnownWalletDebitAmount(tx, "billing:partial:reserve", "billing:partial:over-refund", 26)
+	}))
+	var after User
+	var balance WalletBalance
+	var refunds []WalletDebitRefundReceipt
+	require.NoError(t, db.First(&after, user.Id).Error)
+	require.NoError(t, db.First(&balance, user.Id).Error)
+	require.NoError(t, db.Find(&refunds).Error)
+	assert.Equal(t, 25, after.Quota)
+	assert.Equal(t, 15, balance.PlatformRechargeQuota)
+	assert.Equal(t, 10, balance.PlatformGrantQuota)
+	require.Len(t, refunds, 1)
+	assert.Equal(t, 15, refunds[0].PlatformRechargeQuota)
 }
 
 func TestRebuildLegacyWalletBalancesClassifiesOnlyProvenResidual(t *testing.T) {

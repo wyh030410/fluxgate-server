@@ -82,6 +82,18 @@ func (w *WalletFunding) Settle(delta int) error {
 		}
 		return model.DecreaseUserQuota(w.userId, delta, false)
 	}
+	if model.WalletLedgerIsolationEnabled() {
+		if w.requestId == "" || w.reserveEvent == "" || -delta > w.consumed {
+			return model.ErrWalletSourceInvalid
+		}
+		err := model.DB.Transaction(func(tx *gorm.DB) error {
+			return model.RefundKnownWalletDebitAmount(tx, "consume:"+w.reserveEvent, "billing:"+w.requestId+":settle-refund", -delta)
+		})
+		if err == nil {
+			w.consumed += delta
+		}
+		return err
+	}
 	return model.IncreaseUserQuota(w.userId, -delta, false)
 }
 
@@ -94,7 +106,7 @@ func (w *WalletFunding) Refund() error {
 			return model.ErrWalletSourceInvalid
 		}
 		return model.DB.Transaction(func(tx *gorm.DB) error {
-			return model.RefundKnownWalletDebit(tx, "consume:"+w.reserveEvent, "billing:"+w.requestId+":refund")
+			return model.RefundKnownWalletDebitAmount(tx, "consume:"+w.reserveEvent, "billing:"+w.requestId+":refund", w.consumed)
 		})
 	}
 	// IncreaseUserQuota 是 quota += N 的非幂等操作，不能重试，否则会多退额度。
