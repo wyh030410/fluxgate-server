@@ -1,0 +1,85 @@
+# Web and console cutover: verified dependencies
+
+Status: **blocked on an explicit gateway contract and target SHA**. This is an
+inventory, not an API mapping proposal. It records only routes and behaviours
+that are present in this checkout at `ca0cb5a0d4089e4f5daa3d8aeab51d0fb05a5501`.
+
+## Scope and invariant
+
+The public site and the authenticated console must share one same-origin
+Sub2API gateway after cutover. Existing public URLs must continue to work:
+`/`, `/models.html`, `/docs.html`, `/pricing`, `/console`, `/console/topup`,
+`/register`, `/purchase`, `/plans`, and `/terms`.
+
+No route may fall through to new-api after its service is disabled. Do not
+add a compatibility proxy that translates requests or fabricates response
+fields: it would conceal an unverified contract and could change balance,
+pricing, or usage semantics.
+
+## Verified current dependencies
+
+| Surface | Current dependency | Evidence | Cutover requirement |
+| --- | --- | --- | --- |
+| Public model prices | `GET /api/pricing`, with input/output/cache rates interpreted by `web/plaza/plaza.js` | `web/models.html`, `web/plaza/plaza.js` | Gateway must publish a versioned public-price response and documented units, currency, cache categories, group visibility, and unknown-value behaviour. |
+| Public status | `GET /api/status` | `web/home.html`, `web/plaza/plaza.js`, `web/brand/fg-auth.js` | Gateway must define the anonymous status response used for branding and feature gates. |
+| Login and refresh | `/api/user/login`, `/api/user/login/2fa`, `/api/user/auth/refresh` | `web/brand/fg-auth.js` | Existing static auth code is session-cookie based. It cannot be pointed at Sub2API's bearer-token login without an approved browser-session contract or a rewritten client. |
+| Logout | `POST /api/user/auth/logout` plus `X-Auth-Session` | `web/brand/fg-auth.js` | Define logout and cross-tab invalidation semantics before replacement. |
+| Current user | `GET /api/user/self` | `web/brand/fg-auth.js`, `web/plaza/plaza.js` | Define identity, role and account-display fields; no field names are assumed here. |
+| Console SPA | new-api frontend and its `/api/*` management API | `src/new-api/web/src/features/`, `src/new-api/web/src/lib/legacy-route.ts` | It is not API-compatible with the Sub2API Vue frontend. Preserve legacy URLs via explicit Sub2API frontend routes or a documented adapter after contract approval. |
+| Wallet and bills | new-api `/api/user/topup/*`, `/api/user/amount`, payment-provider endpoints | `src/new-api/web/src/features/wallet/api.ts` | Sub2API has payment routes, but response fields, balance ledger meaning, order history and pagination require contract comparison. |
+| Per-request usage | new-api console usage-log endpoints | `src/new-api/web/src/features/usage-logs/` | Sub2API exposes authenticated usage routes, but field-by-field usage, cost and cursor/page semantics are not yet verified against Fluxgate requirements. |
+| Documentation links | `/docs.html`, `/keys`, `/usage-logs`, `/wallet` | `web/docs.html`, `docs/SITE-NAV.md` | Preserve public documentation and make the linked account pages resolve in the new console. |
+| Reverse proxy | catch-all and public API proxy both target `127.0.0.1:3000` | `deploy/nginx/fluxgate`, `deploy/nginx/fluxgate-public.conf` | Replace only after a closed-service test proves no new-api upstream request remains. |
+| Desktop authorization | new-api desktop OAuth and token routes | `docs/DESKTOP-LOGIN.md` | Outside the website-only mapping; it needs a separately approved gateway/client contract and must not be silently proxied. |
+
+## Sub2API capabilities observed in this checkout
+
+These are route names only, not a claim that their schemas match Fluxgate:
+
+- Authentication: `/api/v1/auth/login`, `/api/v1/auth/refresh`,
+  `/api/v1/auth/logout`, `/api/v1/auth/me` in
+  `src/sub2api/backend/internal/server/routes/auth.go`.
+- Profile, keys, usage and subscriptions: `/api/v1/user/*`, `/api/v1/keys/*`,
+  `/api/v1/usage/*`, `/api/v1/subscriptions/*` in
+  `src/sub2api/backend/internal/server/routes/user.go`.
+- Payments and orders: `/api/v1/payment/*` in
+  `src/sub2api/backend/internal/server/routes/payment.go`.
+- The bundled Sub2API frontend uses an Axios client with a bearer token in
+  local storage; see `src/sub2api/frontend/src/api/client.ts`. This differs
+  materially from the cookie/session flow used by `web/brand/fg-auth.js`.
+
+## Contract inputs required before implementation
+
+1. Gateway repository commit SHA and versioned HTTP contract for public status,
+   model pricing, authentication, identity, wallet/balance, invoices/orders,
+   usage rows and pagination.
+2. A migration decision for existing user accounts, API keys, balances,
+   payments, subscriptions and usage history, including reconciliation and
+   rollback ownership.
+3. The approved browser auth model (cookie session or bearer-token frontend),
+   refresh/revocation/cross-tab behaviour, CSRF controls and OAuth callback
+   URLs.
+4. URL ownership for legacy console paths and the desktop authorization flow.
+5. A production-safe Sub2API image digest and data-migration plan. The
+   repository's compose configuration is insufficient evidence for either.
+
+## Independent verification plan
+
+Run this only in a disposable F-drive environment with new-api stopped:
+
+1. Start the candidate Sub2API gateway and record its image digest and gateway
+   commit SHA.
+2. Use a headless browser to visit every legacy public URL and capture a
+   redacted network log. Assert no host, upstream or request path reaches
+   new-api.
+3. Exercise anonymous home, models, documentation and redirect routes. Record
+   pricing response units and rendered values without inventing conversions.
+4. Create a disposable account, then validate login, refresh, logout and a
+   protected-route redirect. Capture only redacted cookies/tokens.
+5. With fixture data, validate wallet balance and bills, paginated per-request
+   usage, and the corresponding console URLs. Compare count/order/currency and
+   page-boundary behaviour against the approved contract.
+
+Items 2--5 are deliberately **not run** by this change: no gateway target SHA,
+runtime contract, isolated fixture data or approved migration plan is available
+in this checkout.
