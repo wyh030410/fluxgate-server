@@ -16,9 +16,6 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"gorm.io/driver/mysql"
-	"gorm.io/driver/postgres"
-	"gorm.io/gorm"
 )
 
 func TestListModelsSupportsOpenAIAndGeminiAuthentication(t *testing.T) {
@@ -173,25 +170,20 @@ func setupRelayRouterTestDB(t *testing.T) {
 		require.NoError(t, model.InitDB())
 	} else {
 		var dsn string
-		var driver gorm.Dialector
 		switch dialect {
 		case common.DatabaseTypeMySQL:
 			dsn = os.Getenv("TEST_MYSQL_DSN")
 			require.NotEmpty(t, dsn, "TEST_MYSQL_DSN must select a real MySQL service")
-			driver = mysql.Open(dsn)
 		case common.DatabaseTypePostgreSQL:
 			dsn = os.Getenv("TEST_POSTGRES_DSN")
 			require.NotEmpty(t, dsn, "TEST_POSTGRES_DSN must select a real PostgreSQL service")
-			driver = postgres.New(postgres.Config{DSN: dsn, PreferSimpleProtocol: true})
 		default:
 			t.Fatalf("unsupported TEST_RELAY_DB_DIALECT %q", dialect)
 		}
-		var err error
-		// The CI service database is disposable. Do not use a naming prefix here:
-		// token authentication intentionally resolves its legacy column names via
-		// the model table name, which must remain the production table name.
-		model.DB, err = gorm.Open(driver, &gorm.Config{})
-		require.NoError(t, err)
+		// Use the production initializer: it configures table/column metadata used
+		// by TokenAuth, which a bare gorm.Open intentionally does not establish.
+		require.NoError(t, os.Setenv("SQL_DSN", dsn))
+		require.NoError(t, model.InitDB())
 		t.Logf("relay database engine: %s", dialect)
 	}
 	model.LOG_DB = model.DB
