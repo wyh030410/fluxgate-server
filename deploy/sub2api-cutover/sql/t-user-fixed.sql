@@ -29,7 +29,6 @@ select case when ref.nid is not null then 'n:' || ref.nid else 't:' || u.id end,
                and (coalesce(k.rate_limit_5h, 0) <> 0 or coalesce(k.rate_limit_1d, 0) <> 0 or coalesce(k.rate_limit_7d, 0) <> 0
                     or coalesce(jsonb_array_length(k.ip_blacklist::jsonb), 0) > 0)), 'none')
 from users u
-cross join lateral (select coalesce(
-    (select r.source_id from cutover_import_receipts r where r.entity_type = 'user' and r.target_id = u.id order by r.source_id limit 1),
-    substring(u.notes from '^new-api:([0-9]+)$')::bigint) as nid) ref
+cross join lateral (select (select min(r.source_id) from cutover_import_receipts r
+    where r.source_instance = 'new-api' and r.entity_type = 'user' and r.target_id = u.id) as nid) ref
 where u.role = 'user' and u.deleted_at is null order by 1) x;

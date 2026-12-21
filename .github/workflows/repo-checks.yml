@@ -40,6 +40,17 @@ jobs:
       - name: Validate deploy configuration
         run: sh tools/deploy-check/check.sh
 
+  cutover-auth-state:
+    name: cutover auth-state view (isolated postgres)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # sql/source-auth-state-nold.sql on a throwaway postgres:15 with no network and
+      # synthetic rows; every value is compared with drill/source-auth-state-expected.txt.
+      - name: Test cutover_source_auth_state (fluxgate-authstate/1)
+        run: sh deploy/sub2api-cutover/drill/source-auth-state-test.sh
+
   actionlint:
     name: actionlint
     runs-on: ubuntu-latest

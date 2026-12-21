@@ -8,11 +8,12 @@
 --   model_limits_fp   md5 over every token (deleted ones too) with model limits set:
 --                     md5(key), model_limits_enabled, model_limits; "none" otherwise.
 --                     Tokens the tool creates from T keys must carry no model limit.
-select case when u.username like 't2a-%' then 't:' || substr(u.username, 5) else 'n:' || u.id end,
+select case when rr.t_user_id is not null then 't:' || rr.t_user_id else 'n:' || u.id end,
   coalesce(u."group", ''),
   case when to_regclass('public.user_subscriptions') is null then 'n/a' else coalesce((xpath('/row/c/text()', query_to_xml(format(
     'select md5(string_agg(plan_id || '':'' || status || '':'' || start_time || '':'' || end_time || '':'' || amount_total, '','' order by id)) as c from user_subscriptions where user_id = %s', u.id),
     false, true, '')))[1]::text, 'none') end,
   coalesce((select md5(string_agg(md5(t.key) || ':' || t.model_limits_enabled || ':' || coalesce(t.model_limits, ''), ',' order by t.id))
               from tokens t where t.user_id = u.id and (t.model_limits_enabled or coalesce(t.model_limits, '') <> '')), 'none')
-from users u order by 1;
+from users u left join cutover_ro.reverse_registered rr on rr.n_user_id = u.id
+  and rr.handover_id = (select h.handover_id from cutover_ro.handover_state h where h.source_instance = 'fluxgate-sub2api-t') order by 1;

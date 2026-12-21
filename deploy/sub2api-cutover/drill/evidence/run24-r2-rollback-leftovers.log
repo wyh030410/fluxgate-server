@@ -1,0 +1,3 @@
+2026-12-21T23:16:31Z R2: state old_writable, no live record, but files of an earlier handover remain (newapi-sealed.txt sold-sealed.txt ): archiving them
+2026-12-21T23:16:32Z N-old writer state: archived (handover norecord-20261221T231631Z)
+2026-12-21T23:16:32Z handover norecord-20261221T231631Z archived to archive.norecord-20261221T231631Z

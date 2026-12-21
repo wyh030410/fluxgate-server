@@ -16,9 +16,15 @@
 #    quotas, key blocklist and 5h/1d/7d limits): rollback.sh refuses before the
 #    tool if T changed them; the stub never writes N-old-only fields (model limits,
 #    users.group, N-old subscriptions)
+#  - mapping by stable ids only (QA H2): which N-old user a T user is comes from
+#    cutover_ro.reverse_scope (written by rollback.sh from T's import receipts for
+#    REVERSE_HANDOVER_ID); a customer registered on T is created only through
+#    cutover_ro.register_t_user(), which records the id pair. No username or notes
+#    lookup. T users outside the scope (admins, root) are not touched.
+#  - row-level security (QA H1): as the writer it sees only the scope's rows
 #  - idempotent: the first run records N-old's used quota per user before any write
 #    (reverse-stub-base.tsv); every value is written absolutely and inserts are keyed
-#    (username t2a-<T id>, key value, request_id), so a re-run converges
+#    (register_t_user's ledger, key value, request_id), so a re-run converges
 #  - one transaction on N-old
 #  - least privilege (gateway / QA re-check): reads T only through the cutover_ro.t_*
 #    views as cutover_catchup_ro, writes N-old only as cutover_reverse_writer
@@ -46,6 +52,8 @@ if [ "${1:-}" = capabilities ]; then
 fi
 [ "${1:-}" = catch-up ] && [ "${2:-}" = --state ] && [ -d "${3:-}" ] || { echo "usage: $0 capabilities | catch-up --state DIR"; exit 2; }
 state=$3
+hid=${REVERSE_HANDOVER_ID:-}
+printf '%s' "$hid" | grep -qE '^[0-9A-Za-z-]+$' || { echo "refused: REVERSE_HANDOVER_ID missing or malformed"; exit 3; }
 : "${DOCKER:=docker}" "${NEWAPI_PG:?}" "${T_PG:?}" "${NEWAPI_DB:=new-api}"
 skip() { case ",${FAKE_REVERSE_SKIP:-}," in *",$1,"*) return 0 ;; *) return 1 ;; esac; }
 brk() { [ "${FAKE_REVERSE_BREAK:-}" = "$1" ]; }
@@ -59,7 +67,7 @@ if [ ! -s "$base" ]; then nq -c "select id, used_quota from users" > "$base.tmp"
   cat "$base"; echo '\.'
   echo "create temp table tu(tid bigint, nid text, email text, username text, pw text, units bigint, status int, deleted bool, usage_units bigint);"
   echo "copy tu from stdin with (format csv);"
-  tq -c "copy (select u.t_user_id, coalesce(u.n_user_id::text, ''), u.email, u.username, coalesce(u.password_hash_if_changed, ''),
+  tq -c "copy (select u.t_user_id, '', u.email, u.username, coalesce(u.password_hash_if_changed, ''),
                       u.balance_units, case when u.enabled then 1 else 2 end, u.deleted, u.native_usage_units
                  from t_users u where u.role = 'user' order by u.t_user_id) to stdout with (format csv)" </dev/null
   echo '\.'
@@ -77,15 +85,17 @@ if [ ! -s "$base" ]; then nq -c "select id, used_quota from users" > "$base.tmp"
   # drill counterexamples: drop the item from T's side before it is applied
   skip key_value_custom && echo "delete from tk where custom;"
   skip usage_charges && echo "delete from tl; update tu set usage_units = 0;"
+  # the mapping: release's scope for this handover, by id only
+  echo "create temp table sc as select t_user_id as tid, n_user_id as nid from cutover_ro.reverse_scope where handover_id = '$hid';"
+  echo "create temp table oos as select tid from tu where tid not in (select tid from sc);"
+  echo "delete from tu where tid in (select tid from oos);"
+  echo "update tu set nid = sc.nid::text from sc where sc.tid = tu.tid and sc.nid is not null;"
   skip user_registration && echo "delete from tu where nid = '';"
-  cat <<'SQL'
--- users registered on T
-insert into users(username, password, display_name, status, email, quota, used_quota, created_at, aff_code)
-  select 't2a-' || tu.tid, coalesce(nullif(tu.pw, ''), '!reverse-no-password'), tu.username, tu.status, tu.email, tu.units, tu.usage_units,
-         extract(epoch from now())::bigint, 't2a' || tu.tid
-    from tu where tu.nid = '' and not tu.deleted and not exists (select 1 from users u where u.username = 't2a-' || tu.tid);
-update tu set nid = (select u.id::text from users u where u.username = 't2a-' || tu.tid) where nid = '';
-delete from tu where nid is null;
+  cat <<SQL
+-- customers registered on T: only through register_t_user (ledger by id pair)
+update tu set nid = cutover_ro.register_t_user('$hid', tu.tid, tu.username, tu.pw, tu.username, tu.status, tu.email, tu.units, tu.usage_units)::text
+  where tu.nid = '' and not tu.deleted;
+delete from tu where nid = '';
 SQL
   echo "update users u set"
   skip user_balance && echo "  quota = u.quota," || echo "  quota = tu.units - coalesce(u.aff_quota, 0),"
@@ -104,7 +114,7 @@ SQL
   skip key_group || sets="$sets, \"group\" = tk.grp"
   skip key_ip_allowlist || sets="$sets, allow_ips = tk.ips"
   sets=${sets#, }; [ -n "$sets" ] || sets="remain_quota = t.remain_quota"
-  echo "update tokens t set $sets from tk where tk.ntid <> '' and t.id = tk.ntid::bigint;"
+  echo "update tokens t set $sets from tk join tu on tu.tid = tk.tuid where tk.ntid <> '' and t.id = tk.ntid::bigint and t.user_id = tu.nid::bigint;"
   cat <<'SQL'
 insert into tokens(user_id, key, status, name, created_time, accessed_time, expired_time, remain_quota, unlimited_quota, "group", allow_ips)
   select tu.nid::bigint, tk.key, tk.status, 't2a:' || tk.tid, extract(epoch from now())::bigint, extract(epoch from now())::bigint, tk.exp,
@@ -128,6 +138,7 @@ SQL
   brk user_group && echo "update users u set \"group\" = 'vip' from tu where u.id = tu.nid::bigint;"
   cat <<'SQL'
 select 'reverse_users=' || (select count(*) from tu);
+select 'reverse_out_of_scope=' || (select count(*) from oos);
 select 'reverse_keys=' || (select count(*) from tk);
 select 'reverse_charges=' || (select count(*) from tl);
 select 'reverse_logs_total=' || (select count(*) from logs where request_id like 'reverse:%');

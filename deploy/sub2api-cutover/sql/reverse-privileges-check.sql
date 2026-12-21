@@ -3,15 +3,22 @@
 -- and on N-old. Uses has_*_privilege, which counts what a role gets from PUBLIC
 -- too, not only direct grants. One line per check:
 --   check|<role>|<object>|<privilege>|expected=<t/f>|actual=<t/f>|ok|MISMATCH
--- and a last line privilege_mismatches=<n>. Rows for objects or roles that do
--- not exist on this side are skipped. "any public function" is true when the
--- role can execute at least one function in schema public.
+-- and a last line privilege_mismatches=<n>. Rows for objects, columns or roles
+-- that do not exist on this side are skipped, so the one file serves T, N-old and
+-- S-old. QA M3 (PR #45): PUBLIC keeps CONNECT, USAGE on schema public and EXECUTE
+-- on functions (no other login role may lose access), so every role has those;
+-- the rows below assert what the cutover roles must not have beyond them.
+-- "routine" rows name one function by signature.
+-- Side-aware (QA L1): the side is read from the catalog (T has cutover_ro.t_users,
+-- N-old has cutover_ro.n_users, S-old neither), and each role's rows apply only on
+-- the sides where that role is meant to have access. Roles are cluster-wide, so on
+-- a cluster that holds T and N-old together the other side's rows are skipped.
 with e(role, kind, obj, priv, expected) as (values
   -- the verifier: the four interface views, CONNECT, nothing else
   ('cutover_reverse_ro', 'db', '', 'CONNECT', true),
   ('cutover_reverse_ro', 'db', '', 'TEMPORARY', false),
   ('cutover_reverse_ro', 'db', '', 'CREATE', false),
-  ('cutover_reverse_ro', 'schema', 'public', 'USAGE', false),
+  ('cutover_reverse_ro', 'schema', 'public', 'USAGE', true),   -- from PUBLIC (M3); no table grant
   ('cutover_reverse_ro', 'schema', 'public', 'CREATE', false),
   ('cutover_reverse_ro', 'schema', 'cutover_ro', 'USAGE', true),
   ('cutover_reverse_ro', 'schema', 'cutover_ro', 'CREATE', false),
@@ -32,12 +39,15 @@ with e(role, kind, obj, priv, expected) as (values
   ('cutover_reverse_ro', 'table', 'public.tokens', 'SELECT', false),
   ('cutover_reverse_ro', 'table', 'public.logs', 'SELECT', false),
   ('cutover_reverse_ro', 'table', 'public.usage_logs', 'SELECT', false),
-  ('cutover_reverse_ro', 'function', 'any public function', 'EXECUTE', false),
+  ('cutover_reverse_ro', 'routine', 'cutover_ro.register_t_user(text,bigint,text,text,text,integer,text,bigint,bigint)', 'EXECUTE', false),
+  ('cutover_reverse_ro', 'routine', 'cutover_ro.reverse_scope_ids()', 'EXECUTE', false),
+  ('cutover_reverse_ro', 'table', 'cutover_ro.reverse_scope', 'SELECT', false),
+  ('cutover_reverse_ro', 'table', 'cutover_ro.reverse_registered', 'SELECT', false),
   -- the catch-up's T reader: the t_* views, CONNECT, nothing else
   ('cutover_catchup_ro', 'db', '', 'CONNECT', true),
   ('cutover_catchup_ro', 'db', '', 'TEMPORARY', false),
   ('cutover_catchup_ro', 'db', '', 'CREATE', false),
-  ('cutover_catchup_ro', 'schema', 'public', 'USAGE', false),
+  ('cutover_catchup_ro', 'schema', 'public', 'USAGE', true),   -- from PUBLIC (M3); no table grant
   ('cutover_catchup_ro', 'schema', 'cutover_ro', 'USAGE', true),
   ('cutover_catchup_ro', 'schema', 'cutover_ro', 'CREATE', false),
   ('cutover_catchup_ro', 'table', 'cutover_ro.t_users', 'SELECT', true),
@@ -49,14 +59,23 @@ with e(role, kind, obj, priv, expected) as (values
   ('cutover_catchup_ro', 'table', 'public.users', 'SELECT', false),
   ('cutover_catchup_ro', 'table', 'public.api_keys', 'SELECT', false),
   ('cutover_catchup_ro', 'table', 'public.usage_logs', 'SELECT', false),
-  ('cutover_catchup_ro', 'function', 'any public function', 'EXECUTE', false),
-  -- the catch-up's N-old writer: listed columns only
+  -- the catch-up's N-old writer: listed columns only, rows by row-level security
   ('cutover_reverse_writer', 'db', '', 'CONNECT', true),
   ('cutover_reverse_writer', 'db', '', 'TEMPORARY', true),
   ('cutover_reverse_writer', 'db', '', 'CREATE', false),
   ('cutover_reverse_writer', 'schema', 'public', 'USAGE', true),
   ('cutover_reverse_writer', 'schema', 'public', 'CREATE', false),
-  ('cutover_reverse_writer', 'schema', 'cutover_ro', 'USAGE', false),
+  ('cutover_reverse_writer', 'schema', 'cutover_ro', 'USAGE', true),
+  ('cutover_reverse_writer', 'schema', 'cutover_ro', 'CREATE', false),
+  ('cutover_reverse_writer', 'table', 'cutover_ro.reverse_scope', 'SELECT', true),
+  ('cutover_reverse_writer', 'table', 'cutover_ro.reverse_scope', 'INSERT', false),
+  ('cutover_reverse_writer', 'table', 'cutover_ro.reverse_scope', 'UPDATE', false),
+  ('cutover_reverse_writer', 'table', 'cutover_ro.reverse_scope', 'DELETE', false),
+  ('cutover_reverse_writer', 'table', 'cutover_ro.reverse_registered', 'SELECT', false),
+  ('cutover_reverse_writer', 'table', 'cutover_ro.reverse_registered', 'INSERT', false),
+  ('cutover_reverse_writer', 'table', 'cutover_ro.handover_state', 'SELECT', false),
+  ('cutover_reverse_writer', 'routine', 'cutover_ro.register_t_user(text,bigint,text,text,text,integer,text,bigint,bigint)', 'EXECUTE', true),
+  ('cutover_reverse_writer', 'routine', 'cutover_ro.reverse_scope_ids()', 'EXECUTE', true),
   ('cutover_reverse_writer', 'table', 'cutover_ro.cutover_n3_keys', 'SELECT', false),
   ('cutover_reverse_writer', 'table', 'cutover_ro.handover_state', 'UPDATE', false),
   ('cutover_reverse_writer', 'table', 'public.users', 'SELECT', false),
@@ -81,7 +100,9 @@ with e(role, kind, obj, priv, expected) as (values
   ('cutover_reverse_writer', 'column', 'public.users.access_token', 'UPDATE', false),
   ('cutover_reverse_writer', 'column', 'public.users.access_token', 'SELECT', false),
   ('cutover_reverse_writer', 'column', 'public.users.username', 'UPDATE', false),
-  ('cutover_reverse_writer', 'column', 'public.users.username', 'INSERT', true),
+  ('cutover_reverse_writer', 'column', 'public.users.username', 'INSERT', false),
+  ('cutover_reverse_writer', 'column', 'public.users.password', 'INSERT', false),
+  ('cutover_reverse_writer', 'column', 'public.users.role', 'SELECT', false),
   ('cutover_reverse_writer', 'column', 'public.tokens.remain_quota', 'UPDATE', true),
   ('cutover_reverse_writer', 'column', 'public.tokens.status', 'UPDATE', true),
   ('cutover_reverse_writer', 'column', 'public.tokens.key', 'UPDATE', false),
@@ -99,9 +120,55 @@ with e(role, kind, obj, priv, expected) as (values
   ('cutover_reverse_writer', 'table', 'public.top_ups', 'INSERT', false),
   ('cutover_reverse_writer', 'table', 'public.options', 'SELECT', false),
   ('cutover_reverse_writer', 'table', 'public.channels', 'SELECT', false),
-  ('cutover_reverse_writer', 'sequence', 'public.users_id_seq', 'USAGE', true),
+  ('cutover_reverse_writer', 'sequence', 'public.users_id_seq', 'USAGE', false),
   ('cutover_reverse_writer', 'sequence', 'public.users_id_seq', 'UPDATE', false),
-  ('cutover_reverse_writer', 'function', 'any public function', 'EXECUTE', false)
+  ('cutover_reverse_writer', 'sequence', 'public.tokens_id_seq', 'USAGE', true),
+  ('cutover_reverse_writer', 'sequence', 'public.tokens_id_seq', 'UPDATE', false),
+  -- the functions' owner: cannot log in; users(id, username, role), a common-user
+  -- insert, the ledger; nothing on tokens, logs or other tables
+  ('cutover_reverse_definer', 'db', '', 'TEMPORARY', false),
+  ('cutover_reverse_definer', 'db', '', 'CREATE', false),
+  ('cutover_reverse_definer', 'schema', 'public', 'CREATE', false),
+  ('cutover_reverse_definer', 'schema', 'cutover_ro', 'CREATE', false),
+  ('cutover_reverse_definer', 'column', 'public.users.role', 'SELECT', true),
+  ('cutover_reverse_definer', 'column', 'public.users.password', 'SELECT', false),
+  ('cutover_reverse_definer', 'column', 'public.users.access_token', 'SELECT', false),
+  ('cutover_reverse_definer', 'column', 'public.users.role', 'INSERT', false),
+  ('cutover_reverse_definer', 'column', 'public.users.group', 'INSERT', false),
+  ('cutover_reverse_definer', 'column', 'public.users.quota', 'UPDATE', false),
+  ('cutover_reverse_definer', 'column', 'public.users.username', 'INSERT', true),
+  ('cutover_reverse_definer', 'table', 'public.users', 'DELETE', false),
+  ('cutover_reverse_definer', 'table', 'public.tokens', 'SELECT', false),
+  ('cutover_reverse_definer', 'table', 'public.tokens', 'INSERT', false),
+  ('cutover_reverse_definer', 'table', 'public.logs', 'INSERT', false),
+  ('cutover_reverse_definer', 'table', 'cutover_ro.reverse_registered', 'INSERT', true),
+  ('cutover_reverse_definer', 'table', 'cutover_ro.reverse_registered', 'DELETE', false),
+  ('cutover_reverse_definer', 'table', 'cutover_ro.reverse_scope', 'INSERT', false),
+  ('cutover_reverse_definer', 'table', 'cutover_ro.handover_state', 'UPDATE', false),
+  ('cutover_reverse_definer', 'sequence', 'public.users_id_seq', 'USAGE', true),
+  -- the forward importer's source role (drill/import-ro-role.sql; QA M2): no
+  -- secret column, no 2FA or passkey table, no write
+  ('cutover_import_ro', 'column', 'public.users.id', 'SELECT', true),
+  ('cutover_import_ro', 'column', 'public.users.password', 'SELECT', false),
+  ('cutover_import_ro', 'column', 'public.users.password_hash', 'SELECT', false),
+  ('cutover_import_ro', 'column', 'public.users.access_token', 'SELECT', false),
+  ('cutover_import_ro', 'column', 'public.users.totp_secret', 'SELECT', false),
+  ('cutover_import_ro', 'table', 'public.two_fas', 'SELECT', false),
+  ('cutover_import_ro', 'table', 'public.two_fa_backup_codes', 'SELECT', false),
+  ('cutover_import_ro', 'table', 'public.passkey_credentials', 'SELECT', false),
+  ('cutover_import_ro', 'table', 'public.users_pw_backup', 'SELECT', false),
+  ('cutover_import_ro', 'table', 'public.users', 'UPDATE', false),
+  ('cutover_import_ro', 'table', 'public.users', 'INSERT', false),
+  ('cutover_import_ro', 'table', 'public.cutover_source_auth_state', 'SELECT', true),
+  ('cutover_import_ro', 'db', '', 'CREATE', false)
+),
+side as (
+  select case when to_regclass('cutover_ro.t_users') is not null then 't'
+              when to_regclass('cutover_ro.n_users') is not null then 'n' else 's' end as v
+),
+rs(role, sides) as (values
+  ('cutover_reverse_ro', 'tn'), ('cutover_catchup_ro', 't'), ('cutover_reverse_writer', 'n'),
+  ('cutover_reverse_definer', 'n'), ('cutover_import_ro', 'ns')
 ),
 r as (
   select e.*,
@@ -111,11 +178,11 @@ r as (
       when 'table' then has_table_privilege(e.role, e.obj, e.priv)
       when 'column' then has_column_privilege(e.role, regexp_replace(e.obj, '\.[^.]*$', ''), regexp_replace(e.obj, '^.*\.', ''), e.priv)
       when 'sequence' then has_sequence_privilege(e.role, e.obj, e.priv)
-      when 'function' then exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-                                   where n.nspname = 'public' and has_function_privilege(e.role, p.oid, 'EXECUTE'))
+      when 'routine' then has_function_privilege(e.role, e.obj, e.priv)
     end as actual
-  from e
-  where exists (select 1 from pg_roles where rolname = e.role)
+  from e join rs on rs.role = e.role cross join side
+  where position(side.v in rs.sides) > 0
+    and exists (select 1 from pg_roles where rolname = e.role)
     and case e.kind
           when 'table' then to_regclass(e.obj) is not null
           when 'sequence' then to_regclass(e.obj) is not null
@@ -123,11 +190,14 @@ r as (
                          and exists (select 1 from pg_attribute where attrelid = to_regclass(regexp_replace(e.obj, '\.[^.]*$', ''))
                                        and attname = regexp_replace(e.obj, '^.*\.', '') and not attisdropped)
           when 'schema' then exists (select 1 from pg_namespace where nspname = e.obj)
+          when 'routine' then to_regprocedure(e.obj) is not null
           else true end
 )
 select line from (
   select 0 as o, format('check|%s|%s|%s|%s|expected=%s|actual=%s|%s', role, kind, coalesce(nullif(obj, ''), current_database()), priv, expected, actual,
                         case when actual = expected then 'ok' else 'MISMATCH' end) as line from r
   union all
-  select 1, 'privilege_mismatches=' || count(*) filter (where actual is distinct from expected) || ' of ' || count(*) from r
+  select 1, 'privilege_side=' || (select v from side)
+  union all
+  select 2, 'privilege_mismatches=' || count(*) filter (where actual is distinct from expected) || ' of ' || count(*) from r
 ) x order by o, line;

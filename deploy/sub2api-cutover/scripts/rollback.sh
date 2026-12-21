@@ -38,8 +38,14 @@
 #                                                unreadable or returned nothing
 #   ROLLBACK STOPPED (VERIFIER FAILED)   exit 6  gateway's verifier exited nonzero
 #   FATAL                                exit 1  any other error
-# Captured tool and verifier output is redacted (URL user info, password=...)
-# before it is written: a malformed DSN must not put a password into a log.
+# Diagnostics (QA M1, coco/gateway (a)): the tool's and the verifier's raw output
+# goes only to 0600 files in a private temporary directory outside STATE_DIR and the
+# evidence, removed when rollback.sh exits. STATE_DIR and release.log get only the
+# whitelisted structured lines (counts, "account=<ref> field=<f> reason=<r>",
+# reconcile_differences=N) and one fixed reason category (dsn_invalid, auth_failed,
+# connect_failed, permission_denied, interface_mismatch, not_frozen,
+# reconcile_difference, verifier_failed, tool_failed, refused). A final check
+# removes any line that still contains a password from PIN_REVERSE_ENV_FILE.
 # Exit: 0 rolled back (or nothing to do), 1 error, 3 refused, 4 reconcile
 # difference, 5 read error, 6 verifier failed; state kept in every nonzero case.
 set -Eeuo pipefail
@@ -55,14 +61,25 @@ archive_handover() { # [note] - close this handover: record and every per-handov
     grep -q '^rolled_back_at=' "$HRECORD" || printf 'rolled_back_at=%s\n' "$(date -u +%FT%TZ)" >> "$HRECORD"
     [ -n "${1:-}" ] && printf 'archive_note=%s at %s\n' "$1" "$(date -u +%FT%TZ)" >> "$HRECORD"
     [ -e "$STATE_DIR/reverse.done" ] && ! grep -q '^reverse_' "$HRECORD" && sed 's/^/reverse_/' "$STATE_DIR/reverse.done" >> "$HRECORD"
-    mv -f "$HRECORD" "$HRECORD.$hid"
   fi
-  rm -f "$STATE_DIR"/phase.*.done
+  # QA M4 / coco-gateway (b): N-old's writer state leaves new_frozen before anything
+  # moves, so an archived handover never reads as frozen (cutover_writer_handoff)
+  # and the catch-up writer's scope is empty. A failure here keeps the record live;
+  # a re-run retries.
+  nold_writer_state archived "$hid" || die "N-old writer state could not be set to archived (cutover_ro.handover_state); handover $hid not archived, re-run rollback.sh"
+  # R2 (security, PR #45): the per-handover files move first and the record is
+  # renamed last. The live record is the commit marker: a kill anywhere before the
+  # rename leaves it live, preflight refuses (N4), and a re-run of rollback.sh
+  # finishes the move. Leftover files without a live record (an archive killed by an
+  # older version) are refused by preflight too, and a re-run archives them.
   mkdir -p "$STATE_DIR/archive.$hid"
   for f in "$STATE_DIR"/*; do
-    case "${f##*/}" in handover.state|handover.record*|release.log|archive.*) continue ;; esac
+    case "${f##*/}" in handover.state|handover.state.tmp|handover.record*|release.log|archive.*) continue ;; esac
     mv -f "$f" "$STATE_DIR/archive.$hid/"
   done
+  # drill only: prove the kill window (README §5.1, drill R2)
+  [ "${CUTOVER_DRILL_KILL_AT:-}" = archive-before-record ] && { log "drill: killed between moving the files and renaming the record"; kill -KILL $$; }
+  [ -e "$HRECORD" ] && mv -f "$HRECORD" "$HRECORD.$hid"
   ARCHIVED_HID=$hid
   log "handover $hid archived to archive.$hid"
 }
@@ -80,6 +97,11 @@ case "$st" in
       log "N4: state old_writable with a live handover record: completing the archive of an interrupted rollback"
       archive_handover "archive completed on re-run"; exit 0
     fi
+    lo=$(handover_leftovers | tr '\n' ' ')
+    if [ -n "$lo" ]; then
+      log "R2: state old_writable, no live record, but files of an earlier handover remain ($lo): archiving them"
+      archive_handover "leftovers archived on re-run"; exit 0
+    fi
     log "handover state is old_writable: nothing to roll back"; exit 0 ;;
   *) die "unknown handover state $st" ;;
 esac
@@ -92,7 +114,40 @@ rd() { local out=$1 db=$2 f=$3 rc=0
   case "$db" in t) t_sql < "$f" > "$out.tmp" || rc=$? ;; n) newapi_sql < "$f" > "$out.tmp" || rc=$? ;; s) sold_sql < "$f" > "$out.tmp" || rc=$? ;; esac
   [ $rc = 0 ] && [ -s "$out.tmp" ] || { rm -f "$out.tmp"; readerr "$(case $db in t) echo T;; n) echo N-old;; s) echo S-old;; esac) database unreadable or empty result ($(basename "$f"), psql exit $rc)"; }
   mv -f "$out.tmp" "$out"; }
-redact() { sed -E 's#://[^[:space:]"'"'"']*@#://***@#g; s#([A-Za-z0-9_.-]+):[^[:space:]"'"'"'@/]*@#\1:***@#g; s#([Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]=)[^[:space:]&"'"'"']*#\1***#g'; }
+# raw tool output: private directory, removed on exit (stale ones from a killed run too)
+for f in "${TMPDIR:-/tmp}"/cutover-raw.*; do [ -d "$f" ] && [ -O "$f" ] && rm -rf "$f"; done
+RAW_DIR=$(umask 077; mktemp -d "${TMPDIR:-/tmp}/cutover-raw.XXXXXX") || die "cannot create a private directory for raw tool output"
+chmod 700 "$RAW_DIR"; trap 'rm -rf "$RAW_DIR"' EXIT
+SAFE_LINE='^(reverse_[a-z_]+=[0-9]+|account=[nt]:[0-9]+ field=[a-z_]+ reason=[a-z_]+|reconcile_differences=[0-9]+)$'
+safe_lines() { grep -E "$SAFE_LINE" "$1" || true; }
+diag_category() { # rawfile rc fallback -> one fixed category, never text from the file
+  local f=$1
+  if [ "$2" = 3 ]; then echo refused
+  elif grep -qE '^account=[nt]:[0-9]+ ' "$f"; then echo reconcile_difference
+  elif grep -qiE 'invalid (dsn|uri|url|port|connection)|missing "=" after|cannot parse|invalid integer value|unrecognized connection|invalid sslmode|parse error' "$f"; then echo dsn_invalid
+  elif grep -qiE 'password authentication failed|no password supplied|authentication failed|SASL' "$f"; then echo auth_failed
+  elif grep -qiE 'not the frozen handover|not frozen' "$f"; then echo not_frozen
+  elif grep -qiE 'interface (version )?mismatch|unsupported interface' "$f"; then echo interface_mismatch
+  elif grep -qiE 'permission denied|row-level security' "$f"; then echo permission_denied
+  elif grep -qiE 'could not connect|connection refused|could not translate host|no such host|timeout|server closed|is the server running|dial tcp|connect: ' "$f"; then echo connect_failed
+  else echo "$3"; fi
+}
+# every password in the reverse DSN file (URL user info, "user:pw@", password=...)
+dsn_secrets() { [ -s "${PIN_REVERSE_ENV_FILE:-}" ] || return 0
+  sed -n 's/^[A-Za-z_][A-Za-z0-9_]*=//p' "$PIN_REVERSE_ENV_FILE" | while IFS= read -r v; do
+    v=${v#\"}; v=${v%\"}; v=${v#\'}; v=${v%\'}
+    printf '%s\n' "$v" | sed -nE 's#^([a-z]+://)?[^@]*:([^@]+)@.*#\2#p'
+    printf '%s\n' "$v" | sed -nE 's#.*[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]=([^ &]+).*#\1#p'
+  done | awk 'length($0) >= 4' | sort -u; }
+leak_check() { # drop any line under STATE_DIR (and release.log) that holds a DSN password
+  local pw="$RAW_DIR/secrets" f n=0
+  dsn_secrets > "$pw" || true
+  [ -s "$pw" ] || return 0
+  for f in $(grep -rlF -f "$pw" "$STATE_DIR" 2>/dev/null || true); do
+    grep -vF -f "$pw" "$f" > "$f.leak" || true; cat "$f.leak" > "$f"; rm -f "$f.leak"; n=$((n + 1))
+  done
+  [ $n = 0 ] || log "M1: removed lines holding a DSN password from $n file(s)"
+}
 "$here/switch-site.sh" fluxgate fluxgate.maintenance
 "$here/switch-site.sh" pool pool.maintenance
 wait_mode maintenance || die "maintenance not active"
@@ -106,10 +161,11 @@ t_quiesce() {
   running "$T_CTR" || return 0
   local i n same=0 tries=0 prev cur
   for i in $(seq 1 "${T_DRAIN_WAIT:-30}"); do
-    n=$(redis_inflight_keys "$T_REDIS" "$T_ENV"); [ "$n" = 0 ] && break
+    n=$(redis_inflight_keys "$T_REDIS" "$T_ENV") || readerr "R3: T Redis unreadable, in-flight state UNKNOWN; T not sealed"
+    [ "$n" = 0 ] && break
     log "N6: T Redis holds $n in-flight billing/concurrency keys; waiting before sealing T"; sleep 2
   done
-  [ "$(redis_inflight_keys "$T_REDIS" "$T_ENV")" = 0 ] || die "N6: T still has in-flight billing/concurrency keys in Redis; T not sealed, state stays $(hstate)"
+  [ "$n" = 0 ] || die "N6: T still has $n in-flight billing/concurrency keys in Redis; T not sealed, state stays $(hstate)"
   prev=$(t_usage_mark) || readerr "T database unreadable while draining (N6)"
   while [ $same -lt 2 ]; do
     tries=$((tries + 1)); [ $tries -le 30 ] || die "N6: T usage writer did not settle (usage_logs still moving); T not sealed"
@@ -149,8 +205,7 @@ tool_env() { # run "$@" with the reverse DSN file loaded into its environment on
 # passed by name only.
 run_verifier() {
   local img
-  newapi_sql -q -c "insert into cutover_ro.handover_state(source_instance, state, handover_id, at) values ('fluxgate-sub2api-t', '$(hstate)', '$(grep '^handover_id=' "$HRECORD" | cut -d= -f2)', now())
-                    on conflict (source_instance) do update set state = excluded.state, handover_id = excluded.handover_id, at = now()" >/dev/null || return 1
+  nold_writer_state "$(hstate)" >/dev/null 2>&1 || return 1
   img=$($DOCKER inspect -f '{{.Config.Image}}' "$T_PG") || return 1
   ( set -a; . "$PIN_REVERSE_ENV_FILE"; set +a
     cid=$($DOCKER create --network "$T_NET" -e CUTOVER_SOURCE_DSN -e CUTOVER_TARGET_DSN \
@@ -186,6 +241,21 @@ reverse_catchup() {
   rd "$STATE_DIR/t-final-fixed.txt" t "$SQL_DIR/t-user-fixed.sql"
   "$here/reverse-reconcile.sh" t-fixed "$STATE_DIR/t-open-fixed.txt" "$STATE_DIR/t-final-fixed.txt" "$STATE_DIR" > /dev/null \
     || refuse "T changed fields N-old cannot hold since opening: $(tr '\n' ';' < "$STATE_DIR/t-fixed.diff") (t-fixed.diff)"
+  # QA H1/H2, coco/gateway (b): N-old's writer state names this handover, then the
+  # catch-up's scope is written from T's receipts (stable ids only). Any missing,
+  # ambiguous or conflicting mapping refuses the whole batch before N-old is touched.
+  local hid src
+  hid=$(grep '^handover_id=' "$HRECORD" | cut -d= -f2)
+  src=$(newapi_sql -c "select to_regclass('cutover_ro.reverse_scope') is not null and to_regprocedure('cutover_ro.reverse_scope_ids()') is not null" </dev/null) \
+    || readerr "N-old database unreadable (reverse interface check)"
+  [ "$src" = t ] || refuse "the reverse interface is not installed on N-old (sql/reverse-source-nold.sql: reverse_scope, row-level security)"
+  nold_writer_state new_frozen || readerr "N-old writer state could not be set to new_frozen (cutover_ro.handover_state)"
+  local mrc=0
+  reverse_scope_write "$hid" > "$STATE_DIR/reverse-scope.txt" || mrc=$?
+  [ $mrc = 5 ] && readerr "T or N-old database unreadable while mapping the catch-up (reverse-scope.txt)"
+  [ $mrc = 3 ] && refuse "the catch-up mapping is missing, ambiguous or conflicting; nothing written to N-old: $(grep '^refuse|' "$STATE_DIR/reverse-scope.txt" | head -5 | tr '\n' ';') (reverse-scope.txt)"
+  [ $mrc = 0 ] || die "mapping failed (exit $mrc)"
+  log "catch-up scope: $(grep '^scope|' "$STATE_DIR/reverse-scope.txt")"
   # 2. N-old untouched since the seal, and its per-user state before the tool.
   #    (A re-run after an interrupted tool keeps the first "before" ledgers; the
   #    tool must resume idempotently.)
@@ -206,11 +276,12 @@ reverse_catchup() {
   rd "$STATE_DIR/newapi-pre-tool.txt" n "$SQL_DIR/newapi-counts.sql"
   mkdir -p "$STATE_DIR/reverse"; chmod 700 "$STATE_DIR/reverse"
   log "reverse catch-up: $PIN_REVERSE_TOOL_PATH (coverage declared for $(wc -l < "$STATE_DIR/reverse-capabilities.txt") fields)"
-  { r=0; tool_env "$PIN_REVERSE_TOOL_PATH" catch-up --state "$STATE_DIR" 2>&1 || r=$?; echo "rc=$r" > "$STATE_DIR/reverse.rc"; } | redact > "$STATE_DIR/reverse.out"
-  trc=$(sed -n 's/^rc=//p' "$STATE_DIR/reverse.rc"); rm -f "$STATE_DIR/reverse.rc"
+  trc=0; ( umask 077; tool_env "$PIN_REVERSE_TOOL_PATH" catch-up --state "$STATE_DIR" > "$RAW_DIR/reverse.raw" 2>&1 ) || trc=$?
+  { safe_lines "$RAW_DIR/reverse.raw"; echo "exit=$trc"; [ $trc = 0 ] || echo "category=$(diag_category "$RAW_DIR/reverse.raw" $trc tool_failed)"; } > "$STATE_DIR/reverse.out"
+  leak_check
   cat "$STATE_DIR/reverse.out" >&2
   [ $trc = 3 ] && refuse "reverse tool refused (exit 3): $(grep -E '^account=' "$STATE_DIR/reverse.out" | head -5 | tr '\n' ';')"
-  [ $trc = 0 ] || die "reverse tool failed (exit $trc); N-old unchanged by contract, stays new_frozen"
+  [ $trc = 0 ] || die "reverse tool failed (exit $trc, $(sed -n 's/^category=//p' "$STATE_DIR/reverse.out")); N-old unchanged by contract, stays new_frozen"
   # 4. independent per-user reconciliation (no PII): mapped fields, N-old-only fields
   rd "$STATE_DIR/reverse-t-final.txt" t "$SQL_DIR/t-user-ledger.sql"
   rd "$STATE_DIR/reverse-n-after.txt" n "$SQL_DIR/newapi-user-ledger.sql"
@@ -226,17 +297,18 @@ reverse_catchup() {
   #    checks above decide; a nonzero verifier only stops the rollback, and its
   #    output is classified for the log (difference lines or a read/database error).
   local vrc ndiff
-  { r=0; run_verifier 2>&1 || r=$?; echo "rc=$r" > "$STATE_DIR/reverse-verifier.rc"; } | redact > "$STATE_DIR/reverse-verifier.out"
-  vrc=$(sed -n 's/^rc=//p' "$STATE_DIR/reverse-verifier.rc"); rm -f "$STATE_DIR/reverse-verifier.rc"
+  vrc=0; ( umask 077; run_verifier > "$RAW_DIR/verifier.raw" 2>&1 ) || vrc=$?
+  { safe_lines "$RAW_DIR/verifier.raw"; echo "exit=$vrc"; [ $vrc = 0 ] || echo "category=$(diag_category "$RAW_DIR/verifier.raw" $vrc verifier_failed)"; } > "$STATE_DIR/reverse-verifier.out"
+  leak_check
   if [ "$vrc" != 0 ]; then
     ndiff=$(grep -c '^account=' "$STATE_DIR/reverse-verifier.out" || true)
     if [ "$ndiff" -gt 0 ]; then
-      verifail "verifier exit $vrc, output classified as $ndiff difference line(s): $(grep '^account=' "$STATE_DIR/reverse-verifier.out" | head -5 | tr '\n' ';') (reverse-verifier.out)"
+      verifail "verifier exit $vrc, category reconcile_difference, $ndiff difference line(s): $(grep '^account=' "$STATE_DIR/reverse-verifier.out" | head -5 | tr '\n' ';') (reverse-verifier.out)"
     else
-      verifail "verifier exit $vrc, output classified as a read or database error (no difference line): $(head -3 "$STATE_DIR/reverse-verifier.out" | tr '\n' ';' | cut -c1-300) (reverse-verifier.out)"
+      verifail "verifier exit $vrc, category $(sed -n 's/^category=//p' "$STATE_DIR/reverse-verifier.out") (no difference line; raw output not kept) (reverse-verifier.out)"
     fi
   fi
-  log "per-user reconciliation OK: $(wc -l < "$STATE_DIR/reverse-expected.txt") customers (balance, status, enabled keys of every format with expiry, quota, group and IP allow-list, password, charges); T-only fields unchanged since opening; N-old-only fields untouched; verifier: $(tail -1 "$STATE_DIR/reverse-verifier.out")"
+  log "per-user reconciliation OK: $(wc -l < "$STATE_DIR/reverse-expected.txt") customers (balance, status, enabled keys of every format with expiry, quota, group and IP allow-list, password, charges); T-only fields unchanged since opening; N-old-only fields untouched; verifier: $(grep -E '^reconcile_differences=' "$STATE_DIR/reverse-verifier.out" | tail -1)"
   # 6. new baselines for the rest of the rollback and for any re-run
   rd "$STATE_DIR/newapi-caughtup.txt" n "$SQL_DIR/newapi-counts.sql"
   # field names avoid "api"/"key" so secret scanners do not read the hashes as keys

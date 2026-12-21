@@ -106,7 +106,7 @@ grep -Eq '^[[:space:]]*location / \{ default_type application/json; return 404' 
 grep -E 'location / \{' "$PH" | grep -q 'fluxgate-sub2api-proxy' && bad "pool.hardened: location / proxies to T"
 grep -A1 'location \^~ /api/v1/ {' "$PH" | grep -q 'limit_req zone=fg_api' || bad "pool.hardened: /api/v1/ without limit_req fg_api"
 grep -E '^[^#]*location[^{]*/v1(beta)?/' "$PH" | grep -q 'proxy' && bad "pool.hardened: model API proxied"
-grep -q 'rewrite \^ /? break;' "$PH" || bad "pool.hardened: SPA routes must reach T as / only"
+grep -Eq '^[^#]*rewrite \^ /\? break;' "$PH" || bad "pool.hardened: SPA routes must reach T as / only (an active rewrite, R1)"
 spa=$(sed -n 's/^[[:space:]]*location ~ ^\/(\([a-z|-]*\))(\/|\$) {$/\1/p' "$PH")
 test -n "$spa" || bad "pool.hardened: SPA route allow-list not found"
 for seg in $(grep -hoE "path: '/[a-z][a-z0-9-]*" "$ROOT"/src/sub2api/frontend/src/router/*.ts | sed "s#path: '/##" | sort -u); do
@@ -121,7 +121,7 @@ grep -Eq '^[[:space:]]*location / \{ default_type application/json; return 404' 
 spa2=$(sed -n 's/^[[:space:]]*location ~ ^\/(\([a-z|-]*\))(\/|\$) {$/\1/p' "$FS")
 test -n "$spa2" || bad "fluxgate.sub2api: SPA route allow-list not found"
 [ "$spa2" = "$spa" ] || bad "fluxgate.sub2api and pool.hardened SPA allow-lists differ"
-grep -q 'rewrite \^ /? break;' "$FS" || bad "fluxgate.sub2api: SPA routes must reach T as / only"
+grep -Eq '^[^#]*rewrite \^ /\? break;' "$FS" || bad "fluxgate.sub2api: SPA routes must reach T as / only (an active rewrite, R1)"
 proxied() { awk '/^[[:space:]]*location[[:space:]]/ { h = $0; sub(/^[[:space:]]*/, "", h); sub(/[[:space:]]*\{.*$/, "", h) }
                  /include snippets\/fluxgate-sub2api-proxy\.conf;/ { print h }' "$1" | sort -u; }
 for f in "$FS" "$PH"; do
@@ -136,6 +136,20 @@ for f in "$FS" "$PH"; do
   done
 done > "$WORK/proxied.bad" 2>&1
 [ -s "$WORK/proxied.bad" ] && bad "$(tr '\n' ';' < "$WORK/proxied.bad")"
+# R1 (security, PR #45): T is reached only through the reviewed proxy snippet. With
+# comments stripped, the two sites and the snippets they include have no direct
+# proxy_pass, no 18090, no error_page (error_page 404 = @t would hand every unknown
+# path to a named location) and no named location; and they include only reviewed files.
+for f in "$FS" "$PH" "$CUT/nginx/fluxgate-static.conf" "$CUT/nginx/fluxgate-retired.conf" "$CUT/nginx/fluxgate-sub2api-rootapi.conf" "$CUT/nginx/fluxgate-admin-allow.conf.example"; do
+  sed 's/#.*$//' "$f" | grep -nE 'proxy_pass|18090|error_page|location[[:space:]]*@' | sed "s#^#BAD $f: line #; s#\$# (R1)#"
+  sed 's/#.*$//' "$f" | grep -oE 'include[[:space:]]+[^;]+;' | sed -E 's/^include[[:space:]]+//; s/;$//' | sort -u | while IFS= read -r inc; do
+    case "$inc" in
+      snippets/fluxgate-sub2api-proxy.conf|snippets/fluxgate-static.conf|snippets/fluxgate-retired.conf|snippets/fluxgate-sub2api-rootapi.conf|snippets/fluxgate-admin-allow.conf|/etc/letsencrypt/options-ssl-nginx.conf) ;;
+      *) echo "BAD $f: include $inc is not a reviewed snippet (R1)" ;;
+    esac
+  done
+done > "$WORK/r1.bad" 2>&1
+[ -s "$WORK/r1.bad" ] && bad "$(tr '\n' ';' < "$WORK/r1.bad")"
 # N1: route literals in the whole server package (any file, any receiver) against
 # the reviewed inventory, and a mutation test that the inventory check catches
 # r.Handle, a new file, a renamed receiver and a new prefix.
@@ -217,4 +231,47 @@ docker run --rm \
   -v "$le2:/etc/letsencrypt:ro" \
   "$NGINX_IMAGE" nginx -t -q
 
+echo "== effective forwarding scope (nginx -T, R1)"
+# The rendered configuration, includes expanded from the dump: every *_pass,
+# rewrite, error_page and named location of the two post-open sites, by server and
+# block, must equal the reviewed list exactly (cutover-proxy-scope.txt). Run for the
+# sites as shipped and with the operator allow-list enabled.
+render_scope() { # site pool -> sorted scope on stdout; RENDER-FAILED if nginx -T fails
+  docker run --rm \
+    -v "$CUT/nginx/fluxgate-limits.conf:/etc/nginx/conf.d/00-fluxgate-limits.conf:ro" \
+    -v "$1:/etc/nginx/conf.d/fluxgate.conf:ro" \
+    -v "$2:/etc/nginx/conf.d/pool.conf:ro" \
+    -v "$CUT/nginx/fluxgate-static.conf:/etc/nginx/snippets/fluxgate-static.conf:ro" \
+    -v "$CUT/nginx/fluxgate-retired.conf:/etc/nginx/snippets/fluxgate-retired.conf:ro" \
+    -v "$CUT/nginx/fluxgate-sub2api-proxy.conf:/etc/nginx/snippets/fluxgate-sub2api-proxy.conf:ro" \
+    -v "$CUT/nginx/fluxgate-sub2api-rootapi.conf:/etc/nginx/snippets/fluxgate-sub2api-rootapi.conf:ro" \
+    -v "$CUT/nginx/fluxgate-admin-allow.conf.example:/etc/nginx/snippets/fluxgate-admin-allow.conf:ro" \
+    -v "$le2:/etc/letsencrypt:ro" \
+    "$NGINX_IMAGE" nginx -T -q > "$WORK/nginx-T.txt" 2>"$WORK/nginx-T.err" || { echo RENDER-FAILED; return 0; }
+  awk -v ROOTS=/etc/nginx/conf.d/fluxgate.conf,/etc/nginx/conf.d/pool.conf -f "$ROOT/tools/deploy-check/nginx-scope.awk" "$WORK/nginx-T.txt" | sort
+}
+SCOPE="$ROOT/tools/deploy-check/cutover-proxy-scope.txt"
+for pool in "$CUT/nginx/pool.hardened.conf" "$WORK/pool.allow.conf"; do
+  render_scope "$CUT/nginx/fluxgate-sub2api.conf" "$pool" > "$WORK/scope.txt"
+  if ! diff "$SCOPE" "$WORK/scope.txt" > "$WORK/scope.diff"; then
+    echo "FAIL: effective forwarding scope differs from tools/deploy-check/cutover-proxy-scope.txt ($(basename "$pool")):" >&2
+    sed 's/^/  /' "$WORK/scope.diff" "$WORK/nginx-T.err" >&2
+    exit 1
+  fi
+  echo "-- $(basename "$pool"): $(wc -l < "$WORK/scope.txt") scope lines, all reviewed"
+done
+echo "== effective scope mutation test (R1): each mutant must change the rendered scope or fail to render"
+catch='^    location / { default_type application/json; return 404'
+for m in direct-proxy errorpage-named commented-rewrite unreviewed-include; do
+  case $m in
+    direct-proxy)       sed "s#$catch#    location ^~ /files/ { proxy_pass http://127.0.0.1:18090; }\n&#" "$FS" ;;
+    errorpage-named)    sed "s#$catch#    error_page 404 = @t;\n    location @t { include snippets/fluxgate-sub2api-proxy.conf; }\n&#" "$FS" ;;
+    commented-rewrite)  sed 's#^\([[:space:]]*\)rewrite ^ /? break;#\1\# rewrite ^ /? break;#' "$FS" ;;
+    unreviewed-include) sed "s#$catch#    location ^~ /files/ { include snippets/fluxgate-other.conf; }\n&#" "$FS" ;;
+  esac > "$WORK/mutant.conf"
+  cmp -s "$FS" "$WORK/mutant.conf" && { echo "FAIL: mutant $m did not apply" >&2; exit 1; }
+  render_scope "$WORK/mutant.conf" "$CUT/nginx/pool.hardened.conf" > "$WORK/mscope.txt"
+  if cmp -s "$SCOPE" "$WORK/mscope.txt"; then echo "FAIL: mutant $m not caught by the effective scope check" >&2; exit 1; fi
+  echo "-- $m caught: $(diff "$SCOPE" "$WORK/mscope.txt" | grep -E '^[<>+-][^<>+-]' | head -1 | cut -c1-140)"
+done
 echo "deploy config OK"

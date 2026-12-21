@@ -41,7 +41,32 @@
   - 演练容器和卷在 2026-12-21T12:28:49Z 销毁。
 - S-old 的完整恢复清单（表、外键、顺序、例外项、核对方法）见 [RESTORE-S-OLD.md](RESTORE-S-OLD.md)。
 
-## 2. 交接与回滚演练（T 方案，第 19 轮，31/31 通过）
+## 2. 交接与回滚演练（T 方案）
+
+### 2.0 第 24 轮（39/39 通过，PR #45 第三轮修复）
+
+- 运行：2026-12-21T22:58–23:20Z，`bash drill/run-drill.sh <repo>`，用的是提交时的候选文件（`artifacts.sha256` 34 项）。替身和核对器同第 19 轮（导入替身、追平替身、gateway `7fd8690` 只作核对器）。用 gateway 真实追平工具做的回滚**仍未演练**：PR 35 `cbe5119` 编译不过，等 gateway 给能编译的 SHA 再配对。
+- 证据：[`drill/evidence/run24-*`](drill/evidence/)（70 个文件，已脱敏；结果行 `run24-results.txt` 39 行）。导出时检查过：没有 DSN 用户信息、没有 `password=` 的值、没有演练密码金丝雀；命中 `secret|password` 的只有「键名 + 长度」、列名和结果说明。
+- 演练数据在 2026-12-21T23:21:12Z 销毁：两个 compose 项目 `down -v`（10 个容器、5 个卷），没有残留网络；状态目录、证据原件、演练密钥、DSN 文件、7fd8690 二进制、临时库一并删除。
+- 第 22 轮（22:09–22:31Z）是 32/39：演练库的 id 1 是普通客户 drill1，而写入范围排除了「id 1」，drill1 的追平被挡住，N3、E2b、E2c、E2d、E2 跟着失败；WR 找不到 root 行；MAP 恢复 T 的 notes 时把空串改成了 NULL。处理：排除条件改为只看角色（role ≥ 10），WR 自己建临时的 root（role 100）和管理员行，notes 原样恢复。第 23 轮（22:36–22:56Z）是 37/39：映射被拒绝后，writer 仍能看到本次交接登记的新客户（改为登记的客户也必须在本次范围里）；AV 的「T 上没有建回执表」断言过时了（T 的 side 文件会建一张空表，改为断言回执 0 行）。日志在 `F:\fluxgate-build-tmp\cutover-95\reports\run2{2,3}-drill.log`（不入库）。
+
+这一轮新增或改了断言的实验（其余实验断言不变，结果见 `run24-results.txt`）：
+
+| 实验 | 验证什么 | 第 24 轮结果 |
+|---|---|---|
+| PRIV | 三边的权限目录断言（含 definer 和导入角色）；QA M3：收紧 PUBLIC 不影响其他登录角色 | PASS：T 0/35、N-old 0/118、S-old 0/6 不符。收紧之前建的应用角色 `fg_app_extra`：T 上读到 1/1 行、N-old 上读到 3/3 行（行级安全的放行策略），两边都能建临时表，apply 输出把它列为保留 |
+| WR | QA H1：范围生效时 writer 的行权限 | PASS：写入状态 `new_frozen`、绑定本次交接 id、`frozen` 为真；范围 4 个 T 用户，writer 看到 4 个 N-old 用户。改 root（role 100）、管理员、范围外客户都是 UPDATE 0；给 root 插 key 报「violates row-level security policy」；给已导入的 T 用户调 `register_t_user` 被拒；改范围里的客户 UPDATE 1；三行数据前后不变，临时行已删 |
+| MAP | QA H2：只按 id 映射 | PASS：N-old 上已有 `t2a-6`、T 上把这个客户的 notes 改成 `new-api:1`：替身退出 0，占名用户和 id 1 的密码都没变，新客户建成 `t2a-6-<6 位十六进制>`，靠登记表映射。给 drill1 多加一条用户回执：`rollback.sh` 退出 3（`refuse|t:2|receipts>1`），状态 `new_frozen`，本次范围 0 行，writer 看到 0 行 |
+| E2b | 核对器读不到（M1 之后只记分类） | PASS：源端 DSN 密码错误，退出 6，分类 `auth_failed`，落盘文件里没有原始报错；撤掉 SELECT 时核对器报 permission denied |
+| E2c | QA M1：6 种畸形 DSN | PASS：URL、无 scheme、URL 密码里带 `@`、无 scheme 带 `/`、无 scheme 带空格、URL 带 `/`，`rollback.sh` 都退出 6，状态 `new_frozen`。分类是 `dsn_invalid`，带 `@` 的那种是 `verifier_failed`（这种写法下核对器没有回显密码）。原始输出里有密码的有 5 种，原始输出只在演练机的临时文件里；`STATE_DIR`（含 `release.log`）和证据里含密码的文件数都是 0，私有临时目录都已删除 |
+| E2 | 正常回放；QA M4 | PASS：同第 19 轮的全部断言（核对器两次退出 0、幂等、4 个客户对账为空、163 笔扣费 = 163 条 `reverse:` 日志、余额相等、relay 由 N-old 应答）。归档后 N-old 写入状态是 `archived`、`frozen` 为假，writer 看到 0 行 |
+| D | 直接回滚；写入状态 | PASS：交接后写入状态 `new_writable`（`frozen` 假），回滚归档后 `archived`（`frozen` 假） |
+| N4、R2 | 中断后的补归档；写入状态 | PASS：补归档后都是 `archived`、`frozen` 假；残留文件的归档（没有记录，id 为 `norecord-…`）也是 `archived` |
+| R3、R3d、R3o | Redis 读不到就是未知 | PASS：回滚（密码错、Redis 停掉）退出 5，T 不封存；drain 时 S-old Redis 密码错，退出 1，状态 `old_writable`，S-old 不封存；open 时 T Redis 密码错，不开放，状态 `old_frozen` |
+| SU | S-old 有基线外的账号 | PASS：handover 退出 1，停在 `old_frozen`，只报 id；日志里没有名字和邮箱；回滚 0 |
+| AV | 登录资格接口版本不对就拒绝；导入角色读不到凭据 | PASS：接口改成 `fluxgate-authstate/0`，handover 在导入时退出 1，状态 `old_frozen`，T 用户数不变、回执 0 行；`cutover_import_ro` 读 `users.password`、`users.access_token`、`two_fas.secret` 都被拒，能读登录资格视图 |
+
+### 2.1 第 19 轮（31/31 通过）
 
 - 运行：2026-12-21T19:05–19:18Z，`bash drill/run-drill.sh <repo>`。用的是提交时的候选文件，`artifacts.sha256` 33 项。
   - 准备依次是 `setup.sh`、`compose.yml`、`seed-newapi.sql`、`sold-seed.sh`、`t-up.sh`。

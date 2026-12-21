@@ -1,0 +1,32 @@
+2026-12-21T23:19:43Z phase preflight already done, skipping
+2026-12-21T23:19:43Z phase freeze already done, skipping
+2026-12-21T23:19:43Z phase drain already done, skipping
+2026-12-21T23:19:43Z phase backup already done, skipping
+2026-12-21T23:19:45Z G4: T isolated (8080/tcp -> 127.0.0.1:18090)
+authstate: interface fluxgate-authstate/1|fluxgate-newapi-n-old; every user to import has one known eligibility row
+NOTICE:  relation "cutover_import_receipts" already exists, skipping
+import done: T users 4, keys 3, history 213
+2026-12-21T23:20:01Z L11: N-old and S-old unchanged by the import
+2026-12-21T23:20:01Z phase import done
+2026-12-21T23:20:03Z G4: T isolated (8080/tcp -> 127.0.0.1:18090)
+== N-old ledger -> T (users, keys, balances)
+OK   users imported (N-old not deleted): 4
+OK   enabled keys imported: 3
+OK   balance increase USD = N-old (quota+aff)/500000: 297.77750000
+OK   negative balances on T: 0
+OK   frozen balance increase: 0.00000000
+OK   total_recharged increase: 0.00000000
+== S-old records -> T (history only, no new charge)
+OK   history usage rows imported: 213
+OK   usage_billing_dedup new rows: 0
+OK   usage_billing_dedup_archive new rows: 0
+OK   billing_usage_entries new rows: 0
+OK   user_subscriptions new rows: 0
+OK   payment_orders new rows: 0
+OK   admins on T = S-old admins (+approved N-old: 0): 1
+OK   users_pw_backup absent on T (excluded): false
+2026-12-21T23:20:04Z reconciliation post-import passed
+2026-12-21T23:20:04Z phase verify done
+2026-12-21T23:20:06Z G4: T isolated (8080/tcp -> 127.0.0.1:18090)
+2026-12-21T23:20:07Z R3: Redis sub2api-t-redis unreadable (PING exit 0: AUTH failed: WRONGPASS invalid username-password pair or user is disabled.); in-flight state UNKNOWN
+2026-12-21T23:20:07Z FATAL: R3: T Redis unreadable, in-flight state UNKNOWN; not opening, state old_frozen

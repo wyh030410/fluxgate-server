@@ -1,0 +1,5 @@
+2026-12-21T23:10:44Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.sub2api -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
+2026-12-21T23:10:44Z site pool: /root/drill/nginx/sites-available/pool.hardened -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
+2026-12-21T23:10:46Z handover state new_writable -> new_frozen (20261221T231006Z-1784314)
+2026-12-21T23:10:47Z R3: Redis sub2api-t-redis unreadable (PING exit 0: AUTH failed: WRONGPASS invalid username-password pair or user is disabled.); in-flight state UNKNOWN
+2026-12-21T23:10:47Z ROLLBACK STOPPED (READ ERROR): R3: T Redis unreadable, in-flight state UNKNOWN; T not sealed. State new_frozen, site in maintenance.

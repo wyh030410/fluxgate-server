@@ -1,0 +1,13 @@
+2026-12-21T23:05:06Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.maintenance -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
+2026-12-21T23:05:06Z site pool: /root/drill/nginx/sites-available/pool.maintenance -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
+2026-12-21T23:05:09Z T took business writes since opening (t-writes-since-open.diff): reverse catch-up required
+2026-12-21T23:05:11Z N-old writer state: new_frozen (handover 20261221T225957Z-1715269)
+2026-12-21T23:05:13Z catch-up scope: scope|mapped=3|registered_on_t=1|admin_excluded=0
+2026-12-21T23:05:13Z reverse catch-up: /mnt/f/workbench/fluxgate-release-cutover/deploy/sub2api-cutover/drill/fake-reverse.sh (coverage declared for 21 fields)
+reverse_users=4
+reverse_out_of_scope=0
+reverse_keys=4
+reverse_charges=163
+reverse_logs_total=163
+exit=0
+2026-12-21T23:05:17Z ROLLBACK STOPPED (RECONCILE DIFFERENCE): per-user reconciliation after the reverse catch-up: n:1 keys; (reverse-reconcile.diff). State new_frozen, site in maintenance.

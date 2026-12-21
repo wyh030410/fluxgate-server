@@ -29,6 +29,19 @@ admin_id=$(tq -c "select id from users where role='admin' and deleted_at is null
 sold_admin_email=$(sq -c "select email from users where role='admin' and deleted_at is null order by id limit 1")
 [ "$(tq -c "select email from users where id=$admin_id")" = "$sold_admin_email" ] || { echo "G3: T admin is not S-old's admin identity"; exit 1; }
 
+# Login eligibility, fluxgate-authstate/1 (REVERSE-SOURCE-CONTRACT.md §6), before any
+# write to T: the interface must be exactly the pinned version and source, and every
+# user to import must have exactly one eligibility row with no NULL. Else refuse.
+want_v=${AUTHSTATE_VERSION:-fluxgate-authstate/1}; want_s=fluxgate-newapi-n-old
+iv=$(nq -c "select version || '|' || source_instance from cutover_source_auth_interface" 2>&1) || { echo "AUTHSTATE REFUSED: interface unreadable ($iv); nothing written to T"; exit 1; }
+[ "$iv" = "$want_v|$want_s" ] || { echo "AUTHSTATE REFUSED: interface is '$(printf '%s' "$iv" | tr '\n' ' ')', expected '$want_v|$want_s'; nothing written to T"; exit 1; }
+abad=$(nq -c "select string_agg(u.id::text, ',' order by u.id) from users u
+  left join lateral (select count(*) as n, bool_and(a.password_eligible is not null and a.totp_enabled is not null and a.oauth_only is not null) as known
+                       from cutover_source_auth_state a where a.source_instance = '$want_s' and a.user_id = u.id) x on true
+  where u.deleted_at is null and (x.n <> 1 or not coalesce(x.known, false))" 2>&1) || { echo "AUTHSTATE REFUSED: eligibility unreadable ($abad); nothing written to T"; exit 1; }
+[ -z "$abad" ] || { echo "AUTHSTATE REFUSED: eligibility missing, duplicated or unknown for N-old users $abad; nothing written to T"; exit 1; }
+echo "authstate: interface $iv; every user to import has one known eligibility row"
+
 # Import receipts (REVERSE-SOURCE-CONTRACT.md §2; same table as gateway's
 # tools/sub2api-cutover/sql/253_cutover_import_receipts.sql)
 tq -c "create table if not exists cutover_import_receipts (source_instance text not null, entity_type text not null, source_id bigint not null,

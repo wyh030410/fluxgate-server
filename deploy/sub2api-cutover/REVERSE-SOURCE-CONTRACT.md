@@ -14,7 +14,7 @@
 |---|---|---|---|---|
 | T（读） | T 的 sub2api 库 | `t_users`、`t_keys`、`t_usage`、`t_user_subscriptions`、`t_user_allowed_groups`、`t_user_platform_quotas` | `cutover_reverse_ro` | 只有 `cutover_ro` 的 USAGE 和视图的 SELECT；public 下的表全部收回；角色默认 `default_transaction_read_only=on`。演练实测：读 `public.users` 被拒；`SET default_transaction_read_only=off` 后再 `BEGIN READ WRITE` 写 public 表，仍然报 permission denied |
 | N-old（读） | N-old 的 new-api 库 | `n_users`、`n_tokens`、`n_reverse_logs` | `cutover_reverse_ro` | 同上，只读视图 |
-| N-old（写） | 同上 | public 的 `users`、`tokens`、`logs` | `cutover_reverse_writer` | 视图的 SELECT；`users`、`tokens`、`logs` 的 SELECT、INSERT、UPDATE；这三张表序列的 USAGE。没有 DELETE，也不能读写其他表（实测读 `top_ups` 被拒） |
+| N-old（写） | 同上 | public 的 `users`、`tokens`、`logs`；`cutover_ro.reverse_scope`（只读）；函数 `cutover_ro.register_t_user()` | `cutover_reverse_writer` | 列级授权（`sql/reverse-source-nold.sql` 文件头）：`users` 只有 SELECT 和 UPDATE，**没有 INSERT**；`tokens` 和 `logs` 有 SELECT、INSERT，`tokens` 还有 UPDATE；`tokens`、`logs` 序列的 USAGE。行级安全：只看得到、写得到本次交接范围里的客户（QA H1，见 §2）。没有 DELETE，也不能读写其他表（实测读 `top_ups` 被拒） |
 
 - 工具**自己**通过这两个角色读取两侧，不再由 release 交给它 JSON（源端独立读取）。
 - 工具不连接 S-old，也不写 T。
@@ -38,12 +38,13 @@
 
 | 对象 | 关联键 | 来源 |
 |---|---|---|
-| 用户 | `user_ref` | 导入的客户：`n:<N-old users.id>`。T 侧先查导入回执 `cutover_import_receipts`（`entity_type='user'`、`target_id`），没有回执时取 `users.notes` 的 `new-api:<id>`（演练替身的写法）。T 上新注册的客户：`t:<T users.id>`，在 N-old 建成用户名 `t2a-<T users.id>`，N-old 侧的 `user_ref` 由这个用户名还原。**不用 e-mail 作关联键**：e-mail 可能为空（gateway 迁移 253 允许空 e-mail），在 T 上也可能被改 |
-| key | key 的规范值 `key_value` | 规范值是 T 上的 key 去掉开头的 `sk-`，非 `sk-` 格式的自定义 key 原样保留（`key_format=custom`）。N-old 的 `tokens.key` 本来就不带 `sk-`，所以两侧规范值相同。导入的 key 另有 `n_token_id`：T 侧先查回执（`entity_type` 为 `key` 或 `token`），没有回执时取 `api_keys.name` 的 `new-api:<id> ` 前缀。T 上新建的 key 按规范值在 N-old 插入一次；`tokens.key` 有唯一约束，这一点就是幂等键 |
+| 用户 | `user_ref` | **只按 id 关联（QA H2）**，不看用户名，也不看 `users.notes`。导入的客户：`n:<N-old users.id>`，T 侧只查导入回执 `cutover_import_receipts`（`source_instance='new-api'`、`entity_type='user'`、`target_id`）。T 上新注册的客户：`t:<T users.id>`，在 N-old 只能通过 `cutover_ro.register_t_user()` 建，这个函数把（交接 id、T id、N-old id）记进 `cutover_ro.reverse_registered`；N-old 侧的 `user_ref` 由这张登记表还原（只认当前交接 id 的行）。**不用 e-mail 作关联键**：e-mail 可能为空（gateway 迁移 253 允许空 e-mail），在 T 上也可能被改 |
+| 追平范围 | `cutover_ro.reverse_scope` | `rollback.sh` 在调用工具之前，以 N-old 所有者身份按回执写入（`lib.sh` 的 `reverse_scope_write`）：每个 role=user 的 T 用户一行（交接 id、T id、N-old id，N-old id 为空表示在 T 上注册）。缺失、重复或冲突的映射让整批拒绝（退出码 3），范围为空。回执指向 N-old 管理员或 root 的 T 用户不进范围。工具必须按这张表找 N-old 用户，范围外的 T 用户一个都不能碰（输出 `reverse_out_of_scope=N`）。writer 的行级安全也以它为准 |
+| key | key 的规范值 `key_value` | 规范值是 T 上的 key 去掉开头的 `sk-`，非 `sk-` 格式的自定义 key 原样保留（`key_format=custom`）。N-old 的 `tokens.key` 本来就不带 `sk-`，所以两侧规范值相同。导入的 key 另有 `n_token_id`，只查回执（`entity_type` 为 `key` 或 `token`，具体用哪个要和 gateway 对齐，QA L4）。更新导入的 key 时，N-old token 的 `user_id` 必须等于该客户映射到的 N-old 用户。T 上新建的 key 按规范值在 N-old 插入一次；`tokens.key` 有唯一约束，这一点就是幂等键 |
 | 分组 | 分组名 | T 的 `groups.name` 等于 N-old 的分组字符串。N-old token 的分组为空时，取该用户的 `users.group` |
 | 订阅 | 无映射 | T 的订阅按分组和时间窗计（`user_subscriptions.group_id`），N-old 的订阅按套餐和额度计（`user_subscriptions.plan_id`、`amount_total`），两边结构不同，也没有批准的换算。在 gateway 给出映射并经所有者批准以前，按第 3 节「只在一侧存在」处理 |
 | T 的请求 | `reverse:<T usage_logs.request_id>` | 写入 N-old `logs.request_id`，每个 T 请求只写一次 |
-| 导入时写进 T 的来源前缀 | — | 用户：`users.notes = 'new-api:<id>'`（演练替身），或者回执表（gateway 导入工具）。key：`api_keys.name = 'new-api:<id> <原名>'`（替身），或者回执表。S-old 历史用量：`request_id = 's2a-old:<id>'`。导入后没改过的密码：`password_hash` 以 `!imported` 开头（替身），或等于 `cutover-login-disabled`（gateway 导入工具） |
+| 导入时写进 T 的来源 | — | 关联只看回执表（导入替身和 gateway 导入工具都写）。替身另外写 `users.notes = 'new-api:<id>'`、`api_keys.name = 'new-api:<id> <原名>'`，只给演练脚本查数用，追平和对账都不读。S-old 历史用量：`request_id = 's2a-old:<id>'`。导入后没改过的密码：`password_hash` 以 `!imported` 开头（替身），或等于 `cutover-login-disabled`（gateway 导入工具） |
 
 ## 3. N3 字段：两侧列名与换算
 
@@ -56,7 +57,7 @@
 | `user_password` | `password_hash`，在 T 上改过时才有值 | `users.password`（bcrypt） | T 上改过就相等；没改过时 N-old 保持原值 |
 | `user_email` | `email` | `email`（导入时由用户名生成的 `@import.invalid` 地址不写回） | 工具负责写回 |
 | `user_deletion` | `deleted_at` | `deleted_at` | 被删除的客户不出现在逐户账本里 |
-| `user_registration` | 没有回执、也没有 `new-api:` 前缀的 role=user 客户 | 用户名 `t2a-<T id>` | 两侧都出现在逐户账本里 |
+| `user_registration` | 开放后注册、没有回执的 role=user 客户（开放前就有却没有回执的，整批拒绝） | `register_t_user()` 建的用户，用户名 `t2a-<T id>`，被占用时 `t2a-<T id>-<6 位十六进制>`；映射看登记表 | 两侧都出现在逐户账本里 |
 | `usage_charges` | `t_usage.cost_units`，按用户求和、计行数 | `logs`（`type=2`，`request_id='reverse:<…>'`，`quota=cost_units`）；`users.used_quota` 和 `tokens.used_quota` 增加同样的数 | 每户的扣费和行数等于 N-old 自封存以来的变化 |
 | `key_value` | `key_value`（含 `custom`） | `tokens.key` | 每户启用中的 key 集合相同 |
 | `key_revocation` | `enabled=false`（停用或删除） | `status<>1` 或 `deleted_at` 非空 | 同上：被吊销的 key 在 N-old 也必须离开启用集合 |
@@ -116,7 +117,7 @@
 | 3 | 拒绝：遇到不支持的映射，或者 T 上改了只在 T 侧存在的字段；什么都没写 | 退出码 3（拒绝），状态保持 `new_frozen` |
 | 4 | 写入后工具自己核对出差异，事务已回滚 | 退出码 1，状态保持 `new_frozen` |
 
-输出格式：只有标识符，没有 key、密码、e-mail 或金额明细。
+输出格式：只有标识符，没有 key、密码、e-mail 或金额明细。`rollback.sh` 只把下面这几种行落盘（白名单），其余输出只留在一个 0600 的临时文件里，运行结束就删除（QA M1，coco/gateway (a)）：`reverse_*=<整数>`、`account=<n:|t:id> field=<字段> reason=<原因>`、`reconcile_differences=<整数>`。失败时 rollback.sh 自己只记一个固定分类（`dsn_invalid`、`auth_failed`、`connect_failed`、`permission_denied`、`interface_mismatch`、`not_frozen`、`reconcile_difference`、`verifier_failed`、`tool_failed`、`refused`）。
 - stdout 和 `$REVERSE_OUT_DIR/summary.env` 每行一个 `键=值`：
   - `handover_id=`、`reverse_users=`、`reverse_keys=`、`reverse_charges=`、`changed=`
   - 每个声明覆盖的字段一行 `covers=<名>`
@@ -126,7 +127,7 @@
 - 写 N-old 全程只用**一个事务**。
 - 第一次运行先把每户追平前的 `used_quota` 和 `quota` 写进 `$REVERSE_OUT_DIR/pre-image.tsv`（先写临时文件再改名），以后每次重跑都用这份预映像，按绝对值写入。
 - 插入的幂等键：
-  - 用户：`t2a-<T id>`
+  - 用户：登记表 `reverse_registered` 的（交接 id、T id），由 `register_t_user()` 保证，重跑返回同一个 N-old id
   - key：规范值
   - 消费日志：`reverse:<T request_id>`
 - 中途被杀以后重跑，结果和只跑一次相同。
@@ -155,7 +156,7 @@
   - 账号键是 §2 的 `user_ref`；key 引用是去掉 `sk-` 的 key 值的 md5，不出现 key 本身。
   - 额度换算成 N-old 单位，无限额度记为 bigint 最大值；到期是 epoch 秒的文本形式，`-1` 表示永不过期。
   - 模型、凭据类型、用户分组、并发、RPM、订阅两边都填固定的 `-` 或 0：这些字段由发布侧的 `t-user-fixed` 和 `n-fixed` 两项检查负责。
-  - `cutover_writer_handoff` 读 `cutover_ro.handover_state`。这张表由 `rollback.sh` 在调用核对器之前写入当前状态；`handed_off` 恒为 false，release 不让工具完成交接。所以 `PrepareReverseReplay` 和 `CompleteWriterHandoff` 都用不上。
+  - `cutover_writer_handoff` 读 `cutover_ro.handover_state`。release 在每次状态变化时都写上**当前**交接 id（`lib.sh` 的 `nold_writer_state`）：drain 写 `old_frozen`，open 写 `new_writable`，追平前写 `new_frozen`，归档时写 `archived`。`frozen` 只在 `new_frozen` 时为真，所以结束或归档的交接不会被当作冻结证明（QA M4，coco/gateway (b)）。`handed_off` 恒为 false，release 不让工具完成交接。所以 `PrepareReverseReplay` 和 `CompleteWriterHandoff` 都用不上。
   - 授权：只有 `cutover_reverse_ro` 能读这四个视图，默认只读，`search_path` 只有 `cutover_ro`。它读不到 public、`t_*`、`n_*`，也读不到 `handover_state` 本身；PUBLIC 继承来的权限已收回（`sql/reverse-privileges-check.sql`，演练 PRIV）。
 - 7fd8690 自带的 `cutover_n3_*` 表和 `reverse-replay` 写入路径，在这里不用：release 只把它当只读核对器。
 - `rollback.sh` 的调用方式：从 T_PG 的镜像起一个一次性容器，挂上 T 和 N-old 两个网络，以只读方式挂载钉死的二进制。DSN 从 `PIN_REVERSE_ENV_FILE`（0600）按变量名传入，不出现在命令行和日志里。
@@ -165,8 +166,8 @@
   - E2b：DSN 错误或没有 SELECT 权限时，核对器退出 1。
   - E2：连续两次退出 0，两次输出相同。
   - E2q：QA 指出的漏报（目标偏低、缺失、多余）都由发布侧对账拦住，核对器的结果只记录。
-  - E2c：畸形 DSN 下核对器会回显密码，`rollback.sh` 落盘前做了脱敏。
-- 解析方式：`rollback.sh` 看退出码。非零就停下，退出码 6。按 stdout 里有没有 `account=` 行，日志区分「差异」和「读取或数据库错误」；这个分类只写日志，不参与判断。输出先脱敏再落盘。
+  - E2c：6 种畸形 DSN 下，`rollback.sh` 只记分类，落盘文件和证据里都没有密码，原始输出的临时文件已删除。
+- 解析方式：`rollback.sh` 看退出码。非零就停下，退出码 6。原始输出只进 0600 临时文件；落盘的只有白名单行和一个固定分类（第 4 节），分类只写日志，不参与判断。
 
 ### 5.3 仍缺
 
@@ -174,4 +175,15 @@
 - §3 的 21 个字段全部声明并带回；
 - §4 的环境变量和退出码；
 - 只写 N-old 的 `users`、`tokens`、`logs`，在一个事务里完成，并且幂等；
+- 映射只按 `cutover_ro.reverse_scope` 和 `REVERSE_HANDOVER_ID`，新客户只通过 `register_t_user()` 建（writer 没有 `users` 的 INSERT）；
 - 不出现 `SET … read_only` 或 `BEGIN READ WRITE`；读 T 只用 `cutover_reverse_ro`。
+
+## 6. 正向导入的登录资格接口 fluxgate-authstate/1（release → gateway 导入工具）
+
+这一节约束正向导入（N-old → T），不是反向追平。接口文件是 `sql/source-auth-state-nold.sql`，在 N-old 上由库所有者执行。两边都按提交和 sha256 钉住它；列、类型、授权或含义有任何改动，都要换新的版本字符串，两边重新钉。
+
+- **版本和来源**：导入工具在写 T 之前先读 `cutover_source_auth_interface (version text, source_instance text)`。必须恰好一行，`version` 等于钉住的 `fluxgate-authstate/1`，`source_instance` 等于本次导入的来源 `fluxgate-newapi-n-old`。缺视图、多行、版本不符、来源不符，都以非零退出码拒绝，T 上不留任何写入。视图的 comment 也是版本字符串，供人工核对。
+- **读法**：`SELECT password_eligible, totp_enabled, oauth_only FROM cutover_source_auth_state WHERE source_instance = $1 AND user_id = $2`。每个导入用户必须恰好一行。缺行、重复行、缺列，或者三列中有任何一列是 NULL，都要拦下整批导入。
+- **含义**（列定义见文件头）：不能确定的值一律是 NULL，绝不是 false。账号停用或已软删时，`oauth_only` 和 `oauth_login_available` 都是 false；账号状态读不到时，两列都是 NULL（安全 V1）。`two_fas.is_enabled` 为 NULL 时，`totp_enabled` 和 `totp_locked` 都是 NULL（V3）。`users.password` 为 NULL 时，`has_password`、`password_eligible` 和 `oauth_only` 都是 NULL（V4；N-old 这一列本是 NOT NULL，这条是防御）。
+- **只读状态**：视图不含密码 hash、TOTP 密钥、备用码、passkey 公钥或凭据 id、第三方 subject。登录资格只通过视图读取，导入角色不需要 `users.password`。演练里的 `cutover_import_ro` 读不到 `users.password`、`users.access_token`、`two_fas`、`two_fa_backup_codes` 和 `passkey_credentials`（演练 AV）。生产上怎么授权由所有者决定。
+- **验证**：`drill/source-auth-state-test.sh` 在 CI（repo checks）和本地都会跑，在一次性的无网络库上逐值断言。演练 AV 用替身导入证明：版本不符时，导入以非零退出拒绝，T 上没有新用户。

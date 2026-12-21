@@ -30,6 +30,10 @@ p_preflight() {
   # N4: a live record in state old_writable is an earlier handover whose rollback was
   # killed before its archive; its watermarks and id must not be reused.
   [ -e "$HRECORD" ] && die "N4: handover record $(grep '^handover_id=' "$HRECORD" | cut -d= -f2) from an earlier attempt is still live; run rollback.sh to archive it first"
+  # R2: files of an earlier handover outside its archive (watermarks, sealed counts,
+  # reverse.done ...) must never be reused. Only this phase's own marker may exist.
+  lo=$(handover_leftovers | grep -vx 'phase.preflight.done' | tr '\n' ' ' || true)
+  [ -z "$lo" ] || die "R2: files of an earlier handover are still in $STATE_DIR ($lo); run rollback.sh to archive them first"
   # First handover in this STATE_DIR: write the state explicitly (L3).
   [ -e "$HSTATE" ] || { printf 'old_writable\n' > "$HSTATE.tmp" && mv -f "$HSTATE.tmp" "$HSTATE"; log "handover state initialised: old_writable"; }
   . "$PINS"
@@ -80,15 +84,44 @@ p_drain() {
   # S-old: no in-flight reservation or slot left in Redis, then seal it so that
   # only one instance ever holds and refreshes the upstream credentials (G7)
   if running "$SOLD_CTR"; then
-    for i in $(seq 1 30); do [ "$(redis_inflight_keys "$SOLD_REDIS" "$SOLD_ENV")" = 0 ] && break; sleep 2; done
-    [ "$(redis_inflight_keys "$SOLD_REDIS" "$SOLD_ENV")" = 0 ] || die "S-old still has in-flight billing/concurrency keys in Redis"
+    local n
+    for i in $(seq 1 30); do
+      n=$(redis_inflight_keys "$SOLD_REDIS" "$SOLD_ENV") || die "R3: S-old Redis unreadable, in-flight state UNKNOWN; drain stopped, state $(hstate)"
+      [ "$n" = 0 ] && break; sleep 2
+    done
+    [ "$n" = 0 ] || die "S-old still has $n in-flight billing/concurrency keys in Redis"
     log "S-old Redis: 0 in-flight reservation/slot keys"
     seal_ctr "$SOLD_CTR"
   fi
   [ -s "$STATE_DIR/sold-sealed.txt" ] || sold_sql < "$SQL_DIR/sub2api-counts.sql" > "$STATE_DIR/sold-sealed.txt"
   log "S-old sealed: $(grep -E '^usage_logs.max_id|^users.sum_balance' "$STATE_DIR/sold-sealed.txt" | tr '\n' ' ')"
   [ "$(hstate)" = old_frozen ] || advance old_writable old_frozen
+  nold_writer_state old_frozen || die "N-old writer state could not be set to old_frozen (cutover_ro.handover_state); state $(hstate)"
+  sold_users_check
   done_ drain
+}
+# S-old users (coco, README §2): only N-old customers go through the importer's
+# user mapping; S-old's admins are reconciled as a separate source. The baseline is
+# SOLD_BASELINE_ADMINS admins and no other account. Checked read-only after S-old is
+# sealed, so the count is final. Any other account (a normal user, soft-deleted or
+# not) or a different admin count stops here in old_frozen, before backup and import:
+# the mapping is decided first. Reports counts and ids only. rollback.sh takes
+# old_frozen back to old_writable; a re-run checks again.
+: "${SOLD_BASELINE_ADMINS:=1}"
+sold_users_check() {
+  local out="$STATE_DIR/sold-users.txt" admins others ids
+  printf '%s\n' 'begin transaction read only;' \
+    "select 'role|' || role || '|' || count(*) filter (where deleted_at is null) || '|' || count(*) filter (where deleted_at is not null) from users group by role order by role;" \
+    "select 'admins|' || count(*) from users where role = 'admin' and deleted_at is null;" \
+    "select 'others|' || count(*) from users where role <> 'admin' or (role = 'admin' and deleted_at is not null);" \
+    "select 'other_ids|' || coalesce(string_agg(id::text, ',' order by id), '') from users where role <> 'admin' or (role = 'admin' and deleted_at is not null);" \
+    'commit;' | sold_sql > "$out" || die "S-old users unreadable"
+  admins=$(sed -n 's/^admins|//p' "$out"); others=$(sed -n 's/^others|//p' "$out"); ids=$(sed -n 's/^other_ids|//p' "$out")
+  [ -n "$admins" ] && [ -n "$others" ] || die "S-old users unreadable (empty result)"
+  if [ "$admins" != "$SOLD_BASELINE_ADMINS" ] || [ "$others" != 0 ]; then
+    die "S-old USERS DIFFER from the baseline ($SOLD_BASELINE_ADMINS admin, 0 other): admins $admins, other accounts $others (ids: ${ids:-none}); by role (active|deleted): $(grep '^role|' "$out" | cut -d'|' -f2- | tr '\n' ' ')- state stays old_frozen; decide the mapping first (README §2)"
+  fi
+  log "S-old users: $admins admin, 0 other accounts (baseline)"
 }
 p_backup() {
   need drain
@@ -150,7 +183,8 @@ p_open() {
   # A kill between the two steps resumes here with state new_writable.
   if [ "$(hstate)" = old_frozen ]; then
     t_isolated || die "T is not isolated (G4)"
-    [ "$(redis_inflight_keys "$T_REDIS" "$T_ENV")" = 0 ] || die "T has in-flight keys before opening"
+    n=$(redis_inflight_keys "$T_REDIS" "$T_ENV") || die "R3: T Redis unreadable, in-flight state UNKNOWN; not opening, state $(hstate)"
+    [ "$n" = 0 ] || die "T has $n in-flight keys before opening"
     t_sql < "$SQL_DIR/sub2api-counts.sql" > "$STATE_DIR/t-open-watermark.txt"
     # N3: per-customer fields only T holds, as they are at opening (rollback compares)
     t_sql < "$SQL_DIR/t-user-fixed.sql" > "$STATE_DIR/t-open-fixed.txt"
@@ -158,6 +192,7 @@ p_open() {
     advance old_frozen new_writable
   fi
   [ "$(hstate)" = new_writable ] || die "handover state is $(hstate), expected old_frozen or new_writable"
+  nold_writer_state new_writable || die "N-old writer state could not be set to new_writable (cutover_ro.handover_state); state $(hstate)"
   "$here/switch-site.sh" fluxgate fluxgate.sub2api
   "$here/switch-site.sh" pool pool.hardened
   wait_mode sub2api || die "sub2api mode not active"

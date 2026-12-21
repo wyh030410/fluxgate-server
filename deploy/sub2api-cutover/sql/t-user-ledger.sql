@@ -1,7 +1,6 @@
 -- T per-user ledger for the reverse reconciliation (security M3, L1, N3). One line per
 -- customer (role user, not deleted). Key: user_ref (REVERSE-SOURCE-CONTRACT.md §2):
--- 'n:<N-old users.id>' for imported customers (importer receipt, or users.notes
--- 'new-api:<id>'), 't:<T users.id>' for customers registered on T. No PII.
+-- 'n:<N-old users.id>' for imported customers (importer receipt only, QA H2), 't:<T users.id>' for customers registered on T. No PII.
 -- Columns: user_ref|balance_units|status|keys_fp|native_usage_units|native_usage_rows|password
 --   balance_units   round(balance * 500000)   (new-api quota units, $1 = 500000)
 --   status          1 active, 2 anything else (new-api user status)
@@ -31,7 +30,6 @@ select case when ref.nid is not null then 'n:' || ref.nid else 't:' || u.id end,
   (select count(*) from usage_logs l where l.user_id = u.id and l.request_id not like 's2a-old:%'),
   case when u.password_hash like '!imported%' or u.password_hash = 'cutover-login-disabled' then 'import' else md5(u.password_hash) end
 from users u
-cross join lateral (select coalesce(
-    (select r.source_id from cutover_import_receipts r where r.entity_type = 'user' and r.target_id = u.id order by r.source_id limit 1),
-    substring(u.notes from '^new-api:([0-9]+)$')::bigint) as nid) ref
+cross join lateral (select (select min(r.source_id) from cutover_import_receipts r
+    where r.source_instance = 'new-api' and r.entity_type = 'user' and r.target_id = u.id) as nid) ref
 where u.role = 'user' and u.deleted_at is null order by 1;

@@ -1,10 +1,12 @@
--- DRAFT (not pinned yet): cutover_source_auth_state on N-old (new-api), the
--- source of the forward import. Gateway's import (PR 35) reads
+-- cutover_source_auth_state on N-old (new-api), the source of the forward import,
+-- version fluxgate-authstate/1. Gateway's import (PR 35) reads
 --   SELECT password_eligible, totp_enabled, oauth_only
---     FROM cutover_source_auth_state WHERE user_id = $1
--- The column names, types and null contract below are release's proposal. They
--- become fixed only after gateway's author confirms them; then this header gets a
--- version string and both sides pin the file by commit and sha256.
+--     FROM cutover_source_auth_state WHERE source_instance = $1 AND user_id = $2
+-- Columns, types and null contract confirmed by gateway's author against 4712c84.
+-- Release and gateway pin this file by commit and sha256. Any change to a column,
+-- type, grant or meaning needs a new version string and a new pin on both sides.
+-- The version is readable as the comment on the view and from
+--   cutover_source_auth_interface (version text, source_instance text).
 --
 -- Contract:
 --   * Exactly one row per users.id (soft-deleted users included and marked).
@@ -17,12 +19,14 @@
 --     passkey public key or credential id, no provider subject or e-mail.
 --
 -- Columns:
---   source_instance        text    'fluxgate-newapi-n-old' (proposed name)
+--   source_instance        text    'fluxgate-newapi-n-old'
 --   user_id                bigint  users.id
 --   account_enabled        boolean users.status = 1; NULL if status is NULL
 --   soft_deleted           boolean users.deleted_at is not null
 --   has_password           boolean users.password <> '' (new-api stores '' for
---                                  accounts without a password)
+--                                  accounts without a password); NULL if the
+--                                  password is NULL (V4: the column is NOT NULL
+--                                  in new-api, this is a guard)
 --   password_login_switch  boolean effective option PasswordLoginEnabled: the
 --                                  options row 'true'/'false', the code default
 --                                  true when the row is absent, NULL otherwise
@@ -30,26 +34,33 @@
 --                                  has_password and password_login_switch
 --                                  (three-valued: NULL if any input is NULL and
 --                                  the rest do not already make it false)
---   totp_enabled           boolean a two_fas row that is enabled and not deleted
---   totp_locked            boolean that row's locked_until is in the future
+--   totp_enabled           boolean a two_fas row that is enabled and not deleted;
+--                                  NULL if that row's is_enabled is NULL (V3)
+--   totp_locked            boolean enabled and locked_until in the future;
+--                                  NULL when totp_enabled is NULL
 --   passkey_enrolled       boolean a passkey_credentials row that is not deleted
 --   oauth_bindings         bigint  bound providers: the built-in id columns
 --                                  (github, discord, oidc, wechat, telegram,
 --                                  linux_do), user_oauth_bindings rows and
 --                                  external_identity_claims rows
 --   oauth_state_known      boolean every bound provider's switch is readable
---   oauth_only             boolean false when has_password; otherwise
---                                  oauth_bindings > 0, but NULL when
---                                  oauth_state_known is false
---   oauth_login_available  boolean at least one bound provider is switched on;
---                                  NULL when oauth_state_known is false
+--   oauth_only             boolean in this order (security V1, V4):
+--                                  false when the account is soft-deleted or
+--                                  disabled; NULL when account_enabled is NULL;
+--                                  NULL when the password is NULL; false when
+--                                  has_password; NULL when oauth_state_known is
+--                                  false; otherwise oauth_bindings > 0
+--   oauth_login_available  boolean false when the account is soft-deleted or
+--                                  disabled; NULL when account_enabled is NULL;
+--                                  NULL when oauth_state_known is false;
+--                                  otherwise at least one bound provider is on
 -- Provider switches read (options key, code default when the row is absent):
 --   GitHubOAuthEnabled false, discord.enabled false, oidc.enabled false,
 --   WeChatAuthEnabled false, TelegramOAuthEnabled false, LinuxDOOAuthEnabled false;
 --   custom providers: custom_oauth_providers.enabled (NULL = unknown).
 --   external_identity_claims has no switch release can map, so a claim makes the
 --   state unknown.
--- Grants: SELECT on the view only, to cutover_import_ro (drill). The view runs with
+-- Grants: SELECT on the two views only, to cutover_import_ro (drill). The view runs with
 -- its owner's rights, so a stricter import role needs nothing on the base tables.
 -- Run as N-old's database owner.
 
@@ -98,10 +109,16 @@ b as (
   select user_id, count(*) as n, bool_and(on_ is not null) as known, bool_or(on_) as any_on
     from bound group by user_id
 ),
+-- two_fas.user_id is unique: at most one row per user. A live row whose is_enabled
+-- is NULL leaves TOTP undetermined (V3).
 tf as (
   select user_id,
-         bool_or(coalesce(is_enabled, false) and deleted_at is null) as enabled,
-         bool_or(coalesce(is_enabled, false) and deleted_at is null and locked_until > now()) as locked
+         case when bool_or(is_enabled and deleted_at is null) then true
+              when bool_or(is_enabled is null and deleted_at is null) then null
+              else false end as enabled,
+         case when bool_or(is_enabled and deleted_at is null and locked_until > now()) then true
+              when bool_or(is_enabled is null and deleted_at is null) then null
+              else false end as locked
     from two_fas group by user_id
 ),
 pk as (
@@ -117,15 +134,21 @@ select 'fluxgate-newapi-n-old'::text as source_instance,
         and u.deleted_at is null
         and u.password <> ''
         and (case when sw.pw_unknown > 0 then null else sw.pw = 1 end))::boolean as password_eligible,
-       coalesce(tf.enabled, false)::boolean as totp_enabled,
-       coalesce(tf.locked, false)::boolean as totp_locked,
+       (case when tf.user_id is null then false else tf.enabled end)::boolean as totp_enabled,
+       (case when tf.user_id is null then false else tf.locked end)::boolean as totp_locked,
        coalesce(pk.enrolled, false)::boolean as passkey_enrolled,
        coalesce(b.n, 0)::bigint as oauth_bindings,
        coalesce(b.known, true)::boolean as oauth_state_known,
-       (case when u.password <> '' then false
+       -- V1: a soft-deleted or disabled account is never usable through OAuth either
+       (case when u.deleted_at is not null or u.status <> 1 then false
+             when u.status is null then null
+             when u.password is null then null
+             when u.password <> '' then false
              when not coalesce(b.known, true) then null
              else coalesce(b.n, 0) > 0 end)::boolean as oauth_only,
-       (case when not coalesce(b.known, true) then null
+       (case when u.deleted_at is not null or u.status <> 1 then false
+             when u.status is null then null
+             when not coalesce(b.known, true) then null
              else coalesce(b.any_on, false) end)::boolean as oauth_login_available
   from users u
  cross join sw
@@ -133,10 +156,15 @@ select 'fluxgate-newapi-n-old'::text as source_instance,
   left join tf on tf.user_id = u.id
   left join pk on pk.user_id = u.id;
 
-comment on view public.cutover_source_auth_state is 'fluxgate cutover source auth state, N-old, DRAFT';
-revoke all on public.cutover_source_auth_state from public;
+comment on view public.cutover_source_auth_state is 'fluxgate-authstate/1';
+
+create or replace view public.cutover_source_auth_interface as
+select 'fluxgate-authstate/1'::text as version, 'fluxgate-newapi-n-old'::text as source_instance;
+comment on view public.cutover_source_auth_interface is 'fluxgate-authstate/1';
+
+revoke all on public.cutover_source_auth_state, public.cutover_source_auth_interface from public;
 do $$ begin
   if exists (select 1 from pg_roles where rolname = 'cutover_import_ro') then
-    execute 'grant select on public.cutover_source_auth_state to cutover_import_ro';
+    execute 'grant select on public.cutover_source_auth_state, public.cutover_source_auth_interface to cutover_import_ro';
   end if;
 end $$;

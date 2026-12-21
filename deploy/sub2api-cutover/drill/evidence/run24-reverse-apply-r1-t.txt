@@ -1,0 +1,5 @@
+public_acl_before|database|{=Tc/sub2api,sub2api=CTc/sub2api,cutover_catchup_ro=c/sub2api,cutover_reverse_ro=c/sub2api}
+public_acl_before|schema public|{pg_database_owner=UC/pg_database_owner,=U/pg_database_owner}
+other_login_roles|fg_app_extra
+public_acl_after|database|{=c/sub2api,sub2api=CTc/sub2api,cutover_catchup_ro=c/sub2api,cutover_reverse_ro=c/sub2api,fg_app_extra=T/sub2api}
+public_acl_after|schema public|{pg_database_owner=UC/pg_database_owner,=U/pg_database_owner}

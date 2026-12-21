@@ -11,9 +11,10 @@
 -- column the tool must carry back, no key material except the canonical key value
 -- it must write to N-old, no password hash unless the customer changed it on T.
 -- Stable references (contract §2):
---   user  'n:<N-old users.id>' for imported customers (importer receipt, or the
---         drill stand-in's users.notes 'new-api:<id>'); 't:<T users.id>' for
---         customers registered on T
+--   user  'n:<N-old users.id>' for imported customers, from the importer's receipt
+--         only (QA H2: never users.notes or a username); 't:<T users.id>' for
+--         customers registered on T. receipt_count > 1 is a conflict: rollback.sh
+--         refuses the whole batch before the tool runs (exit 3).
 --   key   canonical value = T key without a leading 'sk-' (custom keys verbatim)
 -- The importer's receipts table (gateway tools/sub2api-cutover/sql/
 -- 253_cutover_import_receipts.sql) is created empty if the importer did not
@@ -26,13 +27,8 @@ create schema if not exists cutover_ro;
 
 create or replace view cutover_ro.t_users as
 select u.id as t_user_id,
-       coalesce((select r.source_id from cutover_import_receipts r where r.entity_type = 'user' and r.target_id = u.id order by r.source_id limit 1),
-                substring(u.notes from '^new-api:([0-9]+)$')::bigint) as n_user_id,
-       case when coalesce((select r.source_id from cutover_import_receipts r where r.entity_type = 'user' and r.target_id = u.id limit 1),
-                          substring(u.notes from '^new-api:([0-9]+)$')::bigint) is not null
-            then 'n:' || coalesce((select r.source_id from cutover_import_receipts r where r.entity_type = 'user' and r.target_id = u.id order by r.source_id limit 1),
-                                  substring(u.notes from '^new-api:([0-9]+)$')::bigint)
-            else 't:' || u.id end as user_ref,
+       r.n_user_id, r.receipt_count,
+       case when r.n_user_id is not null then 'n:' || r.n_user_id else 't:' || u.id end as user_ref,
        u.role, u.email, u.username,
        (u.status = 'active') as enabled,
        (u.deleted_at is not null) as deleted,
@@ -41,12 +37,14 @@ select u.id as t_user_id,
        u.concurrency, u.rpm_limit,
        coalesce(round((select sum(l.actual_cost) from usage_logs l where l.user_id = u.id and l.request_id not like 's2a-old:%') * 500000)::bigint, 0)
          as native_usage_units
-  from users u;
+  from users u
+  left join lateral (select min(c.source_id) as n_user_id, count(*) as receipt_count from cutover_import_receipts c
+                      where c.source_instance = 'new-api' and c.entity_type = 'user' and c.target_id = u.id) r on true;
 
 create or replace view cutover_ro.t_keys as
 select k.id as t_key_id, k.user_id as t_user_id,
-       coalesce((select r.source_id from cutover_import_receipts r where r.entity_type in ('key', 'token') and r.target_id = k.id order by r.source_id limit 1),
-                substring(k.name from '^new-api:([0-9]+) ')::bigint) as n_token_id,
+       (select min(c.source_id) from cutover_import_receipts c
+         where c.source_instance = 'new-api' and c.entity_type in ('key', 'token') and c.target_id = k.id) as n_token_id,
        case when k.key like 'sk-%' then substr(k.key, 4) else k.key end as key_value,
        case when k.key like 'sk-%' then 'sk' else 'custom' end as key_format,
        (k.status = 'active' and k.deleted_at is null) as enabled,
@@ -109,25 +107,42 @@ grant usage on schema cutover_ro to cutover_catchup_ro;
 grant select on cutover_ro.t_users, cutover_ro.t_keys, cutover_ro.t_usage, cutover_ro.t_user_subscriptions,
                 cutover_ro.t_user_allowed_groups, cutover_ro.t_user_platform_quotas to cutover_catchup_ro;
 
--- What PUBLIC gives every role (security re-check, QA 2.5/5.2, gateway): with
--- pg_database.datacl NULL the built-in default applies, i.e. PUBLIC has CONNECT
--- and TEMPORARY on the database; schema public gives PUBLIC USAGE (PG 15+: no
--- CREATE); functions give PUBLIC EXECUTE. The cutover roles inherit all of that
--- although nothing grants it to them. Record it, then neutralise it: the cutover
--- roles get CONNECT explicitly, nothing else from PUBLIC. Superusers and the
--- owner are unaffected; any other login role must be checked by the owner first
--- (the notice lists them).
-select 'public_acl_before|database|' || coalesce(datacl::text, 'NULL (built-in default: PUBLIC CONNECT, TEMPORARY)') from pg_database where datname = current_database();
-select 'public_acl_before|schema public|' || coalesce(nspacl::text, 'NULL') from pg_namespace where nspname = 'public';
-select 'public_acl_before|functions in public executable by PUBLIC|' || count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
- where n.nspname = 'public' and (p.proacl is null or exists (select 1 from aclexplode(p.proacl) a where a.grantee = 0 and a.privilege_type = 'EXECUTE'));
-select 'other_login_roles|' || coalesce(string_agg(rolname, ',' order by rolname), '-') from pg_roles
- where rolcanlogin and not rolsuper and rolname not like 'cutover\_%' and rolname <> current_user;
 do $$ begin
-  execute format('revoke connect, temporary, create on database %I from public', current_database());
   execute format('grant connect on database %I to cutover_catchup_ro, cutover_reverse_ro', current_database());
 end $$;
-revoke create, usage on schema public from public;
-revoke execute on all functions in schema public from public;
+-- PUBLIC (QA M3, PR #45): CONNECT on the database, USAGE on schema public and
+-- EXECUTE on functions are left as they are, so no application, monitoring or
+-- backup role loses access. Only TEMPORARY and CREATE on the database and CREATE on
+-- schema public are revoked from PUBLIC, and only after every existing login role
+-- (other than the cutover roles) that has them today got them explicitly. The block
+-- then compares each such role's CONNECT, TEMPORARY, CREATE, schema USAGE and schema
+-- CREATE before and after and aborts (nothing changed) if any role lost one.
+select 'public_acl_before|database|' || coalesce(datacl::text, 'NULL (built-in default: PUBLIC CONNECT, TEMPORARY)') from pg_database where datname = current_database();
+select 'public_acl_before|schema public|' || coalesce(nspacl::text, 'NULL') from pg_namespace where nspname = 'public';
+select 'other_login_roles|' || coalesce(string_agg(rolname, ',' order by rolname), '-') from pg_roles
+ where rolcanlogin and not rolsuper and rolname not like 'cutover\_%' and rolname <> current_user;
+do $$
+declare r record; db text := current_database(); before text; after text; lost text := '';
+begin
+  select string_agg(rolname || ':' || has_database_privilege(oid, db, 'CONNECT') || has_database_privilege(oid, db, 'TEMPORARY')
+                    || has_database_privilege(oid, db, 'CREATE') || has_schema_privilege(oid, 'public', 'USAGE')
+                    || has_schema_privilege(oid, 'public', 'CREATE'), ',' order by rolname) into before
+    from pg_roles where rolcanlogin and not rolsuper and rolname not like 'cutover\_%';
+  for r in select oid, rolname from pg_roles where rolcanlogin and not rolsuper and rolname not like 'cutover\_%' loop
+    if has_database_privilege(r.oid, db, 'TEMPORARY') then execute format('grant temporary on database %I to %I', db, r.rolname); end if;
+    if has_database_privilege(r.oid, db, 'CREATE') then execute format('grant create on database %I to %I', db, r.rolname); end if;
+    if has_schema_privilege(r.oid, 'public', 'CREATE') then execute format('grant create on schema public to %I', r.rolname); end if;
+  end loop;
+  execute format('revoke temporary, create on database %I from public', db);
+  revoke create on schema public from public;
+  select string_agg(rolname || ':' || has_database_privilege(oid, db, 'CONNECT') || has_database_privilege(oid, db, 'TEMPORARY')
+                    || has_database_privilege(oid, db, 'CREATE') || has_schema_privilege(oid, 'public', 'USAGE')
+                    || has_schema_privilege(oid, 'public', 'CREATE'), ',' order by rolname) into after
+    from pg_roles where rolcanlogin and not rolsuper and rolname not like 'cutover\_%';
+  if coalesce(before, '') <> coalesce(after, '') then
+    raise exception 'M3: the PUBLIC lockdown would change the access of existing login roles (before %, after %); nothing changed', before, after;
+  end if;
+  raise notice 'M3: existing login roles keep CONNECT, TEMPORARY, CREATE and schema access: %', coalesce(after, '-');
+end $$;
 select 'public_acl_after|database|' || coalesce(datacl::text, 'NULL') from pg_database where datname = current_database();
 select 'public_acl_after|schema public|' || coalesce(nspacl::text, 'NULL') from pg_namespace where nspname = 'public';
