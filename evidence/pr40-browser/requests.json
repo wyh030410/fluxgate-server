@@ -12,12 +12,12 @@
   {
     "scenario": "normal",
     "method": "GET",
-    "path": "/preview/assets/main-ByctNDL9.js"
+    "path": "/preview/assets/main-BwCtAR2l.js"
   },
   {
     "scenario": "normal",
     "method": "GET",
-    "path": "/preview/assets/main-BIv52oMZ.css"
+    "path": "/preview/assets/main-DkfYBjzf.css"
   },
   {
     "scenario": "normal",
@@ -57,12 +57,12 @@
   {
     "scenario": "empty",
     "method": "GET",
-    "path": "/preview/assets/main-ByctNDL9.js"
+    "path": "/preview/assets/main-BwCtAR2l.js"
   },
   {
     "scenario": "empty",
     "method": "GET",
-    "path": "/preview/assets/main-BIv52oMZ.css"
+    "path": "/preview/assets/main-DkfYBjzf.css"
   },
   {
     "scenario": "empty",
@@ -97,12 +97,12 @@
   {
     "scenario": "error",
     "method": "GET",
-    "path": "/preview/assets/main-ByctNDL9.js"
+    "path": "/preview/assets/main-BwCtAR2l.js"
   },
   {
     "scenario": "error",
     "method": "GET",
-    "path": "/preview/assets/main-BIv52oMZ.css"
+    "path": "/preview/assets/main-DkfYBjzf.css"
   },
   {
     "scenario": "error",
@@ -137,12 +137,12 @@
   {
     "scenario": "timeout",
     "method": "GET",
-    "path": "/preview/assets/main-ByctNDL9.js"
+    "path": "/preview/assets/main-BwCtAR2l.js"
   },
   {
     "scenario": "timeout",
     "method": "GET",
-    "path": "/preview/assets/main-BIv52oMZ.css"
+    "path": "/preview/assets/main-DkfYBjzf.css"
   },
   {
     "scenario": "timeout",
@@ -177,12 +177,12 @@
   {
     "scenario": "partial",
     "method": "GET",
-    "path": "/preview/assets/main-ByctNDL9.js"
+    "path": "/preview/assets/main-BwCtAR2l.js"
   },
   {
     "scenario": "partial",
     "method": "GET",
-    "path": "/preview/assets/main-BIv52oMZ.css"
+    "path": "/preview/assets/main-DkfYBjzf.css"
   },
   {
     "scenario": "partial",
@@ -217,12 +217,12 @@
   {
     "scenario": "partial",
     "method": "GET",
-    "path": "/preview/assets/main-ByctNDL9.js"
+    "path": "/preview/assets/main-BwCtAR2l.js"
   },
   {
     "scenario": "partial",
     "method": "GET",
-    "path": "/preview/assets/main-BIv52oMZ.css"
+    "path": "/preview/assets/main-DkfYBjzf.css"
   },
   {
     "scenario": "partial",

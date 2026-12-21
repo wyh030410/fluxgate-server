@@ -1,11 +1,18 @@
 # Third-party notices
 
-## React Bits SpotlightCard-JS-CSS
+## Installed runtime dependencies
 
-Source: https://reactbits.dev/r/SpotlightCard-JS-CSS.json
+The preview's only third-party runtime packages are pinned in
+`package-lock.json`: React 19.3.1, React DOM 19.3.1, Vite 8.4.5, and
+@vitejs/plugin-react 6.3.1. Their package metadata records MIT licenses
+(Vite's transitive packages retain their own entries in the lockfile).
 
-License: [MIT + Commons Clause License Condition v1.0](https://github.com/DavidHDev/react-bits/blob/main/LICENSE.md), copyright 2026 David Haz. The adapted component is used inside this website/product only; it is not sold, relicensed, or redistributed as a component or hosted component service.
+## Visual components
 
-## React Bits Beams-JS-CSS
-
-Source inspected: https://reactbits.dev/r/Beams-JS-CSS.json. The supplied component requires WebGL2, so `ReactBitsBeams` only enables its canvas enhancement when WebGL2 is available. The CSS beams background remains visible as the no-WebGL and reduced-motion fallback.
+No React Bits, Aceternity, libraries.dev, Motion Primitives, or Animate UI
+source code, package, asset, or stylesheet is distributed by this preview.
+`src/AmbientBeams.jsx` and `src/ambient-beams.css` are local CSS-only code.
+The prior React Bits-named local files were removed because no fixed upstream
+revision and distribution basis for the upstream MIT + Commons Clause terms was
+available in this repository. The named public pages remain design references
+only and grant no code-license claim here.

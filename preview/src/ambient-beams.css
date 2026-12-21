@@ -1,0 +1,5 @@
+.ambient-beams{position:absolute;inset:0;pointer-events:none;opacity:.38;overflow:hidden}
+.ambient-beams i{position:absolute;inset:-35%;background:linear-gradient(112deg,transparent 44%,#72e7c018 49%,transparent 54%);animation:ambient-sweep 12s linear infinite}
+.ambient-beams i+i{animation-delay:-6s;transform:rotate(18deg)}
+@keyframes ambient-sweep{to{transform:translateX(18%)}}
+@media(prefers-reduced-motion:reduce){.ambient-beams{display:none}}
