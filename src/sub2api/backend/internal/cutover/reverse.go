@@ -28,7 +28,11 @@ func PrepareReverseReplay(ctx context.Context, db *sql.DB) error {
 	if db == nil { return errors.New("cutover target database is required") }
 	_, err := db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS cutover_writer_handoff (source_instance text PRIMARY KEY, frozen boolean NOT NULL DEFAULT true, handed_off boolean NOT NULL DEFAULT false);
 CREATE TABLE IF NOT EXISTS cutover_reverse_events (source_instance text NOT NULL, event_id text NOT NULL, account_id text NOT NULL, key_ref text NOT NULL, kind text NOT NULL, PRIMARY KEY(source_instance,event_id));
-CREATE TABLE IF NOT EXISTS cutover_n3_keys (source_instance text NOT NULL, account_id text NOT NULL, key_ref text NOT NULL, quota bigint NOT NULL, groups text NOT NULL, revoked boolean NOT NULL DEFAULT false, PRIMARY KEY(source_instance,key_ref));`)
+CREATE TABLE IF NOT EXISTS cutover_n3_keys (source_instance text NOT NULL, account_id text NOT NULL, key_ref text NOT NULL, quota bigint NOT NULL, groups text NOT NULL, revoked boolean NOT NULL DEFAULT false, expires_at text NOT NULL DEFAULT '', models text NOT NULL DEFAULT '', credential_kind text NOT NULL DEFAULT '', PRIMARY KEY(source_instance,key_ref));
+CREATE TABLE IF NOT EXISTS cutover_n3_users (source_instance text NOT NULL, account_id text NOT NULL, groups text NOT NULL, concurrency bigint NOT NULL, rpm bigint NOT NULL, subscription text NOT NULL, PRIMARY KEY(source_instance,account_id));
+ALTER TABLE cutover_n3_keys ADD COLUMN IF NOT EXISTS expires_at text NOT NULL DEFAULT '';
+ALTER TABLE cutover_n3_keys ADD COLUMN IF NOT EXISTS models text NOT NULL DEFAULT '';
+ALTER TABLE cutover_n3_keys ADD COLUMN IF NOT EXISTS credential_kind text NOT NULL DEFAULT '';`)
 	return err
 }
 
@@ -61,7 +65,9 @@ func ReverseReplay(ctx context.Context, db *sql.DB, events []ReverseEvent) error
 	return tx.Commit()
 }
 
-type N3Key struct { SourceInstance, AccountID, KeyRef, Groups string; Quota int64; Revoked bool }
+type N3Key struct { SourceInstance, AccountID, KeyRef, Groups, ExpiresAt, Models, CredentialKind string; Quota int64; Revoked bool }
+type N3User struct { SourceInstance, AccountID, Groups, Subscription string; Concurrency, RPM int64 }
+type N3Snapshot struct { Keys []N3Key `json:"keys"`; Users []N3User `json:"users"` }
 type N3Diff struct { AccountID, Field, Reason string }
 
 // ReconcileN3 reads source expectations supplied by the isolated exporter and
@@ -69,10 +75,12 @@ type N3Diff struct { AccountID, Field, Reason string }
 func ReconcileN3(ctx context.Context, db *sql.DB, expected []N3Key) ([]N3Diff,error) {
 	if db==nil{return nil,errors.New("cutover target database is required")}; var out []N3Diff
 	for _,e:=range expected { var got N3Key
-		err:=db.QueryRowContext(ctx,`SELECT account_id,key_ref,quota,groups,revoked FROM cutover_n3_keys WHERE source_instance=$1 AND key_ref=$2`,e.SourceInstance,e.KeyRef).Scan(&got.AccountID,&got.KeyRef,&got.Quota,&got.Groups,&got.Revoked)
+		err:=db.QueryRowContext(ctx,`SELECT account_id,key_ref,quota,groups,revoked,expires_at,models,credential_kind FROM cutover_n3_keys WHERE source_instance=$1 AND key_ref=$2`,e.SourceInstance,e.KeyRef).Scan(&got.AccountID,&got.KeyRef,&got.Quota,&got.Groups,&got.Revoked,&got.ExpiresAt,&got.Models,&got.CredentialKind)
 		if errors.Is(err,sql.ErrNoRows){out=append(out,N3Diff{e.AccountID,"key","missing"});continue}; if err!=nil{return nil,err}
-		if got.AccountID!=e.AccountID { out=append(out,N3Diff{e.AccountID,"ownership","mismatch"}) }; if got.Quota!=e.Quota { out=append(out,N3Diff{e.AccountID,"quota","mismatch"}) }; if got.Groups!=e.Groups { out=append(out,N3Diff{e.AccountID,"groups","mismatch"}) }; if got.Revoked!=e.Revoked { out=append(out,N3Diff{e.AccountID,"revoked","mismatch"}) }
+		if got.AccountID!=e.AccountID { out=append(out,N3Diff{e.AccountID,"ownership","mismatch"}) }; if got.Quota!=e.Quota { out=append(out,N3Diff{e.AccountID,"quota","mismatch"}) }; if got.Groups!=e.Groups { out=append(out,N3Diff{e.AccountID,"groups","mismatch"}) }; if got.Revoked!=e.Revoked { out=append(out,N3Diff{e.AccountID,"revoked","mismatch"}) }; if got.ExpiresAt!=e.ExpiresAt {out=append(out,N3Diff{e.AccountID,"expires_at","mismatch"})}; if got.Models!=e.Models {out=append(out,N3Diff{e.AccountID,"models","mismatch"})}; if got.CredentialKind!=e.CredentialKind {out=append(out,N3Diff{e.AccountID,"credential_kind","mismatch"})}
 	}; return out,nil
 }
+
+func ReconcileN3Users(ctx context.Context, db *sql.DB, expected []N3User) ([]N3Diff,error) { var out []N3Diff; for _,e:=range expected { var got N3User; err:=db.QueryRowContext(ctx,`SELECT groups,concurrency,rpm,subscription FROM cutover_n3_users WHERE source_instance=$1 AND account_id=$2`,e.SourceInstance,e.AccountID).Scan(&got.Groups,&got.Concurrency,&got.RPM,&got.Subscription); if errors.Is(err,sql.ErrNoRows){out=append(out,N3Diff{e.AccountID,"user","missing"});continue};if err!=nil{return nil,err};if got.Groups!=e.Groups{out=append(out,N3Diff{e.AccountID,"groups","mismatch"})};if got.Concurrency!=e.Concurrency{out=append(out,N3Diff{e.AccountID,"concurrency","mismatch"})};if got.RPM!=e.RPM{out=append(out,N3Diff{e.AccountID,"rpm","mismatch"})};if got.Subscription!=e.Subscription{out=append(out,N3Diff{e.AccountID,"subscription","mismatch"})} };return out,nil }
 
 func CompleteWriterHandoff(ctx context.Context, db *sql.DB, source string, diffs []N3Diff) error { if len(diffs)>0{return errors.New("reconciliation differences block writer handoff")}; r,err:=db.ExecContext(ctx,`UPDATE cutover_writer_handoff SET handed_off=true WHERE source_instance=$1 AND frozen=true AND handed_off=false`,source);if err!=nil{return err}; n,_:=r.RowsAffected();if n!=1{return errors.New("writer handoff unavailable")};return nil }
