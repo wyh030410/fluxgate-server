@@ -159,6 +159,12 @@
   // 每个模型的基础价（美元额度，未乘分组倍率）
   const numberOrNull = (value) => (value === null || value === undefined || value === '' || !isFinite(+value) ? null : +value)
   // This status comes only from the backend; names and prices are not evidence.
+  function priceSourceDescription(status) {
+    if (status === 'explicit') return '已定价'
+    if (status === 'fallback') return '未定价：本站未设常规售价，特定账户设置下仍可能收费。'
+    return '未知：暂无法确认本站售价。'
+  }
+
   const pricingConfigStatus = (value) => ['explicit', 'fallback', 'unknown'].includes(value) ? value : 'unknown'
 
   function basePrice(m) {
@@ -1166,6 +1172,7 @@
       if (items.length < 1) return this.closeCompare()
       const money = (v) => (v == null || !isFinite(v) ? null : v)
       const rows = [
+        ['站内价格状态', (x) => ({ text: priceSourceDescription(x.m.pricingConfigStatus) })],
         ['计费方式', (x) => ({ text: x.m.base.dynamic ? '动态计费' : x.p.perCall != null ? '按次计费' : '按量计费' })],
         ['渠道倍率', (x) => ({ v: x.c.ratio, text: '×' + +x.c.ratio.toFixed(3) }), 'low'],
         ['输入 / 1M', (x) => ({ v: money(x.p.input), text: x.p.input != null ? this.money(x.p.input) : null }), 'low'],
@@ -1742,7 +1749,7 @@
       const official = officialFor(this.official && this.official.models, m.name)
       const prices =
         status !== 'explicit'
-          ? `<div><dt>站内价</dt><dd>${status === 'fallback' ? '未定价' : '未知'}<small>/ 待后端确认</small></dd></div>${official ? `<div><dt>官方参考（基础档）</dt><dd>${this.usdMoney(official.input)}<small>/ 1M 输入；缓存${official.cache == null ? '暂无可比官方价' : '有参考'}</small></dd></div>` : '<div><dt>官方参考</dt><dd>暂无可比官方价</dd></div>'}`
+          ? `<div><dt>站内价</dt><dd style="white-space:normal">${priceSourceDescription(status)}</dd></div>${official ? `<div><dt>官方参考（基础档）</dt><dd>${this.usdMoney(official.input)}<small>/ 1M 输入；缓存${official.cache == null ? '暂无可比官方价' : '有参考'}</small></dd></div>` : '<div><dt>官方参考</dt><dd>暂无可比官方价</dd></div>'}`
           : perRequest
           ? `<div><dt>按次计费</dt><dd>${this.usdMoney(p.perCall)}<small>/ 次</small></dd></div>`
           : `<div><dt>输入</dt><dd>${this.usdMoney(p.input)}<small>/ 1M</small></dd></div>
@@ -1831,6 +1838,7 @@
                 <span class="d">${m.base.dynamic ? '动态计费' : m.base.perCall != null ? '按次计费' : '按量计费'}</span>
                 <span class="r"><span class="f">最低</span><br><span class="x" style="font-size:17px">${lowestText}</span></span>
               </button>
+              ${m.pricingConfigStatus === 'explicit' ? '' : `<p class="f">${priceSourceDescription(m.pricingConfigStatus)}</p>`}
               ${
                 open
                   ? `<ul class="tree"><li>

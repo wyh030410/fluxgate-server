@@ -37,6 +37,29 @@ async function run(page, width, phase) {
     assert.equal(await lowest.innerText(), '未定价')
     return
   }
+  await plaza.locator('[data-go][aria-label="其他"]').click()
+  const cases = [
+    ['qa-fallback-37.5', '未定价：本站未设常规售价，特定账户设置下仍可能收费。'],
+    ['qa-expr-invalid', '未知：暂无法确认本站售价。']
+  ]
+  for (const [name, description] of cases) {
+    const entry = plaza.locator('.mc').filter({ hasText: name }).first()
+    if (!await entry.isVisible()) await plaza.locator('button.ch').first().click()
+    assert.ok((await entry.innerText()).includes(description))
+    await entry.locator('[data-pick]').click()
+  }
+  await plaza.locator('[data-cmp-open]').click()
+  const dialog = plaza.locator('[role=dialog]')
+  const cells = dialog.locator('tr').filter({ hasText: '站内价格状态' }).locator('td')
+  assert.deepEqual(await cells.allInnerTexts(), cases.map(([, description]) => description))
+  await dialog.locator('[data-cmp-close]').click()
+  await plaza.locator('[data-view=model]').click()
+  for (const [name, description] of cases) {
+    const row = plaza.locator('[data-open="' + name + '"]').locator('..')
+    assert.ok((await row.innerText()).includes(description))
+  }
+  await plaza.locator('[data-view=channel]').click()
+  await plaza.locator('[data-go][aria-label="DeepSeek"]').click()
   const card = plaza.locator('.mc').filter({ hasText: 'deepseek-v4-flash' }).first()
   if (!await card.isVisible()) await plaza.locator('button.ch').first().click()
   const price = card.locator('.pg dd').filter({ hasText: '1M 输入' })
