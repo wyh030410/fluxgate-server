@@ -39,7 +39,7 @@ type SubscriptionWalletSettlementParams struct {
 }
 
 func SettleSubscriptionWalletRequest(p SubscriptionWalletSettlementParams) (*WalletSettlementReceipt, error) {
-	if p.UserID <= 0 || p.SubscriptionID <= 0 || p.Due <= 0 || p.SubscriptionPrepaid < 0 || p.SubscriptionPrepaid > int64(p.Due) || strings.TrimSpace(p.RequestID) == "" {
+	if p.UserID <= 0 || p.SubscriptionID <= 0 || p.Due < 0 || p.SubscriptionPrepaid < 0 || strings.TrimSpace(p.RequestID) == "" {
 		return nil, errors.New("invalid subscription settlement")
 	}
 	var out WalletSettlementReceipt
@@ -67,11 +67,18 @@ func SettleSubscriptionWalletRequest(p SubscriptionWalletSettlementParams) (*Wal
 		if sub.AmountTotal <= 0 {
 			remain = int64(p.Due)
 		}
-		// A pre-consumed amount is part of the committed settlement result, but
-		// was already reflected in AmountUsed by the caller's reservation path.
-		// Only the remainder may advance AmountUsed in this transaction.
-		additionalSubCharge := min(int64(p.Due)-p.SubscriptionPrepaid, max(int64(0), remain))
-		subCharge := p.SubscriptionPrepaid + additionalSubCharge
+		// The reservation is already reflected in AmountUsed.  For an
+		// over-reservation, settle the refund here with the durable receipt,
+		// rather than delegating a second non-atomic refund to the caller.
+		additionalSubCharge := int64(0)
+		subCharge := p.SubscriptionPrepaid
+		if p.SubscriptionPrepaid > int64(p.Due) {
+			subCharge = int64(p.Due)
+			additionalSubCharge = subCharge - p.SubscriptionPrepaid
+		} else {
+			additionalSubCharge = min(int64(p.Due)-p.SubscriptionPrepaid, max(int64(0), remain))
+			subCharge = p.SubscriptionPrepaid + additionalSubCharge
+		}
 		due := p.Due - int(subCharge)
 		wallet := 0
 		if p.WalletAuthorized {
@@ -90,7 +97,7 @@ func SettleSubscriptionWalletRequest(p SubscriptionWalletSettlementParams) (*Wal
 			readCommittedReceipt = true
 			return nil
 		}
-		if additionalSubCharge > 0 {
+		if additionalSubCharge != 0 {
 			if err := tx.Model(&sub).Update("amount_used", gorm.Expr("amount_used + ?", additionalSubCharge)).Error; err != nil {
 				return err
 			}

@@ -53,7 +53,10 @@ func (s *BillingSession) Settle(actualQuota int) error {
 		return nil
 	}
 	delta := actualQuota - s.preConsumedQuota
-	if delta == 0 {
+	// A subscription reservation is already a customer charge, but it still
+	// needs the durable receipt used by logs and aggregate counters.  Returning
+	// early here made an exact post-consume look like a zero-charge request.
+	if delta == 0 && s.funding.Source() != BillingSourceSubscription {
 		s.settled = true
 		return nil
 	}
@@ -62,7 +65,7 @@ func (s *BillingSession) Settle(actualQuota int) error {
 	// The optional consent only applies when a subscription has insufficient
 	// post-consume quota and a future wallet fallback is selected.
 	subscriptionReceipt := false
-	if delta > 0 && s.funding.Source() == BillingSourceSubscription {
+	if s.funding.Source() == BillingSourceSubscription {
 		subscription, ok := s.funding.(*SubscriptionFunding)
 		if !ok || subscription.subscriptionId <= 0 || s.relayInfo.RequestId == "" {
 			return errors.New("subscription settlement is missing a stable request or subscription id")
