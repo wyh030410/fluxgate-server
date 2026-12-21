@@ -68,7 +68,7 @@ func GetCacheTokenUsageTotal(startTime int64, endTime int64) (CacheTokenUsageTot
 		Select("COALESCE(sum(cache_token_denominator), 0) as token_used, COALESCE(sum(cache_read_tokens), 0) as cache_read_tokens, COALESCE(min(cache_token_stats_version), 0) as version")
 	query = applyRankingQuotaTimeRange(query, startTime, endTime)
 	err := query.Scan(&total).Error
-	total.Reliable = total.Version == 1 && total.TokenUsed >= total.CacheReadTokens
+	total.Reliable = total.Version == CacheTokenStatsVersionNormalizedInput && total.TokenUsed >= total.CacheReadTokens
 	return total, err
 }
 
@@ -83,7 +83,7 @@ func GetCacheTokenUsageByAccount(startTime int64, endTime int64) ([]CacheTokenUs
 	query = applyRankingQuotaTimeRange(query, startTime, endTime)
 	err := query.Find(&rows).Error
 	for i := range rows {
-		rows[i].Reliable = rows[i].Version == 1 && rows[i].TokenUsed >= rows[i].CacheReadTokens
+		rows[i].Reliable = rows[i].Version == CacheTokenStatsVersionNormalizedInput && rows[i].TokenUsed >= rows[i].CacheReadTokens
 	}
 	return rows, err
 }

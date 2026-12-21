@@ -9,6 +9,10 @@ import (
 	"gorm.io/gorm"
 )
 
+// CacheTokenStatsVersionNormalizedInput excludes output tokens. Version 1
+// included an unrecoverable prompt-plus-completion denominator.
+const CacheTokenStatsVersionNormalizedInput = 2
+
 // QuotaData 柱状图数据
 type QuotaData struct {
 	Id                     int    `json:"id"`
@@ -81,7 +85,7 @@ func logQuotaDataCache(quotaData *QuotaData) {
 		cachedQuotaData.CacheReadTokens += quotaData.CacheReadTokens
 		cachedQuotaData.CacheCreationTokens += quotaData.CacheCreationTokens
 		cachedQuotaData.CacheTokenDenominator += quotaData.CacheTokenDenominator
-		if cachedQuotaData.CacheTokenStatsVersion != 1 || quotaData.CacheTokenStatsVersion != 1 {
+		if cachedQuotaData.CacheTokenStatsVersion != CacheTokenStatsVersionNormalizedInput || quotaData.CacheTokenStatsVersion != CacheTokenStatsVersionNormalizedInput {
 			cachedQuotaData.CacheTokenStatsVersion = 0
 		}
 		quotaData = cachedQuotaData
@@ -153,7 +157,7 @@ func increaseQuotaData(quotaData *QuotaData) {
 			"cache_read_tokens":         gorm.Expr("cache_read_tokens + ?", quotaData.CacheReadTokens),
 			"cache_creation_tokens":     gorm.Expr("cache_creation_tokens + ?", quotaData.CacheCreationTokens),
 			"cache_token_denominator":   gorm.Expr("cache_token_denominator + ?", quotaData.CacheTokenDenominator),
-			"cache_token_stats_version": gorm.Expr("CASE WHEN cache_token_stats_version = 1 AND ? = 1 THEN 1 ELSE 0 END", quotaData.CacheTokenStatsVersion),
+			"cache_token_stats_version": gorm.Expr("CASE WHEN cache_token_stats_version = ? AND ? = ? THEN ? ELSE 0 END", CacheTokenStatsVersionNormalizedInput, quotaData.CacheTokenStatsVersion, CacheTokenStatsVersionNormalizedInput, CacheTokenStatsVersionNormalizedInput),
 		}).Error
 	if err != nil {
 		common.SysLog(common.LogText("increaseQuotaData error: %s", err))

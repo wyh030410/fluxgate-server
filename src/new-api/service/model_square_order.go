@@ -75,7 +75,7 @@ func GetPublicCacheTokenStats(now time.Time) (PublicCacheTokenStats, error) {
 	for _, account := range accounts {
 		total.TokenUsed += account.TokenUsed
 		total.CacheReadTokens += account.CacheReadTokens
-		if account.Version != 1 {
+		if account.Version != model.CacheTokenStatsVersionNormalizedInput {
 			total.Reliable = false
 		}
 		if account.UserID > 0 && account.TokenUsed > 0 {
@@ -87,7 +87,7 @@ func GetPublicCacheTokenStats(now time.Time) (PublicCacheTokenStats, error) {
 	if len(accounts) > 0 && total.TokenUsed >= total.CacheReadTokens {
 		allV1 := true
 		for _, account := range accounts {
-			if account.Version != 1 {
+			if account.Version != model.CacheTokenStatsVersionNormalizedInput {
 				allV1 = false
 				break
 			}

@@ -445,7 +445,7 @@ func RecordConsumeLog(c *gin.Context, userId int, params RecordConsumeLogParams)
 			CacheReadTokens:        int64(cacheReadTokens),
 			CacheCreationTokens:    int64(cacheCreationTokens),
 			CacheTokenDenominator:  int64(denominator),
-			CacheTokenStatsVersion: 1,
+			CacheTokenStatsVersion: CacheTokenStatsVersionNormalizedInput,
 			UseGroup:               params.Group,
 			TokenID:                params.TokenId,
 			ChannelID:              params.ChannelId,
