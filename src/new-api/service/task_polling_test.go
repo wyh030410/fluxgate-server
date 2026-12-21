@@ -3,6 +3,7 @@ package service
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -788,6 +789,61 @@ func TestRunTaskPollingOnceRecoversPendingTerminalUsageExactlyOnce(t *testing.T)
 	require.False(t, persisted.PrivateData.TerminalUsagePending)
 	require.Nil(t, persisted.PrivateData.TerminalUsage)
 	var receipts, rows int64
+	require.NoError(t, model.DB.Model(&model.TaskUsageDelivery{}).Count(&receipts).Error)
+	require.NoError(t, model.DB.Model(&model.QuotaData{}).Count(&rows).Error)
+	require.EqualValues(t, 1, receipts)
+	require.EqualValues(t, 1, rows)
+}
+
+func TestTerminalTransitionPersistsRecoverySnapshotBeforeEvidenceDelivery(t *testing.T) {
+	truncate(t)
+	previousDataExport := common.DataExportEnabled
+	common.DataExportEnabled = true
+	t.Cleanup(func() { common.DataExportEnabled = previousDataExport })
+
+	const channelID = 811
+	seedTaskPollingChannel(t, channelID, true)
+	task := seedPollingTask(t, channelID, "terminal-pending-atomic", "upstream-terminal-pending-atomic")
+
+	callback := "test:fail-terminal-usage-delivery"
+	callbackRemoved := false
+	require.NoError(t, model.DB.Callback().Create().Before("gorm:create").Register(callback, func(tx *gorm.DB) {
+		if tx.Statement.Schema != nil && tx.Statement.Schema.Table == "task_usage_deliveries" {
+			tx.AddError(errors.New("injected terminal evidence failure"))
+		}
+	}))
+	t.Cleanup(func() {
+		if !callbackRemoved {
+			_ = model.DB.Callback().Create().Remove(callback)
+		}
+	})
+
+	adaptor := &scriptedPollingAdaptor{parse: &relaycommon.TaskInfo{Status: string(model.TaskStatusSuccess), Url: "https://cdn.example.com/result.mp4"}}
+	channel := &model.Channel{Id: channelID, Type: constant.ChannelTypeKling, Name: "poll", Key: "sk-test", Status: common.ChannelStatusEnabled}
+	require.NoError(t, updateVideoSingleTask(context.Background(), adaptor, channel, task.GetUpstreamTaskID(), map[string]*model.Task{task.GetUpstreamTaskID(): task}))
+
+	var pending model.Task
+	require.NoError(t, model.DB.First(&pending, task.ID).Error)
+	require.Equal(t, model.TaskStatus(model.TaskStatusSuccess), pending.Status)
+	require.True(t, pending.PrivateData.TerminalUsagePending)
+	require.NotNil(t, pending.PrivateData.TerminalUsage)
+	var receipts, rows int64
+	require.NoError(t, model.DB.Model(&model.TaskUsageDelivery{}).Count(&receipts).Error)
+	require.NoError(t, model.DB.Model(&model.QuotaData{}).Count(&rows).Error)
+	require.Zero(t, receipts)
+	require.Zero(t, rows)
+
+	require.NoError(t, model.DB.Callback().Create().Remove(callback))
+	callbackRemoved = true
+	previousFactory := GetTaskAdaptorFunc
+	GetTaskAdaptorFunc = func(constant.TaskPlatform) TaskPollingAdaptor { return &taskPollingFetchAdaptor{} }
+	t.Cleanup(func() { GetTaskAdaptorFunc = previousFactory })
+	RunTaskPollingOnce(context.Background(), nil)
+	RunTaskPollingOnce(context.Background(), nil)
+
+	require.NoError(t, model.DB.First(&pending, task.ID).Error)
+	require.False(t, pending.PrivateData.TerminalUsagePending)
+	require.Nil(t, pending.PrivateData.TerminalUsage)
 	require.NoError(t, model.DB.Model(&model.TaskUsageDelivery{}).Count(&receipts).Error)
 	require.NoError(t, model.DB.Model(&model.QuotaData{}).Count(&rows).Error)
 	require.EqualValues(t, 1, receipts)

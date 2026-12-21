@@ -462,6 +462,9 @@ func pollTaskBatch(ctx context.Context, adaptor BatchTaskPollingAdaptor, channel
 
 		isDone := task.Status == model.TaskStatusSuccess || task.Status == model.TaskStatusFailure
 		terminalTransition := isDone && snap.Status != task.Status
+		if terminalTransition {
+			prepareTerminalTaskUsagePending(task, &responseItem.TaskInfo)
+		}
 		won, updateErr := task.UpdateWithStatus(snap.Status)
 		if updateErr != nil {
 			common.SysLog(common.LogText("UpdateSunoTask task error: %s", updateErr.Error()))
@@ -701,6 +704,7 @@ func updateVideoSingleTask(ctx context.Context, adaptor TaskPollingAdaptor, ch *
 
 	isDone := task.Status == model.TaskStatusSuccess || task.Status == model.TaskStatusFailure
 	if isDone && snap.Status != task.Status {
+		prepareTerminalTaskUsagePending(task, taskResult)
 		won, err := task.UpdateWithStatus(snap.Status)
 		if err != nil {
 			logger.LogError(ctx, common.LogText("UpdateWithStatus failed for task %s: %s", task.TaskID, err.Error()))
@@ -851,6 +855,13 @@ func recordTerminalTaskUsage(ctx context.Context, task *model.Task, result *rela
 	if !common.DataExportEnabled || task == nil || result == nil || task.ID == 0 {
 		return false
 	}
+	// New polling transitions persist the terminal snapshot together with the
+	// status CAS.  Never clear that marker outside the delivery transaction:
+	// after a crash or a delivery error polling can replay it without calling
+	// the upstream or billing paths again.
+	if task.PrivateData.TerminalUsagePending && task.PrivateData.TerminalUsage != nil {
+		return DeliverPendingTerminalUsage(task)
+	}
 	params := terminalTaskUsageParams(task, result)
 	if err := model.DeliverTaskUsage(params); err != nil {
 		logger.LogError(ctx, common.LogText("failed to persist task usage delivery for task %s: %s", task.TaskID, err.Error()))
@@ -865,6 +876,19 @@ func recordTerminalTaskUsage(ctx context.Context, task *model.Task, result *rela
 		return false
 	}
 	return true
+}
+
+// prepareTerminalTaskUsagePending attaches the minimal terminal result before
+// the status CAS. UpdateWithStatus persists Task.PrivateData in that same SQL
+// update, so a committed terminal task can always be recovered if delivery is
+// interrupted before evidence and receipt are written.
+func prepareTerminalTaskUsagePending(task *model.Task, result *relaycommon.TaskInfo) {
+	if task == nil || result == nil || task.ID == 0 {
+		return
+	}
+	snapshot := *result
+	task.PrivateData.TerminalUsagePending = true
+	task.PrivateData.TerminalUsage = &snapshot
 }
 
 // DeliverPendingTerminalUsage commits a persisted terminal snapshot and clears
@@ -1007,6 +1031,7 @@ func failTaskFromPoll(ctx context.Context, adaptor TaskPollingAdaptor, task *mod
 		task.FinishTime = now
 	}
 	task.FailReason = reason
+	prepareTerminalTaskUsagePending(task, relaycommon.FailTaskInfo(reason))
 	won, err := task.UpdateWithStatus(fromStatus)
 	if err != nil {
 		return err
