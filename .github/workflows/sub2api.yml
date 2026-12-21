@@ -1,0 +1,36 @@
+name: sub2api cutover
+
+on:
+  pull_request:
+    paths:
+      - 'src/sub2api/**'
+      - 'tools/sub2api-cutover/**'
+      - '.github/workflows/sub2api.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'src/sub2api/**'
+      - 'tools/sub2api-cutover/**'
+      - '.github/workflows/sub2api.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  migrated-key-gateway:
+    name: migrated key gateway auth
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: src/sub2api/backend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.4'
+          cache-dependency-path: src/sub2api/backend/go.sum
+      - name: Verify focused gateway authentication regression
+        env:
+          GOWORK: 'off'
+        run: go test -count=1 ./internal/server/middleware -run 'TestAPIKeyAuth(PreservesMigratedLegacyKeyStatus|RevokedLegacyKeyStaysRejectedAfterRollback)'

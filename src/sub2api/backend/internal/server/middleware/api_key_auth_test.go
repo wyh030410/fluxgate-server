@@ -138,7 +138,13 @@ func TestAPIKeyAuthPreservesMigratedLegacyKeyStatus(t *testing.T) {
 		clone.User = &userClone
 		return &clone, nil
 	}}
-	router := newAuthTestRouter(service.NewAPIKeyService(repo, nil, nil, nil, nil, nil, &config.Config{}), nil, &config.Config{})
+	router := gin.New()
+	router.Use(gin.HandlerFunc(NewAPIKeyAuthMiddleware(service.NewAPIKeyService(repo, nil, nil, nil, nil, nil, &config.Config{}), nil, &config.Config{})))
+	upstreamCalls := 0
+	router.POST("/v1/messages", func(c *gin.Context) {
+		upstreamCalls++
+		c.Status(http.StatusOK)
+	})
 
 	for key, wantStatus := range map[string]int{
 		"fixture-migrated-active-key":   http.StatusOK,
@@ -146,11 +152,12 @@ func TestAPIKeyAuthPreservesMigratedLegacyKeyStatus(t *testing.T) {
 		"fixture-migrated-exhausted-key": http.StatusTooManyRequests,
 	} {
 		w := httptest.NewRecorder()
-		req := httptest.NewRequest(http.MethodGet, "/t", nil)
+		req := httptest.NewRequest(http.MethodPost, "/v1/messages", nil)
 		req.Header.Set("x-api-key", key)
 		router.ServeHTTP(w, req)
 		require.Equal(t, wantStatus, w.Code, key)
 	}
+	require.Equal(t, 1, upstreamCalls, "exhausted and disabled keys must not reach the simulated upstream")
 }
 
 func TestAPIKeyAuthRevokedLegacyKeyStaysRejectedAfterRollback(t *testing.T) {
@@ -168,12 +175,16 @@ func TestAPIKeyAuthRevokedLegacyKeyStaysRejectedAfterRollback(t *testing.T) {
 		clone.User = &userClone
 		return &clone, nil
 	}}
-	router := newAuthTestRouter(service.NewAPIKeyService(repo, nil, nil, nil, nil, nil, &config.Config{}), nil, &config.Config{})
+	router := gin.New()
+	router.Use(gin.HandlerFunc(NewAPIKeyAuthMiddleware(service.NewAPIKeyService(repo, nil, nil, nil, nil, nil, &config.Config{}), nil, &config.Config{})))
+	upstreamCalls := 0
+	router.POST("/v1/messages", func(c *gin.Context) { upstreamCalls++; c.Status(http.StatusOK) })
 	w := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/t", nil)
+	req := httptest.NewRequest(http.MethodPost, "/v1/messages", nil)
 	req.Header.Set("x-api-key", apiKey.Key)
 	router.ServeHTTP(w, req)
 	require.Equal(t, http.StatusUnauthorized, w.Code)
+	require.Zero(t, upstreamCalls)
 }
 
 func TestSimpleModeBypassesQuotaCheck(t *testing.T) {
