@@ -824,6 +824,12 @@ func executeTaskSubmissionWith(
 		if immediate.Status == model.TaskStatusFailure {
 			task.FailReason = immediate.Reason
 		}
+		if immediate.Status == model.TaskStatusSuccess || immediate.Status == model.TaskStatusFailure {
+			// Keep the terminal facts until their once-only evidence receipt is
+			// committed. This is private persisted state, never a client payload.
+			task.PrivateData.TerminalUsagePending = true
+			task.PrivateData.TerminalUsage = immediate
+		}
 		if immediate.Url != "" {
 			task.PrivateData.ResultURL = immediate.Url
 		} else if immediate.Status == model.TaskStatusSuccess {
@@ -862,9 +868,10 @@ func executeTaskSubmissionWith(
 	requestplugin.TaskCreated(c)
 	if immediateTerminal {
 		// Immediate task plugins do not enter the polling loop, so persist the
-		// same once-only cache-evidence receipt here.  Billing and the consume
-		// log remain below on their existing path.
-		service.RecordTerminalTaskUsage(c, task, result.Immediate)
+		// same once-only cache-evidence receipt through the polling recovery
+		// entry point. Billing and the consume log remain below on their
+		// existing path. The helper keeps the marker when export is disabled.
+		service.DeliverPendingTerminalUsage(task)
 		// Reported once settled, whatever the settlement did.
 		defer requestplugin.ReportTask(task)
 	}

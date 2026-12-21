@@ -173,6 +173,16 @@ func RunTaskPollingOnce(ctx context.Context, report func(processed, total int)) 
 
 	common.SysLog(common.LogText("task progress polling started"))
 	sweepTimedOutTasks(ctx)
+	if !common.DataExportEnabled {
+		// Do not query recovery state while export is disabled: the public
+		// aggregate remains unavailable until durable delivery is enabled.
+	} else if pending, err := model.GetPendingTerminalUsageTasks(constant.TaskQueryLimit); err != nil {
+		logger.LogError(ctx, common.LogText("load pending terminal usage: %s", err.Error()))
+	} else {
+		for _, task := range pending {
+			DeliverPendingTerminalUsage(task)
+		}
+	}
 	allTasks := model.GetAllUnFinishSyncTasks(constant.TaskQueryLimit)
 	summary.UnfinishedTasks = len(allTasks)
 	platformTask := make(map[constant.TaskPlatform][]*model.Task)
@@ -831,6 +841,29 @@ func recordTerminalTaskUsage(ctx context.Context, task *model.Task, result *rela
 	if !common.DataExportEnabled || task == nil || result == nil || task.ID == 0 {
 		return false
 	}
+	params := terminalTaskUsageParams(task, result)
+	if err := model.DeliverTaskUsage(params); err != nil {
+		logger.LogError(ctx, common.LogText("failed to persist task usage delivery for task %s: %s", task.TaskID, err.Error()))
+		return false
+	}
+	return true
+}
+
+// DeliverPendingTerminalUsage commits a persisted terminal snapshot and clears
+// its recovery marker in the same transaction. Callers must retain the marker
+// when data export is disabled so a later polling pass can deliver it.
+func DeliverPendingTerminalUsage(task *model.Task) bool {
+	if !common.DataExportEnabled || task == nil || task.ID == 0 || task.PrivateData.TerminalUsage == nil {
+		return false
+	}
+	if err := model.DeliverPendingTerminalUsage(task.ID, terminalTaskUsageParams(task, task.PrivateData.TerminalUsage)); err != nil {
+		logger.LogError(context.Background(), common.LogText("deliver pending terminal usage for task %s: %s", task.TaskID, err.Error()))
+		return false
+	}
+	return true
+}
+
+func terminalTaskUsageParams(task *model.Task, result *relaycommon.TaskInfo) model.TaskUsageDeliveryParams {
 	params := model.TaskUsageDeliveryParams{
 		LogicalTaskID:     strconv.FormatInt(task.ID, 10),
 		CacheEvidenceOnly: true,
@@ -860,11 +893,7 @@ func recordTerminalTaskUsage(ctx context.Context, task *model.Task, result *rela
 		// must not be confused with missing or contradictory evidence.
 		params.CacheTokenStatsVersion = model.CacheTokenStatsVersionNormalizedInput
 	}
-	if err := model.DeliverTaskUsage(params); err != nil {
-		logger.LogError(ctx, common.LogText("failed to persist task usage delivery for task %s: %s", task.TaskID, err.Error()))
-		return false
-	}
-	return true
+	return params
 }
 
 // RecordTerminalTaskUsage makes the durable, once-only terminal evidence

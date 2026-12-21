@@ -106,3 +106,23 @@ func DeliverTaskUsageTx(tx *gorm.DB, params TaskUsageDeliveryParams) error {
 	}
 	return nil
 }
+
+// DeliverPendingTerminalUsage atomically commits a pending terminal task's
+// receipt/evidence and clears its private recovery marker.
+func DeliverPendingTerminalUsage(taskID int64, params TaskUsageDeliveryParams) error {
+	return DB.Transaction(func(tx *gorm.DB) error {
+		var task Task
+		if err := tx.First(&task, taskID).Error; err != nil {
+			return err
+		}
+		if !task.PrivateData.TerminalUsagePending {
+			return nil
+		}
+		if err := DeliverTaskUsageTx(tx, params); err != nil {
+			return err
+		}
+		task.PrivateData.TerminalUsagePending = false
+		task.PrivateData.TerminalUsage = nil
+		return tx.Model(&Task{}).Where("id = ?", task.ID).Update("private_data", task.PrivateData).Error
+	})
+}

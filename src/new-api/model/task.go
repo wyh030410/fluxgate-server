@@ -141,6 +141,23 @@ type TaskPrivateData struct {
 	// RequestPlugins is set when a request plugin instance may report the
 	// task: the task reports once, at its final state.
 	RequestPlugins *TaskRequestPlugins `json:"request_plugins,omitempty"`
+	// TerminalUsagePending preserves an immediate terminal result when its
+	// durable cache-evidence receipt could not be written.  A later poller may
+	// replay this snapshot without contacting the upstream again.
+	TerminalUsagePending bool                  `json:"terminal_usage_pending,omitempty"`
+	TerminalUsage        *commonRelay.TaskInfo `json:"terminal_usage,omitempty"`
+}
+
+// GetPendingTerminalUsageTasks returns terminal tasks whose durable usage
+// receipt was not committed before the process stopped.
+func GetPendingTerminalUsageTasks(limit int) ([]*Task, error) {
+	var tasks []*Task
+	if limit <= 0 {
+		limit = 100
+	}
+	err := DB.Where("status IN ?", []TaskStatus{TaskStatusSuccess, TaskStatusFailure}).
+		Where("private_data LIKE ?", "%\"terminal_usage_pending\":true%").Limit(limit).Find(&tasks).Error
+	return tasks, err
 }
 
 // TaskRequestPlugins is what the report of a task needs from its
