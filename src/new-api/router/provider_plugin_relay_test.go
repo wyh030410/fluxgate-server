@@ -210,7 +210,20 @@ func (h *relayHarness) post(t *testing.T, path, body string) relayOutcome {
 	return h.send(t, path, "application/json", body)
 }
 
+func (h *relayHarness) postWithoutGlobalIdle(t *testing.T, path, body string) relayOutcome {
+	t.Helper()
+	return h.sendWithoutGlobalIdle(t, path, "application/json", body)
+}
+
 func (h *relayHarness) send(t *testing.T, path, contentType, body string) relayOutcome {
+	return h.sendWithIdle(t, path, contentType, body, true)
+}
+
+func (h *relayHarness) sendWithoutGlobalIdle(t *testing.T, path, contentType, body string) relayOutcome {
+	return h.sendWithIdle(t, path, contentType, body, false)
+}
+
+func (h *relayHarness) sendWithIdle(t *testing.T, path, contentType, body string, globalIdle bool) relayOutcome {
 	t.Helper()
 	var before model.Token
 	require.NoError(t, model.DB.First(&before, h.tokenID).Error)
@@ -227,7 +240,9 @@ func (h *relayHarness) send(t *testing.T, path, contentType, body string) relayO
 	defer response.Body.Close()
 	received, err := io.ReadAll(response.Body)
 	require.NoError(t, err)
-	h.waitIdle(t)
+	if globalIdle {
+		h.waitIdle(t)
+	}
 
 	outcome := relayOutcome{status: response.StatusCode, header: response.Header, body: string(received)}
 	var after model.Token

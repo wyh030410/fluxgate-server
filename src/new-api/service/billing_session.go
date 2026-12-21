@@ -64,7 +64,7 @@ func (s *BillingSession) Settle(actualQuota int) error {
 	// must always reconcile, including trusted and input-only reservations.
 	// The optional consent only applies when a subscription has insufficient
 	// post-consume quota and a future wallet fallback is selected.
-	subscriptionReceipt := false
+	receiptSettlement := false
 	if s.funding.Source() == BillingSourceSubscription {
 		subscription, ok := s.funding.(*SubscriptionFunding)
 		if !ok || subscription.subscriptionId <= 0 || s.relayInfo.RequestId == "" {
@@ -84,7 +84,7 @@ func (s *BillingSession) Settle(actualQuota int) error {
 		s.settlementReceipt = receipt
 		s.underchargeAbsorbed = receipt.Outstanding > 0
 		s.fundingSettled = true
-		subscriptionReceipt = true
+		receiptSettlement = true
 	}
 	// 1) 调整资金来源（仅在尚未提交时执行，防止重复调用）
 	if !s.fundingSettled {
@@ -93,6 +93,7 @@ func (s *BillingSession) Settle(actualQuota int) error {
 			s.settlementReceipt, err = model.SettleWalletRequest(s.relayInfo.UserId, s.relayInfo.RequestId, delta)
 			if err == nil {
 				s.underchargeAbsorbed = s.settlementReceipt.Outstanding > 0
+				receiptSettlement = true
 			}
 		} else {
 			err = s.funding.Settle(delta)
@@ -108,7 +109,7 @@ func (s *BillingSession) Settle(actualQuota int) error {
 	// reservation has already touched the token; only apply the difference to
 	// the durable receipt's total customer charge.
 	tokenDelta := delta
-	if subscriptionReceipt {
+	if receiptSettlement {
 		tokenDelta = int(s.settlementReceipt.Charged) - s.tokenConsumed
 	}
 	var tokenErr error
@@ -125,9 +126,9 @@ func (s *BillingSession) Settle(actualQuota int) error {
 		}
 	}
 	// 3) 更新 relayInfo 上的订阅 PostDelta（用于日志）
-	if s.funding.Source() == BillingSourceSubscription && !subscriptionReceipt {
+	if s.funding.Source() == BillingSourceSubscription && !receiptSettlement {
 		s.relayInfo.SubscriptionPostDelta += int64(delta)
-	} else if subscriptionReceipt {
+	} else if receiptSettlement {
 		s.relayInfo.SubscriptionPostDelta += s.settlementReceipt.SubscriptionCharged - s.settlementReceipt.SubscriptionPrepaid
 	}
 	s.settled = true
