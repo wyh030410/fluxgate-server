@@ -14,6 +14,7 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	perfmetrics "github.com/QuantumNous/new-api/pkg/perf_metrics"
 	"github.com/QuantumNous/new-api/relaykit/dto"
+	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/config"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
@@ -24,6 +25,51 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 )
+
+func TestPricingAnonymousCacheStatsPublicContract(t *testing.T) {
+	db := setupModelListControllerTestDB(t)
+	require.NoError(t, db.AutoMigrate(&model.QuotaData{}))
+	previousExport := common.DataExportEnabled
+	previousSetting := *operation_setting.GetPublicCacheTokenStatsSetting()
+	common.DataExportEnabled = true
+	*operation_setting.GetPublicCacheTokenStatsSetting() = operation_setting.PublicCacheTokenStatsSetting{MinAccounts: 10, MaxAccountContributionPercent: 25}
+	service.InvalidatePublicCacheTokenStatsCache()
+	t.Cleanup(func() {
+		common.DataExportEnabled = previousExport
+		*operation_setting.GetPublicCacheTokenStatsSetting() = previousSetting
+		service.InvalidatePublicCacheTokenStatsCache()
+	})
+	asOf := time.Now().UTC().Truncate(time.Hour)
+	// A legacy/unknown record and a too-small reliable population must project
+	// exactly the same anonymous state for one closed UTC window.
+	for _, row := range []model.QuotaData{{UserID: 1, CreatedAt: asOf.Add(-time.Hour).Unix()}, {UserID: 2, CreatedAt: asOf.Add(-time.Hour).Unix(), CacheTokenDenominator: 100, CacheReadTokens: 25, CacheTokenStatsVersion: 1}} {
+		require.NoError(t, db.Create(&row).Error)
+	}
+	call := func() map[string]any {
+		recorder := httptest.NewRecorder()
+		ctx, _ := gin.CreateTestContext(recorder)
+		ctx.Request = httptest.NewRequest(http.MethodGet, "/api/pricing", nil)
+		GetPricing(ctx)
+		require.Equal(t, http.StatusOK, recorder.Code)
+		var payload map[string]any
+		require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &payload))
+		return payload["cache_token_stats"].(map[string]any)
+	}
+	unknown := call()
+	service.InvalidatePublicCacheTokenStatsCache()
+	require.NoError(t, db.Exec("DELETE FROM quota_data").Error)
+	for id := 1; id <= 9; id++ {
+		require.NoError(t, db.Create(&model.QuotaData{UserID: id, CreatedAt: asOf.Add(-time.Hour).Unix(), CacheTokenDenominator: 100, CacheReadTokens: 25, CacheTokenStatsVersion: 1}).Error)
+	}
+	tooSmall := call()
+	assert.Equal(t, unknown, tooSmall)
+	assert.Equal(t, map[string]any{"available": false, "as_of": float64(asOf.Unix()), "cache_read_token_rate": nil}, tooSmall)
+
+	service.InvalidatePublicCacheTokenStatsCache()
+	require.NoError(t, db.Create(&model.QuotaData{UserID: 10, CreatedAt: asOf.Add(-time.Hour).Unix(), CacheTokenDenominator: 100, CacheReadTokens: 25, CacheTokenStatsVersion: 1}).Error)
+	available := call()
+	assert.Equal(t, map[string]any{"available": true, "as_of": float64(asOf.Unix()), "cache_read_token_rate": 0.25}, available)
+}
 
 type listModelsResponse struct {
 	Success bool               `json:"success"`

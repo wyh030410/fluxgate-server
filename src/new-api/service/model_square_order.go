@@ -71,6 +71,7 @@ func GetPublicCacheTokenStats(now time.Time) (PublicCacheTokenStats, error) {
 	}
 	var total model.CacheTokenUsageTotal
 	positiveAccounts := make([]model.CacheTokenUsageByAccount, 0, len(accounts))
+	invalidAccount := false
 	for _, account := range accounts {
 		total.TokenUsed += account.TokenUsed
 		total.CacheReadTokens += account.CacheReadTokens
@@ -79,6 +80,8 @@ func GetPublicCacheTokenStats(now time.Time) (PublicCacheTokenStats, error) {
 		}
 		if account.UserID > 0 && account.TokenUsed > 0 {
 			positiveAccounts = append(positiveAccounts, account)
+		} else if account.UserID <= 0 && account.TokenUsed > 0 {
+			invalidAccount = true
 		}
 	}
 	if len(accounts) > 0 && total.TokenUsed >= total.CacheReadTokens {
@@ -91,7 +94,7 @@ func GetPublicCacheTokenStats(now time.Time) (PublicCacheTokenStats, error) {
 		}
 		total.Reliable = allV1
 	}
-	if !total.Reliable || total.TokenUsed <= 0 || len(positiveAccounts) < setting.MinAccounts || !accountsMeetPublicCacheTokenStatsPolicy(positiveAccounts, total.TokenUsed, setting.MaxAccountContributionPercent) {
+	if invalidAccount || !total.Reliable || total.TokenUsed <= 0 || len(positiveAccounts) < setting.MinAccounts || !accountsMeetPublicCacheTokenStatsPolicy(positiveAccounts, total.TokenUsed, setting.MaxAccountContributionPercent) {
 		stats.Available = false
 		publicCacheTokenStatsCache.stats = stats
 		publicCacheTokenStatsCache.expiresAt = now.Add(publicCacheTokenStatsTTL)

@@ -4,8 +4,37 @@ import (
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 )
+
+func TestCacheTokenStatsMixedBucketIsolatedAcrossWriteOrder(t *testing.T) {
+	previousDB := DB
+	for _, order := range [][]QuotaDataLogParams{
+		{{UserID: 7, ModelName: "m", CreatedAt: 3601, CacheTokenDenominator: 200, CacheReadTokens: 30, CacheTokenStatsVersion: 1}, {UserID: 7, ModelName: "m", CreatedAt: 3602}},
+		{{UserID: 7, ModelName: "m", CreatedAt: 3602}, {UserID: 7, ModelName: "m", CreatedAt: 3601, CacheTokenDenominator: 200, CacheReadTokens: 30, CacheTokenStatsVersion: 1}},
+	} {
+		db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+		require.NoError(t, err)
+		require.NoError(t, db.AutoMigrate(&QuotaData{}))
+		DB = db
+		CacheQuotaDataLock.Lock()
+		CacheQuotaData = make(map[string]*QuotaData)
+		CacheQuotaDataLock.Unlock()
+		for _, params := range order {
+			LogQuotaData(params)
+		}
+		SaveQuotaDataCache()
+		total, err := GetCacheTokenUsageTotal(3600, 7200)
+		require.NoError(t, err)
+		require.False(t, total.Reliable)
+		sqlDB, err := db.DB()
+		require.NoError(t, err)
+		require.NoError(t, sqlDB.Close())
+	}
+	DB = previousDB
+}
 
 func TestRecordTaskBillingLogVersionsOnlyTrustedUsage(t *testing.T) {
 	truncateTables(t)
