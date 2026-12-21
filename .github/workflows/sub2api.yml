@@ -33,4 +33,13 @@ jobs:
       - name: Verify focused gateway authentication regression
         env:
           GOWORK: 'off'
-        run: go test -count=1 ./internal/server/middleware -run 'TestAPIKeyAuth(PreservesMigratedLegacyKeyStatus|RevokedLegacyKeyStaysRejectedAfterRollback)'
+        run: |
+          set -o pipefail
+          go test -tags=unit -count=1 -json ./internal/server/middleware -run 'TestAPIKeyAuth(PreservesMigratedLegacyKeyStatus|RevokedLegacyKeyStaysRejectedAfterRollback)' | tee test.json
+          for name in \
+            'TestAPIKeyAuthPreservesMigratedLegacyKeyStatus/fixture-migrated-active-key' \
+            'TestAPIKeyAuthPreservesMigratedLegacyKeyStatus/fixture-migrated-exhausted-key' \
+            'TestAPIKeyAuthPreservesMigratedLegacyKeyStatus/fixture-migrated-disabled-key' \
+            'TestAPIKeyAuthRevokedLegacyKeyStaysRejectedAfterRollback'; do
+            jq -e --arg name "$name" 'select(.Action == "pass" and .Package == "github.com/Wei-Shaw/sub2api/internal/server/middleware" and .Test == $name) | true' test.json >/dev/null
+          done

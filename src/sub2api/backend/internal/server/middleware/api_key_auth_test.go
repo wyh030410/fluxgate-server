@@ -151,11 +151,13 @@ func TestAPIKeyAuthPreservesMigratedLegacyKeyStatus(t *testing.T) {
 		"fixture-migrated-disabled-key": http.StatusUnauthorized,
 		"fixture-migrated-exhausted-key": http.StatusTooManyRequests,
 	} {
-		w := httptest.NewRecorder()
-		req := httptest.NewRequest(http.MethodPost, "/v1/messages", nil)
-		req.Header.Set("x-api-key", key)
-		router.ServeHTTP(w, req)
-		require.Equal(t, wantStatus, w.Code, key)
+		t.Run(key, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodPost, "/v1/messages", nil)
+			req.Header.Set("x-api-key", key)
+			router.ServeHTTP(w, req)
+			require.Equal(t, wantStatus, w.Code)
+		})
 	}
 	require.Equal(t, 1, upstreamCalls, "exhausted and disabled keys must not reach the simulated upstream")
 }
