@@ -7,7 +7,7 @@ const window = {}; let Widget
 vm.runInNewContext(readFileSync(new URL('../../web/plaza/plaza.js', import.meta.url), 'utf8'), { window, document: {}, HTMLElement: class {}, localStorage: { getItem: () => null }, customElements: { get() {}, define(_, c) { Widget = c } } })
 const { normalize } = window.ModelPlaza
 const raw = (states) => ({ vendors: [{ id: 1, name: 'Fixture' }], group_ratio: { default: 1 }, data: states.map(([name, status, ratio]) => ({ model_name: name, vendor_id: 1, model_ratio: ratio, completion_ratio: 1, pricing_config_status: status, enable_groups: ['default'] })) })
-const view = (models) => Object.assign(Object.create(Widget.prototype), { vendors: normalize(raw(models)), perf: new Map(), official: { models: {} }, site: {}, cfg: { channels: {}, cards: {}, custom: [], order: {} }, filters: new Set(), q: '', all: false, sort: 'default', filterOpen: false, _pairs: new Map(), _reg: new Map(), picks: new Map(), editing: false, chOverride: () => ({}) })
+const view = (models) => Object.assign(Object.create(Widget.prototype), { vendors: normalize(raw(models)), perf: new Map(), official: { models: {} }, site: {}, getAttribute: () => null, hasAttribute: () => false, cfg: { channels: {}, cards: {}, custom: [], order: {} }, filters: new Set(), q: '', all: false, sort: 'default', filterOpen: false, _pairs: new Map(), _reg: new Map(), picks: new Map(), editing: false, chOverride: () => ({}) })
 
 test('model view never renders fallback or unknown rates as a lowest price', () => {
   for (const states of [ [['unknown', 'unknown', 37.5]], [['fallback', 'fallback', 37.5]], [['unknown', undefined, 37.5]], [['fallback', 'fallback', 37.5], ['explicit', 'explicit', 0]], [['fallback', 'fallback', 37.5], ['same-value-explicit', 'explicit', 37.5]] ]) {
