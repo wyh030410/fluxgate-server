@@ -87,7 +87,7 @@ func TestBuildModelSquareOrder(t *testing.T) {
 	sqlDB, err := database.DB()
 	require.NoError(t, err)
 	sqlDB.SetMaxOpenConns(1)
-	require.NoError(t, database.AutoMigrate(&model.QuotaData{}))
+	require.NoError(t, database.AutoMigrate(&model.QuotaData{}, &model.Task{}))
 	previousDB := model.DB
 	previousOrder := *operation_setting.GetModelSquareSetting()
 	previousDataExport := common.DataExportEnabled
@@ -187,7 +187,7 @@ func TestGetPublicCacheTokenStats(t *testing.T) {
 	sqlDB, err := database.DB()
 	require.NoError(t, err)
 	sqlDB.SetMaxOpenConns(1)
-	require.NoError(t, database.AutoMigrate(&model.QuotaData{}))
+	require.NoError(t, database.AutoMigrate(&model.QuotaData{}, &model.Task{}))
 	previousDB := model.DB
 	previousDataExport := common.DataExportEnabled
 	previousSetting := *operation_setting.GetPublicCacheTokenStatsSetting()
@@ -221,7 +221,7 @@ func TestGetPublicCacheTokenStats(t *testing.T) {
 func TestGetPublicCacheTokenStatsDisablingExportBypassesHotCache(t *testing.T) {
 	database, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, database.AutoMigrate(&model.QuotaData{}))
+	require.NoError(t, database.AutoMigrate(&model.QuotaData{}, &model.Task{}))
 	previousDB, previousExport := model.DB, common.DataExportEnabled
 	previousSetting := *operation_setting.GetPublicCacheTokenStatsSetting()
 	model.DB, common.DataExportEnabled = database, true
@@ -253,7 +253,7 @@ func TestGetPublicCacheTokenStatsDisablingExportBypassesHotCache(t *testing.T) {
 func TestGetPublicCacheTokenStatsUsesCompleteUTCHours(t *testing.T) {
 	database, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, database.AutoMigrate(&model.QuotaData{}))
+	require.NoError(t, database.AutoMigrate(&model.QuotaData{}, &model.Task{}))
 	previousDB, previousExport := model.DB, common.DataExportEnabled
 	previousSetting := *operation_setting.GetPublicCacheTokenStatsSetting()
 	model.DB, common.DataExportEnabled = database, true
@@ -286,7 +286,7 @@ func TestGetPublicCacheTokenStatsUsesCompleteUTCHours(t *testing.T) {
 func TestGetPublicCacheTokenStatsUnknownExpiresOnlyAfterSevenDayWindow(t *testing.T) {
 	database, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, database.AutoMigrate(&model.QuotaData{}))
+	require.NoError(t, database.AutoMigrate(&model.QuotaData{}, &model.Task{}))
 	previousDB, previousExport := model.DB, common.DataExportEnabled
 	previousSetting := *operation_setting.GetPublicCacheTokenStatsSetting()
 	model.DB, common.DataExportEnabled = database, true
@@ -422,7 +422,7 @@ func TestGetPublicCacheTokenStatsConcurrentTTLRefreshRunsOneQuerySet(t *testing.
 func TestGetPublicCacheTokenStatsRequiresDiverseAccountsAndRefreshesOnConfigChange(t *testing.T) {
 	database, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, database.AutoMigrate(&model.QuotaData{}))
+	require.NoError(t, database.AutoMigrate(&model.QuotaData{}, &model.Task{}))
 	previousDB, previousExport := model.DB, common.DataExportEnabled
 	previousSetting := *operation_setting.GetPublicCacheTokenStatsSetting()
 	model.DB, common.DataExportEnabled = database, true
