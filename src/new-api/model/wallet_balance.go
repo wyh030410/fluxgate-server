@@ -40,6 +40,21 @@ type WalletLedgerIsolationMode struct {
 	Enabled bool
 }
 
+// WalletBusinessReceipt is the server-side audit and idempotency receipt for
+// explicit-isolation business writes.  The client key is scoped by operator
+// and operation and is never used as the provenance credential itself.
+type WalletBusinessReceipt struct {
+	ID               int    `gorm:"primaryKey"`
+	OperatorID       int    `gorm:"uniqueIndex:idx_wallet_business_key,priority:1"`
+	Operation        string `gorm:"type:varchar(32);uniqueIndex:idx_wallet_business_key,priority:2"`
+	IdempotencyKey   string `gorm:"type:varchar(191);uniqueIndex:idx_wallet_business_key,priority:3"`
+	UserID           int    `gorm:"index;not null"`
+	Quota            int    `gorm:"not null"`
+	Reason           string `gorm:"type:varchar(255)"`
+	SourceCredential string `gorm:"type:varchar(255);uniqueIndex"`
+	CreatedAt        int64  `gorm:"autoCreateTime"`
+}
+
 // WalletCreditReceipt is an immutable, idempotency credential for a known
 // wallet credit.  Credential is globally unique because payment providers and
 // administrator tools must not credit the same event twice.
@@ -121,7 +136,7 @@ func PrepareWalletLedgerIsolation(db *gorm.DB) error {
 	if db == nil {
 		return errors.New("wallet ledger database is nil")
 	}
-	return db.AutoMigrate(&WalletBalance{}, &WalletCreditReceipt{}, &WalletDebitReceipt{}, &WalletBalanceMigrationBatch{}, &WalletBalanceMigrationEvidence{}, &WalletLedgerIsolationMode{})
+	return db.AutoMigrate(&WalletBalance{}, &WalletCreditReceipt{}, &WalletDebitReceipt{}, &WalletBalanceMigrationBatch{}, &WalletBalanceMigrationEvidence{}, &WalletLedgerIsolationMode{}, &WalletBusinessReceipt{})
 }
 
 // EnableWalletLedgerIsolation is intentionally explicit and intended only for
