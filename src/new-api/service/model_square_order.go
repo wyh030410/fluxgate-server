@@ -26,12 +26,9 @@ type ModelSquareOrder struct {
 // The denominator is all recorded prompt-plus-completion tokens, because that
 // is the stable aggregate retained in quota_data across every supported DB.
 type PublicCacheTokenStats struct {
-	Available          bool    `json:"available"`
-	WindowSeconds      int64   `json:"window_seconds"`
-	TokenDenominator   string  `json:"token_denominator"`
-	TotalTokens        int64   `json:"total_tokens"`
-	CacheReadTokens    int64   `json:"cache_read_tokens"`
-	CacheReadTokenRate float64 `json:"cache_read_token_rate"`
+	Available          bool     `json:"available"`
+	AsOf               int64    `json:"as_of"`
+	CacheReadTokenRate *float64 `json:"cache_read_token_rate"`
 }
 
 const publicCacheTokenWindow = 7 * 24 * time.Hour
@@ -41,9 +38,8 @@ const publicCacheTokenWindow = 7 * 24 * time.Hour
 // rather than a misleading all-zero rate.
 func GetPublicCacheTokenStats(now time.Time) (PublicCacheTokenStats, error) {
 	stats := PublicCacheTokenStats{
-		Available:        common.DataExportEnabled,
-		WindowSeconds:    int64(publicCacheTokenWindow / time.Second),
-		TokenDenominator: "prompt_plus_completion_tokens",
+		Available: common.DataExportEnabled,
+		AsOf:      now.Unix(),
 	}
 	if !stats.Available {
 		return stats, nil
@@ -52,11 +48,12 @@ func GetPublicCacheTokenStats(now time.Time) (PublicCacheTokenStats, error) {
 	if err != nil {
 		return stats, err
 	}
-	stats.TotalTokens = total.TokenUsed
-	stats.CacheReadTokens = total.CacheReadTokens
-	if stats.TotalTokens > 0 {
-		stats.CacheReadTokenRate = float64(stats.CacheReadTokens) / float64(stats.TotalTokens)
+	if !total.Reliable || total.TokenUsed == 0 {
+		stats.Available = false
+		return stats, nil
 	}
+	rate := float64(total.CacheReadTokens) / float64(total.TokenUsed)
+	stats.CacheReadTokenRate = &rate
 	return stats, nil
 }
 

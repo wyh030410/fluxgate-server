@@ -134,8 +134,7 @@ func TestGetPublicCacheTokenStats(t *testing.T) {
 	stats, err := GetPublicCacheTokenStats(now)
 	require.NoError(t, err)
 	assert.False(t, stats.Available)
-	assert.Equal(t, int64(7*24*60*60), stats.WindowSeconds)
-	assert.Equal(t, "prompt_plus_completion_tokens", stats.TokenDenominator)
+	assert.Nil(t, stats.CacheReadTokenRate)
 
 	common.DataExportEnabled = true
 	require.NoError(t, database.Create([]model.QuotaData{
@@ -145,8 +144,6 @@ func TestGetPublicCacheTokenStats(t *testing.T) {
 	}).Error)
 	stats, err = GetPublicCacheTokenStats(now)
 	require.NoError(t, err)
-	assert.True(t, stats.Available)
-	assert.Equal(t, int64(400), stats.TotalTokens)
-	assert.Equal(t, int64(100), stats.CacheReadTokens)
-	assert.Equal(t, 0.25, stats.CacheReadTokenRate)
+	assert.False(t, stats.Available, "legacy rows have no reliable denominator")
+	assert.Nil(t, stats.CacheReadTokenRate)
 }

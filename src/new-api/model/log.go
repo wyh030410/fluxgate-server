@@ -425,19 +425,29 @@ func RecordConsumeLog(c *gin.Context, userId int, params RecordConsumeLogParams)
 			// Do not add the 5m/1h breakdown again or infer tokens from prices.
 			cacheCreationTokens, _ = other.public["cache_write_tokens"].(int)
 		}
+		denominator := params.PromptTokens + params.CompletionTokens
+		usageSemantic := ""
+		if other != nil {
+			usageSemantic, _ = other.public["usage_semantic"].(string)
+		}
+		if usageSemantic == "anthropic" {
+			denominator += cacheReadTokens + cacheCreationTokens
+		}
 		LogQuotaData(QuotaDataLogParams{
-			UserID:              userId,
-			Username:            username,
-			ModelName:           params.ModelName,
-			Quota:               params.Quota,
-			CreatedAt:           createdAt,
-			TokenUsed:           params.PromptTokens + params.CompletionTokens,
-			CacheReadTokens:     int64(cacheReadTokens),
-			CacheCreationTokens: int64(cacheCreationTokens),
-			UseGroup:            params.Group,
-			TokenID:             params.TokenId,
-			ChannelID:           params.ChannelId,
-			NodeName:            common.NodeName,
+			UserID:                 userId,
+			Username:               username,
+			ModelName:              params.ModelName,
+			Quota:                  params.Quota,
+			CreatedAt:              createdAt,
+			TokenUsed:              params.PromptTokens + params.CompletionTokens,
+			CacheReadTokens:        int64(cacheReadTokens),
+			CacheCreationTokens:    int64(cacheCreationTokens),
+			CacheTokenDenominator:  int64(denominator),
+			CacheTokenStatsVersion: 1,
+			UseGroup:               params.Group,
+			TokenID:                params.TokenId,
+			ChannelID:              params.ChannelId,
+			NodeName:               common.NodeName,
 		})
 	}
 }

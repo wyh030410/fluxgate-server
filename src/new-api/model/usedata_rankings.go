@@ -44,6 +44,8 @@ type ModelUsageTotal struct {
 type CacheTokenUsageTotal struct {
 	TokenUsed       int64 `json:"token_used"`
 	CacheReadTokens int64 `json:"cache_read_tokens"`
+	Version         int   `json:"version"`
+	Reliable        bool  `json:"-"`
 }
 
 // GetCacheTokenUsageTotal returns the token-weighted cache-read numerator and
@@ -51,9 +53,10 @@ type CacheTokenUsageTotal struct {
 func GetCacheTokenUsageTotal(startTime int64, endTime int64) (CacheTokenUsageTotal, error) {
 	var total CacheTokenUsageTotal
 	query := DB.Table("quota_data").
-		Select("COALESCE(sum(token_used), 0) as token_used, COALESCE(sum(cache_read_tokens), 0) as cache_read_tokens")
+		Select("COALESCE(sum(cache_token_denominator), 0) as token_used, COALESCE(sum(cache_read_tokens), 0) as cache_read_tokens, COALESCE(min(cache_token_stats_version), 0) as version")
 	query = applyRankingQuotaTimeRange(query, startTime, endTime)
 	err := query.Scan(&total).Error
+	total.Reliable = total.Version == 1 && total.TokenUsed >= total.CacheReadTokens
 	return total, err
 }
 
