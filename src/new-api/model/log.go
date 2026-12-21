@@ -351,6 +351,10 @@ type WalletSettlement struct {
 	UnderchargeAbsorbed bool
 	RequestID           string
 	QuotaPerUSD         float64
+	SubscriptionCharged int64
+	WalletCharged       int
+	Outstanding         int
+	WalletAuthorized    bool
 }
 
 func (s WalletSettlement) WriteTo(other *LogOther) {
@@ -359,6 +363,12 @@ func (s WalletSettlement) WriteTo(other *LogOther) {
 	other.SetPublic("settlement_difference_quota", s.Difference)
 	other.SetPublic("settlement_funding_source", s.Source)
 	other.SetPublic("settlement_undercharge_absorbed", s.UnderchargeAbsorbed)
+	if s.Source == "subscription" {
+		other.SetPublic("settlement_subscription_charged_quota", s.SubscriptionCharged)
+		other.SetPublic("settlement_wallet_charged_quota", s.WalletCharged)
+		other.SetPublic("settlement_outstanding_quota", s.Outstanding)
+		other.SetPublic("settlement_wallet_authorized", s.WalletAuthorized)
+	}
 	if s.RequestID != "" {
 		other.SetPublic("settlement_request_id", s.RequestID)
 	}

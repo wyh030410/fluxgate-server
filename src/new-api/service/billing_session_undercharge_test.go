@@ -1,12 +1,14 @@
 package service
 
 import (
+	"net/http/httptest"
 	"sync"
 	"testing"
 
 	"github.com/QuantumNous/new-api/model"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relaykit/dto"
+	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -65,20 +67,76 @@ func TestBillingSessionUnderchargeSettlementRequiresExplicitWalletConsent(t *tes
 	}
 }
 
-func TestBillingSessionUnderchargeNeverSettlesSubscription(t *testing.T) {
+func TestBillingSessionSubscriptionSettlementRequiresPersistentIdentity(t *testing.T) {
 	funding := &recordingFunding{source: BillingSourceSubscription}
 	session := &BillingSession{
 		relayInfo:        &relaycommon.RelayInfo{UserSetting: dto.UserSetting{}},
 		funding:          funding,
 		preConsumedQuota: 100,
 	}
-	require.NoError(t, session.Settle(150))
+	require.Error(t, session.Settle(150))
 	assert.Empty(t, funding.settles)
 	charged, difference, source, absorbed := session.settlementRecord(150)
-	assert.Equal(t, 100, charged)
+	assert.Equal(t, 150, charged)
 	assert.Equal(t, 50, difference)
 	assert.Equal(t, BillingSourceSubscription, source)
-	assert.True(t, absorbed)
+	assert.False(t, absorbed)
+}
+
+func TestBillingSessionSubscriptionUnderchargePersistsCommittedReceipt(t *testing.T) {
+	truncate(t)
+	const userID = 8_230
+	const subscriptionID = 8_230
+	seedUser(t, userID, 500)
+	seedSubscription(t, subscriptionID, userID, 11, 11)
+	info := &relaycommon.RelayInfo{
+		UserId:       userID,
+		RequestId:    "subscription-due-3320",
+		IsPlayground: true,
+		UserSetting:  dto.UserSetting{},
+	}
+	session := &BillingSession{
+		relayInfo:        info,
+		funding:          &SubscriptionFunding{userId: userID, subscriptionId: subscriptionID, preConsumed: 11},
+		preConsumedQuota: 11,
+	}
+	require.NoError(t, session.Settle(3320))
+	require.NotNil(t, session.settlementReceipt)
+	require.Equal(t, int64(11), session.settlementReceipt.SubscriptionCharged)
+	require.Zero(t, session.settlementReceipt.WalletCharged)
+	require.Equal(t, 3309, session.settlementReceipt.Outstanding)
+	require.True(t, session.underchargeAbsorbed)
+	require.NoError(t, session.Settle(3320), "same process retry must reuse receipt")
+	var receipt model.WalletSettlementReceipt
+	require.NoError(t, model.DB.Where("user_id = ? AND request_id = ?", userID, info.RequestId).First(&receipt).Error)
+	require.Equal(t, 3320, receipt.Due)
+	require.Equal(t, 11, receipt.Charged)
+}
+
+func TestSettleBillingProjectsCommittedSubscriptionReceipt(t *testing.T) {
+	truncate(t)
+	const userID = 8_231
+	const subscriptionID = 8_231
+	seedUser(t, userID, 500)
+	seedSubscription(t, subscriptionID, userID, 11, 11)
+	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	info := &relaycommon.RelayInfo{UserId: userID, RequestId: "subscription-log-3320", IsPlayground: true, BillingSource: BillingSourceSubscription, FinalPreConsumedQuota: 11}
+	session := &BillingSession{
+		relayInfo:        info,
+		funding:          &SubscriptionFunding{userId: userID, subscriptionId: subscriptionID, preConsumed: 11},
+		preConsumedQuota: 11,
+	}
+	info.Billing = session
+	require.NoError(t, SettleBilling(ctx, info, 3320))
+	raw, ok := ctx.Get(model.WalletSettlementKey)
+	require.True(t, ok)
+	settlement, ok := raw.(model.WalletSettlement)
+	require.True(t, ok)
+	require.Equal(t, 11, settlement.Charged)
+	require.Equal(t, int64(11), settlement.SubscriptionCharged)
+	require.Zero(t, settlement.WalletCharged)
+	require.Equal(t, 3309, settlement.Outstanding)
+	assert.True(t, settlement.UnderchargeAbsorbed)
 }
 
 func TestBillingSessionUnderchargeConcurrentSettlementChargesOnce(t *testing.T) {

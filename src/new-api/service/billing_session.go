@@ -38,6 +38,7 @@ type BillingSession struct {
 	settled             bool // Settle 全部完成（资金 + 令牌）
 	refunded            bool // Refund 已调用
 	underchargeAbsorbed bool
+	settlementReceipt   *model.WalletSettlementReceipt
 	lang                string // 请求声明的语言，为空表示未声明
 	mu                  sync.Mutex
 }
@@ -60,10 +61,27 @@ func (s *BillingSession) Settle(actualQuota int) error {
 	// must always reconcile, including trusted and input-only reservations.
 	// The optional consent only applies when a subscription has insufficient
 	// post-consume quota and a future wallet fallback is selected.
-	if delta > 0 && s.funding.Source() == BillingSourceSubscription && !s.relayInfo.UserSetting.ChargeUnderestimatedUsage {
-		s.underchargeAbsorbed = true
-		s.settled = true
-		return nil
+	subscriptionReceipt := false
+	if delta > 0 && s.funding.Source() == BillingSourceSubscription {
+		subscription, ok := s.funding.(*SubscriptionFunding)
+		if !ok || subscription.subscriptionId <= 0 || s.relayInfo.RequestId == "" {
+			return errors.New("subscription settlement is missing a stable request or subscription id")
+		}
+		receipt, err := model.SettleSubscriptionWalletRequest(model.SubscriptionWalletSettlementParams{
+			UserID:              s.relayInfo.UserId,
+			RequestID:           s.relayInfo.RequestId,
+			SubscriptionID:      subscription.subscriptionId,
+			Due:                 actualQuota,
+			SubscriptionPrepaid: subscription.preConsumed + int64(s.extraReserved),
+			WalletAuthorized:    s.relayInfo.UserSetting.ChargeUnderestimatedUsage,
+		})
+		if err != nil {
+			return err
+		}
+		s.settlementReceipt = receipt
+		s.underchargeAbsorbed = receipt.Outstanding > 0
+		s.fundingSettled = true
+		subscriptionReceipt = true
 	}
 	// 1) 调整资金来源（仅在尚未提交时执行，防止重复调用）
 	if !s.fundingSettled {
@@ -93,8 +111,10 @@ func (s *BillingSession) Settle(actualQuota int) error {
 		}
 	}
 	// 3) 更新 relayInfo 上的订阅 PostDelta（用于日志）
-	if s.funding.Source() == BillingSourceSubscription {
+	if s.funding.Source() == BillingSourceSubscription && !subscriptionReceipt {
 		s.relayInfo.SubscriptionPostDelta += int64(delta)
+	} else if subscriptionReceipt {
+		s.relayInfo.SubscriptionPostDelta += s.settlementReceipt.SubscriptionCharged - s.settlementReceipt.SubscriptionPrepaid
 	}
 	s.settled = true
 	return tokenErr
