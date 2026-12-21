@@ -367,19 +367,34 @@ func RefreshDesktopSession(clientID, rawRefresh, ip string) (*DesktopTokenGrant,
 	if !strings.HasPrefix(rawRefresh, desktopRefreshTokenPrefix) {
 		return nil, errDesktopInvalidRefresh
 	}
+	session, err := model.GetDesktopSessionForRefresh(desktopHash(rawRefresh))
+	if errors.Is(err, model.ErrDesktopGrantInvalid) || errors.Is(err, model.ErrDesktopGrantReused) || errors.Is(err, model.ErrDesktopSessionInvalid) {
+		return nil, errDesktopInvalidRefresh
+	}
+	if err != nil {
+		return nil, err
+	}
+	var owner model.User
+	err = model.DB.Select("status").First(&owner, session.UserId).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) || (err == nil && owner.Status != common.UserStatusEnabled) {
+		return nil, errDesktopInvalidRefresh
+	}
+	if err != nil {
+		return nil, err
+	}
 	now := common.GetTimestamp()
 	grant, err := newDesktopTokenPair(now)
 	if err != nil {
 		return nil, err
 	}
-	session, err := model.RotateDesktopSession(desktopHash(rawRefresh), model.DesktopSession{
+	session, err = model.RotateDesktopSession(session, model.DesktopSession{
 		AccessTokenHash:  desktopHash(grant.AccessToken),
 		AccessExpiresAt:  grant.AccessExpiresAt,
 		RefreshTokenHash: desktopHash(grant.RefreshToken),
 		LastRefreshedAt:  now,
 		LastIp:           truncateAuthMetadata(ip, 64),
 	})
-	if errors.Is(err, model.ErrDesktopGrantInvalid) || errors.Is(err, model.ErrDesktopGrantReused) || errors.Is(err, model.ErrDesktopSessionInvalid) {
+	if errors.Is(err, model.ErrDesktopSessionInvalid) {
 		return nil, errDesktopInvalidRefresh
 	}
 	if err != nil {

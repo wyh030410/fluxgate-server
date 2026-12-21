@@ -11,7 +11,7 @@ vm.runInNewContext(readFileSync(new URL('../../web/plaza/plaza.js', import.meta.
   localStorage: { getItem: (key) => key === 'user' ? storedUser : null },
   customElements: { get() {}, define(name, constructor) { widget = constructor } },
 })
-const { basePrice } = window.ModelPlaza
+const { basePrice, normalize, pricingConfigStatus } = window.ModelPlaza
 const dynamic = (billing_expr) => basePrice({ billing_mode: 'tiered_expr', billing_expr, model_ratio: 37.5 })
 const haiku = 'len <= 100000 ? tier("base", (p * 0.20 + c + cr * 0.02 + (cc + cc1h + cc12h) * 0.25) / 7.3) : tier("long", (p + c * 5 + cr * 0.10 + (cc + cc1h + cc12h) * 1.25) / 7.3)'
 const opus = 'tier("base", (p * 8 + c * 40 + cr * 0.40 + (cc + cc1h + cc12h) * 10) / 7.3)'
@@ -46,6 +46,21 @@ test('ordinary ratios, fixed requests and simple expressions', () => {
   assert.equal(dynamic('tier("base", 2e-1 * p + p + c * 20)').input, 1.2)
 })
 
+test('backend pricing status gates public premium without model-name inference', () => {
+  assert.equal(pricingConfigStatus('explicit'), 'explicit')
+  assert.equal(pricingConfigStatus('fallback'), 'fallback')
+  for (const value of [undefined, '', 'invalid']) assert.equal(pricingConfigStatus(value), 'unknown')
+  const models = normalize({ vendors: [{ id: 1, name: 'Fixture' }], group_ratio: { default: 1 }, data: [
+    { model_name: 'explicit-name', vendor_id: 1, model_ratio: 1, completion_ratio: 1, pricing_config_status: 'explicit', enable_groups: ['default'] },
+    { model_name: 'fallback-name', vendor_id: 1, model_ratio: 37.5, pricing_config_status: 'fallback', enable_groups: ['default'] },
+    { model_name: 'unknown-name', vendor_id: 1, model_ratio: 37.5, enable_groups: ['default'] },
+  ] })[0].models
+  const view = { topup: 7.3, fx: 7.3, official: { models: { 'explicit-name': [1, 1], 'fallback-name': [1, 1], 'unknown-name': [1, 1] } } }
+  assert.ok(widget.prototype.compare.call(view, models[0], 1))
+  assert.equal(widget.prototype.compare.call(view, models[1], 1), null)
+  assert.equal(widget.prototype.compare.call(view, models[2], 1), null)
+})
+
 test('public plaza hides key controls on ordinary and group cards for anonymous and signed-in visitors', () => {
   const html = readFileSync(new URL('../../web/models.html', import.meta.url), 'utf8')
   const tag = /<model-plaza\s+([^>]+)>/.exec(html)?.[1] || ''
@@ -78,7 +93,7 @@ test('public plaza hides key controls on ordinary and group cards for anonymous 
 test('model cards show group-scaled USD for every duration and both sides of the boundary', () => {
   const view = Object.create(widget.prototype)
   Object.assign(view, { perf: new Map(), compare: () => null })
-  const render = (base, ratio) => view.modelCard({ name: 'fixture', base, minRatio: ratio, channels: [], endpoints: [], pricing_config_status: 'explicit' }, null)
+  const render = (base, ratio) => view.modelCard({ name: 'fixture', base, pricingConfigStatus: 'explicit', minRatio: ratio, channels: [], endpoints: [] }, null)
   const card = render(dynamic(haiku), 2)
   assert.match(card, /输入 ≤ 100000 tokens/)
   for (const price of ['$0.055', '$0.274', '$0.0055', '$0.068']) assert.ok(card.includes(price), price)

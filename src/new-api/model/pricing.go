@@ -50,10 +50,53 @@ type Pricing struct {
 	BillingUsageSchema     map[string]jsplugin.UsageFieldSchema `json:"billing_usage_schema,omitempty"`
 	BillingUsageExamples   []jsplugin.UsageExample              `json:"billing_usage_examples,omitempty"`
 	PricingVersion         string                               `json:"pricing_version,omitempty"`
+	// PricingConfigStatus identifies the provenance of the effective
+	// model-level price. It deliberately does not expose a value comparison:
+	// an explicit administrator or built-in price can equal the generic
+	// fallback numerically.
+	PricingConfigStatus string `json:"pricing_config_status"`
 	// OrdinaryPricing reports that requests outside the plugin variants still
 	// pay the model-level price: chat requests to a plugin relaying the model,
 	// or requests to ordinary channels.
 	OrdinaryPricing bool `json:"ordinary_pricing,omitempty"`
+}
+
+const (
+	PricingConfigStatusExplicit = "explicit"
+	PricingConfigStatusFallback = "fallback"
+	PricingConfigStatusUnknown  = "unknown"
+)
+
+// pricingConfigStatus reports the source of the price actually selected by
+// the billing settings. It must stay in lockstep with the resolution order in
+// billing_setting and ratio_setting: names and displayed values are not
+// evidence of a configured price.
+func pricingConfigStatus(model string) string {
+	switch billing_setting.GetBillingMode(model) {
+	case billing_setting.BillingModeTieredExpr:
+		expression, ok := billing_setting.GetBillingExpr(model)
+		if !ok || strings.TrimSpace(expression) == "" {
+			return PricingConfigStatusUnknown
+		}
+		if _, err := billingexpr.CompileFromCache(expression); err != nil {
+			return PricingConfigStatusUnknown
+		}
+		// This covers both a saved expression and a built-in expression that
+		// is active after the same precedence checks as billing.
+		return PricingConfigStatusExplicit
+	case billing_setting.BillingModeRatio:
+		if _, configured := ratio_setting.GetModelPrice(model, false); configured {
+			return PricingConfigStatusExplicit
+		}
+		if ratio_setting.HasConfiguredModelRatio(model) {
+			return PricingConfigStatusExplicit
+		}
+		// GetModelRatio exposes 37.5 when no entry exists. That value is a
+		// generic engine fallback, never proof that a model was configured.
+		return PricingConfigStatusFallback
+	default:
+		return PricingConfigStatusUnknown
+	}
 }
 
 type PricingVendor struct {
@@ -367,6 +410,7 @@ func updatePricing() {
 			ModelName:              model,
 			EnableGroup:            groups.Items(),
 			SupportedEndpointTypes: modelSupportEndpointTypes[model],
+			PricingConfigStatus:    pricingConfigStatus(model),
 		}
 
 		// 补充模型元数据（描述、标签、供应商、状态）

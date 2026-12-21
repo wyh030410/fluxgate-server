@@ -158,6 +158,14 @@
 
   // 每个模型的基础价（美元额度，未乘分组倍率）
   const numberOrNull = (value) => (value === null || value === undefined || value === '' || !isFinite(+value) ? null : +value)
+  // This status comes only from the backend; names and prices are not evidence.
+  function priceSourceDescription(status) {
+    if (status === 'explicit') return '已定价'
+    if (status === 'fallback') return '未定价：本站未设常规售价，特定账户设置下仍可能收费。'
+    return '未知：暂无法确认本站售价。'
+  }
+
+  const pricingConfigStatus = (value) => ['explicit', 'fallback', 'unknown'].includes(value) ? value : 'unknown'
 
   function basePrice(m) {
     const tiers = m.billing_mode === 'tiered_expr' ? parseExpr(m.billing_expr) : null
@@ -205,12 +213,7 @@
     }
   }
 
-  // PR40: only an explicit backend status is a Fluxgate selling price. Ratios
-  // in fallback/unknown records may describe routing, but must not become a
-  // public price, lowest-price candidate, or official-price comparison.
-  const pricingState = (m) => m && m.pricing_config_status === 'explicit' ? 'explicit' : m && m.pricing_config_status === 'fallback' ? 'fallback' : 'unknown'
-  const isPriced = (m) => pricingState(m) === 'explicit'
-  const unit = (m, g) => (!isPriced(m) || m.base.perCall != null || Object.hasOwn(m.base, 'perCall') ? Infinity : m.base.input == null ? Infinity : m.base.input * g)
+  const unit = (m, g) => (m.pricingConfigStatus !== 'explicit' || m.base.perCall != null || Object.hasOwn(m.base, 'perCall') ? Infinity : m.base.input == null ? Infinity : m.base.input * g)
 
   function normalize(raw, labels = {}) {
     const vendorNames = new Map((raw.vendors || []).map((v) => [v.id, v.name]))
@@ -227,7 +230,7 @@
         name: m.model_name,
         vendor: vname,
         base: basePrice(m),
-        pricing_config_status: pricingState(m),
+        pricingConfigStatus: pricingConfigStatus(m.pricing_config_status),
         endpoints: m.supported_endpoint_types || [],
         groups
       }
@@ -507,14 +510,16 @@
   .mc .badges{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;align-items:center}
   .bill{font-size:12px;color:hsl(36 80% 40%)}
   .bill.flat{color:var(--ink3)}
-  .pg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px 10px;margin-top:10px}
+  .pg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px;margin-top:10px}
   .pg dt{font-size:12px;color:var(--ink3)}
   .pg dd{margin:0;font-family:var(--mono);font-size:15px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
-  .pg dd small{font-weight:400;font-size:10.5px;color:var(--ink3);margin-left:2px}
+  .pg dd small{font-weight:400;font-size:10.5px;color:var(--ink3);margin-left:2px;white-space:normal;overflow-wrap:anywhere}
   .pg>div{min-width:0}
   .off{margin-top:8px;font-size:11.5px;color:var(--ink3);font-variant-numeric:tabular-nums;line-height:1.6}
   .off s{text-decoration-color:var(--ink3)}
   .tiers{margin-top:4px;font-size:11.5px;color:var(--ink3);font-family:var(--mono)}
+  .tiers::after{content:"仅列基础档比较；缓存是否纳入以官方参考字段为准";display:block;margin-top:3px}
+  @media(max-width:560px){.pg{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px}.pg dt{line-height:1.35}.pg dd{white-space:normal;overflow-wrap:anywhere;line-height:1.35}.pg dd small{display:block;margin-left:0}.tiers{overflow-wrap:anywhere}}
   .mc .ep{display:flex;gap:4px;flex-wrap:wrap}
   .mc .ep span{font-family:var(--mono);font-size:9.5px;letter-spacing:.06em;color:var(--ink3);border:1px solid var(--line);border-radius:4px;padding:0 5px}
   .perf{display:grid;grid-template-columns:minmax(0,1.6fr) auto auto;gap:4px 18px;align-items:end;margin-top:auto;padding-top:12px;border-top:1px solid var(--line)}
@@ -1160,13 +1165,14 @@
         k,
         m,
         c,
-        p: scale(m.base, c.ratio),
+        p: m.pricingConfigStatus === 'explicit' ? scale(m.base, c.ratio) : {},
         cmp: this.compare(m, c.ratio),
         perf: this.perf.get(m.name)
       }))
       if (items.length < 1) return this.closeCompare()
       const money = (v) => (v == null || !isFinite(v) ? null : v)
       const rows = [
+        ['站内价格状态', (x) => ({ text: priceSourceDescription(x.m.pricingConfigStatus) })],
         ['计费方式', (x) => ({ text: x.m.base.dynamic ? '动态计费' : x.p.perCall != null ? '按次计费' : '按量计费' })],
         ['渠道倍率', (x) => ({ v: x.c.ratio, text: '×' + +x.c.ratio.toFixed(3) }), 'low'],
         ['输入 / 1M', (x) => ({ v: money(x.p.input), text: x.p.input != null ? this.money(x.p.input) : null }), 'low'],
@@ -1244,19 +1250,7 @@
       this.root.innerHTML = `<style>${CSS}</style><div class="state">正在读取模型价格…</div>`
       const attr = (n, d) => this.getAttribute(n) ?? d
       // 公开接口不带登录凭据：跨域部署时 new-api 的 CORS 是通配符，带凭据会被浏览器拒绝
-      const json = async (url) => {
-        if (!url) return null
-        const controller = new AbortController()
-        const timer = setTimeout(() => controller.abort(), 1000)
-        try {
-          const r = await fetch(url, { signal: controller.signal })
-          if (!r.ok) throw new Error('HTTP ' + r.status)
-          return await r.json()
-        } catch (e) {
-          if (e && e.name === 'AbortError') throw new Error('请求超时')
-          throw e
-        } finally { clearTimeout(timer) }
-      }
+      const json = (url) => (url ? fetch(url).then((r) => (r.ok ? r.json() : null)) : Promise.resolve(null))
       const soft = (p) => p.catch(() => null)
       try {
         const officialUrl = attr('official', SCRIPT_SRC ? new URL('official.json', SCRIPT_SRC).href : 'official.json')
@@ -1366,7 +1360,7 @@
 
     /** 和官方比：返回 { input, output, offIn, offOut, realIn, realOut }，算不了返回 null */
     compare(m, g) {
-      if (!isPriced(m)) return null
+      if (m.pricingConfigStatus !== 'explicit') return null
       const p = scale(m.base, g)
       if (p.input == null || p.output == null || !this.topup || !this.fx) return null
       const off = officialFor(this.official && this.official.models, m.name)
@@ -1749,14 +1743,15 @@
     modelCard(m, c, opts = {}) {
       const g = c ? c.ratio : m.minRatio
       const p = scale(m.base, g)
-      const priceState = pricingState(m)
       const perRequest = Object.hasOwn(m.base, 'perCall')
       const cmp = this.compare(m, g)
       const perf = this.perf.get(m.name)
-      const prices = priceState !== 'explicit'
-        ? `<div><dt>本站价格</dt><dd>${priceState === 'fallback' ? '未定价' : '未知'}</dd></div>`
-        :
-        perRequest
+      const status = m.pricingConfigStatus || 'unknown'
+      const official = officialFor(this.official && this.official.models, m.name)
+      const prices =
+        status !== 'explicit'
+          ? `<div><dt>站内价</dt><dd style="white-space:normal">${priceSourceDescription(status)}</dd></div>${official ? `<div><dt>官方参考（基础档）</dt><dd>${this.usdMoney(official.input)}<small>/ 1M 输入；缓存${official.cache == null ? '暂无可比官方价' : '有参考'}</small></dd></div>` : '<div><dt>官方参考</dt><dd>暂无可比官方价</dd></div>'}`
+          : perRequest
           ? `<div><dt>按次计费</dt><dd>${this.usdMoney(p.perCall)}<small>/ 次</small></dd></div>`
           : `<div><dt>输入</dt><dd>${this.usdMoney(p.input)}<small>/ 1M</small></dd></div>
              <div><dt>输出</dt><dd>${this.usdMoney(p.output)}<small>/ 1M</small></dd></div>
@@ -1765,7 +1760,7 @@
              ${[['缓存写入（1 小时）', p.cacheWrite1h], ['缓存写入（12 小时）', p.cacheWrite12h]]
                .filter(([, rate]) => rate != null)
                .map(([label, rate]) => `<div><dt>${label}</dt><dd>${this.usdMoney(rate)}<small>/ 1M</small></dd></div>`).join('')}`
-      const tiers = m.base.tiers && m.base.tiers.length > 1
+      const tiers = status === 'explicit' && m.base.tiers && m.base.tiers.length > 1
         ? `<div class="tiers">${m.base.tiers
             .slice(1)
             .map((t) => {
@@ -1779,8 +1774,7 @@
         : ''
       const off = cmp
         ? `<div class="off"><s>¥${num(cmp.offIn)}</s> → ¥${num(cmp.realIn)} / 1M 输入${cmp.off.output ? ` · 输出 <s>¥${num(cmp.offOut)}</s> → ¥${num(cmp.realOut)}` : ''}</div>`
-        : ''
-      const referenceNote = priceState === 'explicit' && !cmp ? '<div class="off">无同口径官方参考价；本站售价保留，未计算比较。</div>' : ''
+        : status === 'explicit' ? '<div class="off">暂无可比官方价（仅比较基础档；缓存未参与比较）</div>' : ''
       const series = perf ? perf.series.slice(-24) : []
       const perfHtml = perf
         ? `<div class="perf">
@@ -1804,12 +1798,12 @@
       return `<div class="mc ${c && this.picks.has(key) ? 'picked' : ''} ${meta.featured ? 'featured' : ''} ${meta.hidden ? 'is-hidden' : ''}">
         ${ed ? `<div class="mtools">${tool('card-feature', meta.featured ? '★ 取消推荐' : '☆ 推荐')}${meta.note || this._noteOpen === key ? '' : tool('card-note', '✎ 备注')}${tool('card-hide', meta.hidden ? '◉ 显示' : '◌ 隐藏')}${opts.via && opts.via.custom ? tool('card-remove', '✕ 移出分组') : ''}${meta.hidden ? '<span class="hid-label">已隐藏</span>' : ''}</div>` : ''}
         <div class="hd"><div class="n">${meta.featured ? '<span class="star">★ 推荐</span>' : ''}${esc(m.name)}<span class="v">${esc(m.vendor)}${m.endpoints.length ? ' · ' + m.endpoints.map(esc).join(', ') : ''}</span></div>
-          ${c ? this.keyButton(c.id, m.name) + (isPriced(m) ? this.pickButton(m, c) : '') : ''}<button class="copy" data-copy="${esc(m.name)}" aria-label="复制模型名">${COPY_ICON}</button></div>
+          ${c ? this.keyButton(c.id, m.name) + this.pickButton(m, c) : ''}<button class="copy" data-copy="${esc(m.name)}" aria-label="复制模型名">${COPY_ICON}</button></div>
         ${ed ? this.editableText(meta.desc || '', 'card.desc', key, '一句话介绍这个模型（可选）', 'div', 'mdesc') : meta.desc ? `<div class="mdesc">${esc(meta.desc)}</div>` : ''}
         <div class="badges"><span class="bill ${m.base.dynamic ? '' : 'flat'}">${m.base.dynamic ? '动态／阶梯计费' : perRequest ? '按次计费' : '按量计费'}</span>${c ? `<span class="count">倍率 ×${num(c.ratio)}</span>` : ''}${this.saveBadge(cmp)}${groupLine}${via}</div>
         ${showNote ? `<div class="note">${PIN_ICON}${ed ? this.editableText(meta.note || '', 'card.note', key, '写一条备注，会显示给客户', 'span', 'note-text') : `<span>${esc(meta.note)}</span>`}</div>` : ''}
         <dl class="pg">${prices}</dl>
-        ${tiers}${off}${referenceNote}
+        ${tiers}${off}
         ${opts.noPerf ? '' : perfHtml}
       </div>`
     }
@@ -1828,22 +1822,24 @@
         <ul class="tree">${models
           .map((m) => {
             const open = m.name === this.openKey
-            const priced = (isPriced(m) ? m.channels : [])
+            const priced = (m.pricingConfigStatus === 'explicit' ? m.channels : [])
               .filter((c) => {
                 const mc = view(c)
                 return mc && mc.items.some((it) => it.m === m) && this.passFilters(mc, cheapest)
               })
-              .map((c) => ({ c, p: scale(m.base, c.ratio), cmp: this.compare(m, c.ratio) }))
+              .map((c) => ({ c, p: m.pricingConfigStatus === 'explicit' ? scale(m.base, c.ratio) : {}, cmp: this.compare(m, c.ratio) }))
               .sort((a, b) => (a.p.input ?? a.p.perCall) - (b.p.input ?? b.p.perCall))
             const best = priced[0]
+            const lowestText = best ? this.money(best.p.input ?? best.p.perCall) : m.pricingConfigStatus === 'fallback' ? '未定价' : '未知'
             const max = Math.max(...priced.map((x) => x.p.input ?? x.p.perCall)) || 1
             const perf = this.perf.get(m.name)
             return `<li class="${open ? 'open' : ''}">
               <button class="ch" data-open="${esc(m.name)}" aria-expanded="${open}">
                 <span class="t"><strong style="font-family:var(--mono);font-size:15px">${esc(m.name)}</strong>${best && best.cmp ? this.saveBadge(best.cmp, '最高') : ''}<span class="count">${m.channels.length} 渠道${perf && perf.success != null ? ` · 成功率 ${num(perf.success)}%` : ''}</span></span>
                 <span class="d">${m.base.dynamic ? '动态计费' : m.base.perCall != null ? '按次计费' : '按量计费'}</span>
-                <span class="r"><span class="f">${pricingState(m) === 'explicit' ? '最低' : '本站价格'}</span><br><span class="x" style="font-size:17px">${pricingState(m) === 'fallback' ? '未定价' : pricingState(m) === 'unknown' ? '未知' : this.money(best && (best.p.input ?? best.p.perCall))}</span></span>
+                <span class="r"><span class="f">最低</span><br><span class="x" style="font-size:17px">${lowestText}</span></span>
               </button>
+              ${m.pricingConfigStatus === 'explicit' ? '' : `<p class="f">${priceSourceDescription(m.pricingConfigStatus)}</p>`}
               ${
                 open
                   ? `<ul class="tree"><li>
@@ -2134,5 +2130,5 @@
   }
 
   if (!customElements.get('model-plaza')) customElements.define('model-plaza', ModelPlaza)
-  window.ModelPlaza = { version: VERSION, normalize, parseExpr, basePrice, officialFor, normalizePerf }
+  window.ModelPlaza = { version: VERSION, normalize, parseExpr, basePrice, officialFor, normalizePerf, pricingConfigStatus }
 })()
