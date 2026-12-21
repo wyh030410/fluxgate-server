@@ -59,6 +59,30 @@ test("local assets referenced by web/*.html exist in web/", () => {
   assert.deepEqual(missing, []);
 });
 
+test("public model page uses the pricing configuration and documents unknown data", () => {
+  const models = readFileSync(path.join(WEB, "models.html"), "utf8");
+  const tag = /<model-plaza\s+([^>]+)>/.exec(models)?.[1] || "";
+  assert.match(tag, /\bapi="\/api\/pricing"/);
+  assert.match(tag, /\bofficial="\/plaza\/official\.json"/);
+  assert.match(tag, /\bno-key\b/);
+  assert.match(tag, /\bno-perf\b/);
+  assert.doesNotMatch(tag, /data-key-open/);
+  assert.doesNotMatch(models, /href="\/keys"/);
+  assert.doesNotMatch(models, /FLUXGATE_CATALOG|function render\(\)/);
+  assert.match(models, /<section class="how">/);
+  assert.doesNotMatch(models, /<section class="how reveal">/);
+  assert.match(models, /https:\/\/fluxgate\.tech\/v1/);
+  assert.match(models, /5 分钟.*1 小时/);
+  assert.match(models, /暂无数据/);
+  assert.match(models, /GET \/v1\/models/);
+});
+
+test("documentation contains no unresolved public host placeholder", () => {
+  const docs = readFileSync(path.join(WEB, "docs.html"), "utf8");
+  assert.doesNotMatch(docs, /YOUR-DOMAIN/);
+  assert.match(docs, /https:\/\/fluxgate\.tech\/v1/);
+});
+
 const REPO = path.resolve(WEB, "..");
 
 test("the console's phone breakpoint matches fg-nav.js", () => {
