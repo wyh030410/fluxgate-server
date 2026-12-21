@@ -504,7 +504,7 @@
   .mc .badges{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;align-items:center}
   .bill{font-size:12px;color:hsl(36 80% 40%)}
   .bill.flat{color:var(--ink3)}
-  .pg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px 10px;margin-top:10px}
+  .pg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px;margin-top:10px}
   .pg dt{font-size:12px;color:var(--ink3)}
   .pg dd{margin:0;font-family:var(--mono);font-size:15px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
   .pg dd small{font-weight:400;font-size:10.5px;color:var(--ink3);margin-left:2px}
@@ -1819,7 +1819,7 @@
                 const mc = view(c)
                 return mc && mc.items.some((it) => it.m === m) && this.passFilters(mc, cheapest)
               })
-              .map((c) => ({ c, p: scale(m.base, c.ratio), cmp: this.compare(m, c.ratio) }))
+              .map((c) => ({ c, p: m.pricingConfigStatus === 'explicit' ? scale(m.base, c.ratio) : {}, cmp: this.compare(m, c.ratio) }))
               .sort((a, b) => (a.p.input ?? a.p.perCall) - (b.p.input ?? b.p.perCall))
             const best = priced[0]
             const max = Math.max(...priced.map((x) => x.p.input ?? x.p.perCall)) || 1
