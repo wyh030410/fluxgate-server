@@ -158,6 +158,8 @@
 
   // 每个模型的基础价（美元额度，未乘分组倍率）
   const numberOrNull = (value) => (value === null || value === undefined || value === '' || !isFinite(+value) ? null : +value)
+  // This status comes only from the backend; names and prices are not evidence.
+  const pricingConfigStatus = (value) => ['explicit', 'fallback', 'unknown'].includes(value) ? value : 'unknown'
 
   function basePrice(m) {
     const tiers = m.billing_mode === 'tiered_expr' ? parseExpr(m.billing_expr) : null
@@ -222,6 +224,7 @@
         name: m.model_name,
         vendor: vname,
         base: basePrice(m),
+        pricingConfigStatus: pricingConfigStatus(m.pricing_config_status),
         endpoints: m.supported_endpoint_types || [],
         groups
       }
@@ -1347,6 +1350,7 @@
 
     /** 和官方比：返回 { input, output, offIn, offOut, realIn, realOut }，算不了返回 null */
     compare(m, g) {
+      if (m.pricingConfigStatus !== 'explicit') return null
       const p = scale(m.base, g)
       if (p.input == null || p.output == null || !this.topup || !this.fx) return null
       const off = officialFor(this.official && this.official.models, m.name)
@@ -1732,8 +1736,12 @@
       const perRequest = Object.hasOwn(m.base, 'perCall')
       const cmp = this.compare(m, g)
       const perf = this.perf.get(m.name)
+      const status = m.pricingConfigStatus || 'unknown'
+      const official = officialFor(this.official && this.official.models, m.name)
       const prices =
-        perRequest
+        status !== 'explicit'
+          ? `<div><dt>站内价</dt><dd>${status === 'fallback' ? '未定价' : '未知'}<small>/ 待后端确认</small></dd></div>${official ? `<div><dt>官方参考</dt><dd>${this.usdMoney(official.input)}<small>/ 1M 输入</small></dd></div>` : ''}`
+          : perRequest
           ? `<div><dt>按次计费</dt><dd>${this.usdMoney(p.perCall)}<small>/ 次</small></dd></div>`
           : `<div><dt>输入</dt><dd>${this.usdMoney(p.input)}<small>/ 1M</small></dd></div>
              <div><dt>输出</dt><dd>${this.usdMoney(p.output)}<small>/ 1M</small></dd></div>
@@ -2110,5 +2118,5 @@
   }
 
   if (!customElements.get('model-plaza')) customElements.define('model-plaza', ModelPlaza)
-  window.ModelPlaza = { version: VERSION, normalize, parseExpr, basePrice, officialFor, normalizePerf }
+  window.ModelPlaza = { version: VERSION, normalize, parseExpr, basePrice, officialFor, normalizePerf, pricingConfigStatus }
 })()
