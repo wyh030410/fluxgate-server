@@ -114,6 +114,41 @@ func TestAPIKeyAuthRejectsNonUTF8KeyAsInvalid(t *testing.T) {
 	require.Equal(t, http.StatusUnauthorized, w.Code)
 }
 
+func TestAPIKeyAuthPreservesMigratedLegacyKeyStatus(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	user := &service.User{ID: 71, Role: service.RoleUser, Status: service.StatusActive, Balance: 10}
+	keys := map[string]*service.APIKey{
+		"fixture-migrated-active-key": {
+			ID: 701, UserID: user.ID, Key: "fixture-migrated-active-key", Status: service.StatusAPIKeyActive, User: user,
+		},
+		"fixture-migrated-disabled-key": {
+			ID: 702, UserID: user.ID, Key: "fixture-migrated-disabled-key", Status: service.StatusAPIKeyDisabled, User: user,
+		},
+	}
+	repo := &stubApiKeyRepo{getByKey: func(_ context.Context, key string) (*service.APIKey, error) {
+		apiKey, ok := keys[key]
+		if !ok {
+			return nil, service.ErrAPIKeyNotFound
+		}
+		clone := *apiKey
+		userClone := *user
+		clone.User = &userClone
+		return &clone, nil
+	}}
+	router := newAuthTestRouter(service.NewAPIKeyService(repo, nil, nil, nil, nil, nil, &config.Config{}), nil, &config.Config{})
+
+	for key, wantStatus := range map[string]int{
+		"fixture-migrated-active-key":   http.StatusOK,
+		"fixture-migrated-disabled-key": http.StatusUnauthorized,
+	} {
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/t", nil)
+		req.Header.Set("x-api-key", key)
+		router.ServeHTTP(w, req)
+		require.Equal(t, wantStatus, w.Code, key)
+	}
+}
+
 func TestSimpleModeBypassesQuotaCheck(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
