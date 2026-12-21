@@ -75,9 +75,11 @@ type N3Diff struct { AccountID, Field, Reason string }
 // credentials; an importer plan is never accepted as source evidence.
 func ReadN3Snapshot(ctx context.Context, db *sql.DB, source string) (N3Snapshot, error) {
 	if db == nil || source == "" { return N3Snapshot{}, errors.New("read-only source database and source instance are required") }
-	keys, err := db.QueryContext(ctx, `SELECT source_instance,account_id,key_ref,quota,groups,revoked,expires_at,models,credential_kind FROM cutover_n3_keys WHERE source_instance=$1 ORDER BY account_id,key_ref`, source); if err != nil { return N3Snapshot{}, err }; defer keys.Close()
+	if source != "fluxgate-sub2api-t" { return N3Snapshot{}, errors.New("N3_SOURCE_INSTANCE_MISMATCH") }
+	var version, declared string; if err:=db.QueryRowContext(ctx,`SELECT version,source_instance FROM cutover_ro.cutover_n3_interface`).Scan(&version,&declared);err!=nil{return N3Snapshot{},fmt.Errorf("N3_INTERFACE_READ_FAILED: %w",err)};if version!="fluxgate-n3/1"{return N3Snapshot{},errors.New("N3_INTERFACE_VERSION_MISMATCH")};if declared!=source{return N3Snapshot{},errors.New("N3_SOURCE_INSTANCE_MISMATCH")}
+	keys, err := db.QueryContext(ctx, `SELECT source_instance,account_id,key_ref,quota,groups,revoked,expires_at,models,credential_kind FROM cutover_ro.cutover_n3_keys WHERE source_instance=$1 ORDER BY account_id,key_ref`, source); if err != nil { return N3Snapshot{}, err }; defer keys.Close()
 	var out N3Snapshot; for keys.Next() { var k N3Key; if err:=keys.Scan(&k.SourceInstance,&k.AccountID,&k.KeyRef,&k.Quota,&k.Groups,&k.Revoked,&k.ExpiresAt,&k.Models,&k.CredentialKind);err!=nil{return N3Snapshot{},err};out.Keys=append(out.Keys,k) };if err:=keys.Err();err!=nil{return N3Snapshot{},err}
-	users, err := db.QueryContext(ctx, `SELECT source_instance,account_id,groups,concurrency,rpm,subscription FROM cutover_n3_users WHERE source_instance=$1 ORDER BY account_id`, source); if err != nil { return N3Snapshot{}, err }; defer users.Close()
+	users, err := db.QueryContext(ctx, `SELECT source_instance,account_id,groups,concurrency,rpm,subscription FROM cutover_ro.cutover_n3_users WHERE source_instance=$1 ORDER BY account_id`, source); if err != nil { return N3Snapshot{}, err }; defer users.Close()
 	for users.Next(){var u N3User;if err:=users.Scan(&u.SourceInstance,&u.AccountID,&u.Groups,&u.Concurrency,&u.RPM,&u.Subscription);err!=nil{return N3Snapshot{},err};out.Users=append(out.Users,u)};if err:=users.Err();err!=nil{return N3Snapshot{},err};return out,nil
 }
 
@@ -88,7 +90,7 @@ func ReconcileN3Snapshots(source, target N3Snapshot) []N3Diff {
 	return out
 }
 
-func VerifyNewFrozen(ctx context.Context, db *sql.DB, source string) error { var frozen, handed bool; if err:=db.QueryRowContext(ctx,`SELECT frozen,handed_off FROM cutover_writer_handoff WHERE source_instance=$1`,source).Scan(&frozen,&handed);err!=nil{return err};if !frozen||handed{return errors.New("writer state is not new_frozen")};return nil }
+func VerifyNewFrozen(ctx context.Context, db *sql.DB, source string) error { var frozen, handed bool; if err:=db.QueryRowContext(ctx,`SELECT frozen,handed_off FROM cutover_ro.cutover_writer_handoff WHERE source_instance=$1`,source).Scan(&frozen,&handed);err!=nil{return err};if !frozen||handed{return errors.New("writer state is not new_frozen")};return nil }
 
 // ReconcileN3 reads source expectations supplied by the isolated exporter and
 // target state independently. It returns identifiers and fields only.
