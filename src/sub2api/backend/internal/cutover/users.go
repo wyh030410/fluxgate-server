@@ -19,6 +19,12 @@ func ImportUsersFromSource(ctx context.Context, source, target *sql.DB, plans []
 	if source == nil || target == nil { return UserResult{}, errors.New("cutover source and target databases are required") }
 	tx, err := target.BeginTx(ctx, nil); if err != nil { return UserResult{}, err }; defer tx.Rollback(); result:=UserResult{}
 	for _, plan:=range plans { if plan.SourceInstance==""||plan.SourceID<=0||plan.SourceRef==""||plan.Fingerprint=="" { return UserResult{},errors.New("invalid cutover identity plan") }
+		// A missing authority record is never interpreted as an ordinary password
+		// account. The approved source view must prove password eligibility and
+		// absence/preservation of TOTP and OAuth-only restrictions.
+		var passwordEligible, totpEnabled, oauthOnly bool
+		if err:=source.QueryRowContext(ctx,`SELECT password_eligible, totp_enabled, oauth_only FROM cutover_source_auth_state WHERE user_id=$1`,plan.SourceID).Scan(&passwordEligible,&totpEnabled,&oauthOnly);err!=nil{return UserResult{},fmt.Errorf("read source authentication state for %d: %w",plan.SourceID,err)}
+		if !passwordEligible || totpEnabled || oauthOnly { return UserResult{},fmt.Errorf("source user %d authentication restrictions cannot be preserved",plan.SourceID) }
 		var email, username, password string; var status int
 		if err:=source.QueryRowContext(ctx,`SELECT COALESCE(email,''), COALESCE(username,''), password, status FROM users WHERE id=$1`,plan.SourceID).Scan(&email,&username,&password,&status);err!=nil{return UserResult{},fmt.Errorf("read source user %d: %w",plan.SourceID,err)}
 		if username==""||password=="" {return UserResult{},fmt.Errorf("source user %d lacks current compatible credential",plan.SourceID)}
