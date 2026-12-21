@@ -512,6 +512,8 @@
   .off{margin-top:8px;font-size:11.5px;color:var(--ink3);font-variant-numeric:tabular-nums;line-height:1.6}
   .off s{text-decoration-color:var(--ink3)}
   .tiers{margin-top:4px;font-size:11.5px;color:var(--ink3);font-family:var(--mono)}
+  .tiers::after{content:"仅列基础档比较；缓存是否纳入以官方参考字段为准";display:block;margin-top:3px}
+  @media(max-width:560px){.pg{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px}.pg dt{line-height:1.35}.pg dd{white-space:normal;overflow-wrap:anywhere;line-height:1.35}.pg dd small{display:block;margin-left:0}.tiers{overflow-wrap:anywhere}}
   .mc .ep{display:flex;gap:4px;flex-wrap:wrap}
   .mc .ep span{font-family:var(--mono);font-size:9.5px;letter-spacing:.06em;color:var(--ink3);border:1px solid var(--line);border-radius:4px;padding:0 5px}
   .perf{display:grid;grid-template-columns:minmax(0,1.6fr) auto auto;gap:4px 18px;align-items:end;margin-top:auto;padding-top:12px;border-top:1px solid var(--line)}
@@ -1740,7 +1742,7 @@
       const official = officialFor(this.official && this.official.models, m.name)
       const prices =
         status !== 'explicit'
-          ? `<div><dt>站内价</dt><dd>${status === 'fallback' ? '未定价' : '未知'}<small>/ 待后端确认</small></dd></div>${official ? `<div><dt>官方参考</dt><dd>${this.usdMoney(official.input)}<small>/ 1M 输入</small></dd></div>` : ''}`
+          ? `<div><dt>站内价</dt><dd>${status === 'fallback' ? '未定价' : '未知'}<small>/ 待后端确认</small></dd></div>${official ? `<div><dt>官方参考（基础档）</dt><dd>${this.usdMoney(official.input)}<small>/ 1M 输入；缓存${official.cache == null ? '暂无可比官方价' : '有参考'}</small></dd></div>` : '<div><dt>官方参考</dt><dd>暂无可比官方价</dd></div>'}`
           : perRequest
           ? `<div><dt>按次计费</dt><dd>${this.usdMoney(p.perCall)}<small>/ 次</small></dd></div>`
           : `<div><dt>输入</dt><dd>${this.usdMoney(p.input)}<small>/ 1M</small></dd></div>
