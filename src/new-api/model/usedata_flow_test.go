@@ -53,7 +53,7 @@ func TestRecordTaskBillingLogVersionsOnlyTrustedUsage(t *testing.T) {
 	SaveQuotaDataCache()
 	var trusted QuotaData
 	require.NoError(t, DB.Where("user_id = ?", 91).First(&trusted).Error)
-	require.Zero(t, trusted.TokenUsed)
+	require.Equal(t, 120, trusted.TokenUsed)
 	require.Zero(t, trusted.CacheTokenDenominator)
 	require.Zero(t, trusted.CacheTokenStatsVersion)
 

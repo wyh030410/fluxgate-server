@@ -515,6 +515,7 @@ func RecordTaskBillingLog(params RecordTaskBillingLogParams) {
 			TokenID:   params.TokenId,
 			ChannelID: params.ChannelId,
 			NodeName:  nodeName,
+			TokenUsed: params.UsageTokens,
 			// TaskInfo totals can include output; without a normalized input
 			// breakdown this contribution is deliberately unknown (v0).
 			CacheTokenStatsVersion: 0,
