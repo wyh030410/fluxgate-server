@@ -1,6 +1,8 @@
 package service
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"math"
@@ -39,6 +41,25 @@ type BillingSession struct {
 	refunded         bool   // Refund 已调用
 	lang             string // 请求声明的语言，为空表示未声明
 	mu               sync.Mutex
+}
+
+// walletSettlementRequestID only accepts a client retry key when the explicit
+// ledger isolation is enabled.  Normal production billing keeps its existing
+// transport request identifier semantics.  The account-scoped digest prevents
+// a caller supplied key becoming a shared receipt identifier across users.
+func walletSettlementRequestID(c *gin.Context, relayInfo *relaycommon.RelayInfo) string {
+	if relayInfo == nil || !model.WalletLedgerIsolationEnabled() || c == nil {
+		if relayInfo == nil {
+			return ""
+		}
+		return relayInfo.RequestId
+	}
+	key := strings.TrimSpace(c.GetHeader("Idempotency-Key"))
+	if key == "" || relayInfo.UserId == 0 {
+		return relayInfo.RequestId
+	}
+	sum := sha256.Sum256([]byte(fmt.Sprintf("%d:%s", relayInfo.UserId, key)))
+	return "idem-" + hex.EncodeToString(sum[:])
 }
 
 // Settle 根据实际消耗额度进行结算。
@@ -415,7 +436,7 @@ func NewBillingSession(c *gin.Context, relayInfo *relaycommon.RelayInfo, preCons
 
 		session := &BillingSession{
 			relayInfo: relayInfo,
-			funding:   &WalletFunding{userId: relayInfo.UserId, requestId: relayInfo.RequestId},
+			funding:   &WalletFunding{userId: relayInfo.UserId, requestId: walletSettlementRequestID(c, relayInfo)},
 			lang:      i18n.StatedLang(c),
 		}
 		if apiErr := session.preConsume(c, preConsumedQuota); apiErr != nil {

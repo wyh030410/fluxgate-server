@@ -191,10 +191,19 @@ type relayOutcome struct {
 
 func (h *relayHarness) post(t *testing.T, path, body string) relayOutcome {
 	t.Helper()
-	return h.send(t, path, "application/json", body)
+	return h.sendWithHeaders(t, path, "application/json", body, nil)
+}
+
+func (h *relayHarness) postWithIdempotencyKey(t *testing.T, path, body, key string) relayOutcome {
+	t.Helper()
+	return h.sendWithHeaders(t, path, "application/json", body, http.Header{"Idempotency-Key": []string{key}})
 }
 
 func (h *relayHarness) send(t *testing.T, path, contentType, body string) relayOutcome {
+	return h.sendWithHeaders(t, path, contentType, body, nil)
+}
+
+func (h *relayHarness) sendWithHeaders(t *testing.T, path, contentType, body string, headers http.Header) relayOutcome {
 	t.Helper()
 	var before model.Token
 	require.NoError(t, model.DB.First(&before, h.tokenID).Error)
@@ -206,6 +215,11 @@ func (h *relayHarness) send(t *testing.T, path, contentType, body string) relayO
 	request.Header.Set("Authorization", "Bearer "+relayTestToken)
 	request.Header.Set("Content-Type", contentType)
 	request.Header.Set("X-Client-Trace", "trace-1")
+	for key, values := range headers {
+		for _, value := range values {
+			request.Header.Add(key, value)
+		}
+	}
 	response, err := http.DefaultClient.Do(request)
 	require.NoError(t, err)
 	defer response.Body.Close()
@@ -2290,6 +2304,89 @@ func TestIsolatedWalletBillingThroughRelay(t *testing.T) {
 	// its real HTTP path settles the upstream usage as a positive delta.  Keep
 	// that observed contract explicit rather than fabricating a 40/25 reserve.
 	assert.Empty(t, refunds)
+}
+
+// TestIsolatedWalletBillingThroughRelayRefundFromOriginalSource exercises the
+// ordinary relay route with the same non-trusted wallet policy as the
+// database pre-consume matrix.  The local upstream deliberately reports much
+// less usage than the request reservation so the test observes a real source
+// debit followed by a partial refund, rather than calling billing helpers
+// directly.
+func TestIsolatedWalletBillingThroughRelayRefundFromOriginalSource(t *testing.T) {
+	harness := newRelayHarness(t)
+	require.NoError(t, model.PrepareWalletLedgerIsolation(model.DB))
+	require.NoError(t, model.EnableWalletLedgerIsolation(model.DB))
+
+	previousConfig := config.GlobalConfig.ExportAllConfigs()
+	previousModelRatios, previousCompletionRatios := ratio_setting.ModelRatio2JSONString(), ratio_setting.CompletionRatio2JSONString()
+	previousCountToken := constant.CountToken
+	constant.CountToken = true
+	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
+		"quota_setting.trust_quota_usd":        "10",
+		"quota_setting.pre_consume_multiplier": "1",
+		"group_ratio_setting.group_ratio":      `{"default":1}`,
+	}))
+	require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(`{"claude-sonnet-5-5":1}`))
+	require.NoError(t, ratio_setting.UpdateCompletionRatioByJSONString(`{"claude-sonnet-5-5":5}`))
+	t.Cleanup(func() {
+		constant.CountToken = previousCountToken
+		require.NoError(t, config.GlobalConfig.LoadFromDB(previousConfig))
+		require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(previousModelRatios))
+		require.NoError(t, ratio_setting.UpdateCompletionRatioByJSONString(previousCompletionRatios))
+	})
+
+	var user model.User
+	require.NoError(t, model.DB.First(&user, harness.userID).Error)
+	user.Setting = ""
+	userSetting := user.GetSetting()
+	userSetting.BillingPreference = "wallet_only"
+	user.SetSetting(userSetting)
+	require.NoError(t, model.DB.Model(&model.User{}).Where("id = ?", user.Id).Updates(map[string]any{"quota": 0, "setting": user.Setting}).Error)
+	require.NoError(t, model.DB.Model(&model.Token{}).Where("id = ?", harness.tokenID).Updates(map[string]any{"unlimited_quota": true, "remain_quota": 0, "expired_time": -1}).Error)
+
+	const funded = 4_996_680
+	ledger := model.WalletLedgerIsolation{DB: model.DB}
+	require.NoError(t, ledger.Credit(user.Id, model.WalletSourcePlatformRecharge, funded, "topup:relay-refund", 0))
+	channel := harness.newChannel(constant.ChannelTypeOpenAI, "sk-upstream")
+	channel.Models = "claude-sonnet-5-5"
+	harness.install(t, channel)
+	harness.upstream.respond = respondWith(http.StatusOK, "application/json", `{"id":"chatcmpl-refund","object":"chat.completion","created":1730000000,"model":"claude-sonnet-5-5","choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":5,"completion_tokens":1,"total_tokens":6}}`)
+	body := `{"model":"claude-sonnet-5-5","messages":[{"role":"user","content":"hi TAG USAGE"}],"max_tokens":4000}`
+
+	first := harness.postWithIdempotencyKey(t, "/v1/chat/completions", body, "refund-source-retry-1")
+	require.Equal(t, http.StatusOK, first.status, first.body)
+	harness.waitIdle(t)
+	require.Len(t, harness.upstream.captured(), 1)
+
+	var after model.User
+	var balance model.WalletBalance
+	var debits []model.WalletDebitReceipt
+	var refunds []model.WalletDebitRefundReceipt
+	require.NoError(t, model.DB.First(&after, user.Id).Error)
+	require.NoError(t, model.DB.First(&balance, user.Id).Error)
+	require.NoError(t, model.DB.Where("user_id = ?", user.Id).Order("id").Find(&debits).Error)
+	require.NoError(t, model.DB.Where("user_id = ?", user.Id).Order("id").Find(&refunds).Error)
+	require.Len(t, debits, 1)
+	require.Len(t, refunds, 1)
+	actual := funded - after.Quota
+	assert.Equal(t, 10, actual, "fixture's 5 input and 1 output token price must settle to 10 quota")
+	assert.Greater(t, debits[0].Quota, actual, "the request must reserve before the smaller upstream usage settles")
+	assert.Equal(t, debits[0].Quota-actual, refunds[0].Quota)
+	assert.Equal(t, debits[0].EventID, refunds[0].DebitEventID)
+	assert.Equal(t, after.Quota, balance.PlatformRechargeQuota+balance.RechargeBonusQuota+balance.PlatformGrantQuota+balance.UnknownLegacyQuota)
+	assert.Equal(t, after.Quota, balance.PlatformRechargeQuota, "partial refund returns to the debited recharge source")
+
+	// Replaying the completed request key through the stored relay test token
+	// may call the upstream again, but must not write another debit or refund.
+	second := harness.postWithIdempotencyKey(t, "/v1/chat/completions", body, "refund-source-retry-1")
+	require.Equal(t, http.StatusOK, second.status, second.body)
+	harness.waitIdle(t)
+	var retryDebits []model.WalletDebitReceipt
+	var retryRefunds []model.WalletDebitRefundReceipt
+	require.NoError(t, model.DB.Where("user_id = ?", user.Id).Find(&retryDebits).Error)
+	require.NoError(t, model.DB.Where("user_id = ?", user.Id).Find(&retryRefunds).Error)
+	assert.Len(t, retryDebits, 1)
+	assert.Len(t, retryRefunds, 1)
 }
 
 // A Midjourney submission runs the request plugins' ingress: a rejection
