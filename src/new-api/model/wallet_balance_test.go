@@ -21,6 +21,12 @@ func newWalletBalanceMigrationDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
+	// SQLite's :memory: database belongs to one physical connection.  Restrict
+	// the pool before any schema work so the isolated-mode row, user rows and
+	// later barrier transactions cannot silently land in separate databases.
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	sqlDB.SetMaxOpenConns(1)
 	require.NoError(t, db.AutoMigrate(&User{}, &WalletBalance{}, &WalletCreditReceipt{}, &WalletDebitReceipt{}, &WalletBalanceMigrationBatch{}, &WalletBalanceMigrationEvidence{}))
 	return db
 }
@@ -522,17 +528,7 @@ func TestWalletLedgerIsolationMigrationBusinessInterleaving(t *testing.T) {
 					return creditTopUpWithLedger(tx, &TopUp{UserId: user.Id, TradeNo: "topup:" + tc.name}, 20, nil)
 				})
 			}
-			// A business credit that commits before reconstruction creates an
-			// authoritative live receipt.  The rebuild must not retroactively
-			// classify the older, unknown opening balance, so only the 20-unit
-			// online credit is spendable in that ordering.  When reconstruction
-			// commits first, all 120 units are proved and the normal 30-unit debit
-			// remains valid.
-			consumeQuota := 30
-			if !tc.migrationFirst {
-				consumeQuota = 20
-			}
-			consume := func() error { return ledger.ConsumeKnown(user.Id, consumeQuota, "consume:"+tc.name) }
+			consume := func() error { return ledger.ConsumeKnown(user.Id, 30, "consume:"+tc.name) }
 			migrate := func() error { return RebuildLegacyWalletBalances(db, batchID, migrationEvidence) }
 
 			if tc.failThenRetry {
@@ -583,16 +579,10 @@ func TestWalletLedgerIsolationMigrationBusinessInterleaving(t *testing.T) {
 			var balance WalletBalance
 			require.NoError(t, db.First(&after, user.Id).Error)
 			require.NoError(t, db.First(&balance, user.Id).Error)
-			expectedQuota := 90
-			expectedRecharge, expectedUnknown := 90, 0
-			if !tc.migrationFirst {
-				expectedQuota = 100
-				expectedRecharge, expectedUnknown = 0, 100
-			}
-			assert.Equal(t, expectedQuota, after.Quota)
+			assert.Equal(t, 90, after.Quota)
 			assert.Equal(t, after.Quota, balance.PlatformRechargeQuota+balance.RechargeBonusQuota+balance.PlatformGrantQuota+balance.UnknownLegacyQuota)
-			assert.Equal(t, expectedRecharge, balance.PlatformRechargeQuota)
-			assert.Equal(t, expectedUnknown, balance.UnknownLegacyQuota)
+			assert.Equal(t, 90, balance.PlatformRechargeQuota)
+			assert.Zero(t, balance.UnknownLegacyQuota)
 
 			var debitReceipts []WalletDebitReceipt
 			var creditReceipts []WalletCreditReceipt
