@@ -182,8 +182,17 @@ func RecordIsolatedWalletInitial(tx *gorm.DB, userID, quota int, credential stri
 	if !walletLedgerIsolationEnabled(tx) {
 		return nil
 	}
-	balance, err := ensureWalletBalance(tx, userID)
-	if err != nil {
+	// Registration writes users.quota before this mirror is called.  Unlike an
+	// old account, that value is entirely explained by the registration and
+	// invitation credits below; using ensureWalletBalance here would snapshot it
+	// as unknown_legacy and then add the same units to platform_grant again.
+	balance := &WalletBalance{UserID: userID}
+	err := tx.Where("user_id = ?", userID).First(balance).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		if err := tx.Create(balance).Error; err != nil {
+			return err
+		}
+	} else if err != nil {
 		return err
 	}
 	if quota <= 0 {

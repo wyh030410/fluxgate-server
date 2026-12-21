@@ -96,6 +96,27 @@ func TestCreditWalletSourceRequiresCredentialAndConservesBalance(t *testing.T) {
 	assert.Equal(t, 77, receipt.OperatorID)
 }
 
+func TestRecordIsolatedWalletInitialDoesNotDuplicateNewUserQuota(t *testing.T) {
+	db := newWalletBalanceMigrationDB(t)
+	require.NoError(t, PrepareWalletLedgerIsolation(db))
+	require.NoError(t, EnableWalletLedgerIsolation(db))
+	// This matches normal registration: users.quota has already been written as
+	// signup plus invitation credit before the provenance rows are recorded.
+	user := &User{Username: "new-user-ledger", Password: "hash", Status: common.UserStatusEnabled, Quota: 125, AffCode: "new-user-ledger"}
+	require.NoError(t, db.Create(user).Error)
+	require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
+		if err := RecordIsolatedWalletInitial(tx, user.Id, 100, "registration:1"); err != nil {
+			return err
+		}
+		return RecordIsolatedWalletCredit(tx, user.Id, WalletSourcePlatformGrant, 25, "invitee:1:inviter:2", 0)
+	}))
+	var balance WalletBalance
+	require.NoError(t, db.First(&balance, user.Id).Error)
+	assert.Equal(t, 125, balance.PlatformGrantQuota)
+	assert.Zero(t, balance.UnknownLegacyQuota)
+	assert.Equal(t, user.Quota, balance.PlatformRechargeQuota+balance.RechargeBonusQuota+balance.PlatformGrantQuota+balance.UnknownLegacyQuota)
+}
+
 func TestRebuildLegacyWalletBalancesClassifiesOnlyProvenResidual(t *testing.T) {
 	db := newWalletBalanceMigrationDB(t)
 	users := []User{
