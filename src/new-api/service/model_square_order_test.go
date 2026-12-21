@@ -306,6 +306,54 @@ func TestGetPublicCacheTokenStatsUnknownExpiresOnlyAfterSevenDayWindow(t *testin
 	assert.InDelta(t, 0.15, *stats.CacheReadTokenRate, 0.000001)
 }
 
+func TestGetPublicCacheTokenStatsFailsClosedForPendingTerminalUsageUntilWindowExpires(t *testing.T) {
+	database, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, database.AutoMigrate(&model.QuotaData{}, &model.Task{}))
+	previousDB, previousExport := model.DB, common.DataExportEnabled
+	previousSetting := *operation_setting.GetPublicCacheTokenStatsSetting()
+	model.DB, common.DataExportEnabled = database, true
+	InvalidatePublicCacheTokenStatsCache()
+	t.Cleanup(func() {
+		model.DB, common.DataExportEnabled = previousDB, previousExport
+		*operation_setting.GetPublicCacheTokenStatsSetting() = previousSetting
+		InvalidatePublicCacheTokenStatsCache()
+	})
+	*operation_setting.GetPublicCacheTokenStatsSetting() = operation_setting.PublicCacheTokenStatsSetting{MinAccounts: 10, MaxAccountContributionPercent: 25}
+	now := time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
+	for userID := 1; userID <= 10; userID++ {
+		require.NoError(t, database.Create(&model.QuotaData{UserID: userID, CreatedAt: now.Add(-time.Hour).Unix(), CacheTokenDenominator: 100, CacheReadTokens: 15, CacheTokenStatsVersion: model.CacheTokenStatsVersionNormalizedInput}).Error)
+		require.NoError(t, database.Create(&model.QuotaData{UserID: userID, CreatedAt: now.Add(168 * time.Hour).Unix(), CacheTokenDenominator: 100, CacheReadTokens: 15, CacheTokenStatsVersion: model.CacheTokenStatsVersionNormalizedInput}).Error)
+	}
+	stats, err := GetPublicCacheTokenStats(now)
+	require.NoError(t, err)
+	require.True(t, stats.Available)
+	require.NotNil(t, stats.CacheReadTokenRate)
+	require.InDelta(t, 0.15, *stats.CacheReadTokenRate, 0.000001)
+
+	pending := &model.Task{TaskID: "pending-public-window", Status: model.TaskStatusSuccess, PrivateData: model.TaskPrivateData{TerminalUsagePending: true}}
+	require.NoError(t, database.Create(pending).Error)
+	stats, err = GetPublicCacheTokenStats(now.Add(time.Second))
+	require.NoError(t, err)
+	require.False(t, stats.Available)
+	require.Nil(t, stats.CacheReadTokenRate)
+
+	require.NoError(t, database.Delete(pending).Error)
+	// The delivered v0 row continues to block the same complete UTC-hour
+	// window even after the pending marker has been cleared.
+	require.NoError(t, database.Create(&model.QuotaData{UserID: 1, CreatedAt: now.Add(-167 * time.Hour).Unix()}).Error)
+	stats, err = GetPublicCacheTokenStats(now.Add(6 * time.Minute))
+	require.NoError(t, err)
+	require.False(t, stats.Available)
+	require.Nil(t, stats.CacheReadTokenRate)
+
+	stats, err = GetPublicCacheTokenStats(now.Add(169 * time.Hour))
+	require.NoError(t, err)
+	require.True(t, stats.Available)
+	require.NotNil(t, stats.CacheReadTokenRate)
+	require.InDelta(t, 0.15, *stats.CacheReadTokenRate, 0.000001)
+}
+
 func TestGetPublicCacheTokenStatsRequiresDiverseAccountsAndRefreshesOnConfigChange(t *testing.T) {
 	database, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)

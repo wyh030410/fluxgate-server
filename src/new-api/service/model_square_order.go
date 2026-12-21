@@ -63,6 +63,21 @@ func GetPublicCacheTokenStats(now time.Time) (PublicCacheTokenStats, error) {
 	publicCacheTokenStatsCache.Lock()
 	defer publicCacheTokenStatsCache.Unlock()
 	setting := operation_setting.GetPublicCacheTokenStatsSetting()
+	// A terminal task whose durable evidence has not yet been delivered is
+	// indistinguishable from an unknown contribution. Check it before serving a
+	// warm aggregate so the anonymous contract never publishes a partial
+	// seven-day window during recovery.
+	pending, err := model.GetPendingTerminalUsageTasks(1)
+	if err != nil {
+		stats.Available = false
+		cachePublicCacheTokenStats(stats, now, setting, true)
+		return stats, nil
+	}
+	if len(pending) != 0 {
+		stats.Available = false
+		cachePublicCacheTokenStats(stats, now, setting, false)
+		return stats, nil
+	}
 	if now.Before(publicCacheTokenStatsCache.expiresAt) &&
 		publicCacheTokenStatsCache.minAccounts == setting.MinAccounts &&
 		publicCacheTokenStatsCache.maxContributionPercent == setting.MaxAccountContributionPercent {
