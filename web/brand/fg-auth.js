@@ -182,12 +182,18 @@
     var prefix = 'fg-contract-retry:v1:';
     function key(url) { var u = new URL(url, location.href); return prefix + u.origin + u.pathname; }
     function deadline(url) { var d = Number(sessionStorage.getItem(key(url)) || 0); if (!isFinite(d) || d <= Date.now()) { sessionStorage.removeItem(key(url)); return 0; } return d; }
-    function remember(url, header) { var n = Number(header), d = Date.now() + (isFinite(n) && n >= 0 ? n : 0) * 1000; sessionStorage.setItem(key(url), String(d)); return d; }
+    function remember(url, header) {
+      var n = Number(header), at = Date.parse(header || '');
+      var seconds = isFinite(n) && n >= 0 ? Math.ceil(n) : (isFinite(at) ? Math.max(0, Math.ceil((at - Date.now()) / 1000)) : 0);
+      var d = Date.now() + seconds * 1000;
+      sessionStorage.setItem(key(url), String(d)); return d;
+    }
     function clear(url) { sessionStorage.removeItem(key(url)); }
     return { deadline: deadline, remember: remember, clear: clear };
   })();
   var statusPromise = null;
   var statusRetryTimer = null;
+  var statusCountdownTimer = null;
   function retryAfter(value) {
     var seconds = Number(value);
     if (isFinite(seconds) && seconds >= 0) return Math.ceil(seconds);
@@ -520,16 +526,28 @@
     var R = S.refs;
     S.status = st || {};
     if (st && st.__fgStatusUnavailable) {
-      var seconds = st.retryAt ? Math.max(0, Math.ceil((st.retryAt - Date.now()) / 1000)) : null;
-      var later = seconds == null ? '请稍后重试。' : '请在 ' + seconds + ' 秒后重试。';
       R.notice.hidden = false;
-      R.ntext.textContent = '站点状态暂不可用，登录方式和开放状态未确认。' + later;
+      function renderPendingStatus() {
+        var seconds = st.retryAt ? Math.max(0, Math.ceil((st.retryAt - Date.now()) / 1000)) : null;
+        var later = seconds == null ? '请稍后重试。' : (seconds ? '将在 ' + seconds + ' 秒后自动重试。' : '正在重新检查。');
+        R.ntext.textContent = '站点状态暂不可用，登录方式和开放状态未确认。' + later;
+      }
+      renderPendingStatus();
       clearTimeout(statusRetryTimer);
+      clearInterval(statusCountdownTimer);
+      statusCountdownTimer = setInterval(renderPendingStatus, 1000);
       if (st.retryAt) statusRetryTimer = setTimeout(function () { statusPromise = null; if (S.open) getStatus().then(applyStatus); }, Math.max(0, st.retryAt - Date.now()) + 20);
       return;
     }
-    if (!S.opts.gate) R.notice.hidden = true;
-    if (!S.opts.gate) R.ntext.textContent = '';
+    clearTimeout(statusRetryTimer);
+    clearInterval(statusCountdownTimer);
+    if (S.opts.gate) {
+      R.notice.hidden = false;
+      R.ntext.textContent = '登录后即可访问「' + S.opts.label + '」。';
+    } else {
+      R.notice.hidden = true;
+      R.ntext.textContent = '';
+    }
     var oidc = !!(st && st.oidc_enabled && st.oidc_client_id && st.oidc_authorization_endpoint);
     R.google.setAttribute('aria-disabled', oidc ? 'false' : 'true');
     R.gnote.hidden = oidc;

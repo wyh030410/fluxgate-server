@@ -5,7 +5,7 @@
 //   node tools/site-check/fg-auth-fixture-server.mjs
 //   http://127.0.0.1:4177/__fixture/valid   -> verified session
 //   http://127.0.0.1:4177/__fixture/expired -> rejected refresh
-//   http://127.0.0.1:4177/__fixture/contract/<normal|pricing-pending|status-pending|both-pending>
+//   http://127.0.0.1:4177/__fixture/contract/<normal|pricing-pending|status-pending|both-pending|sequence>
 //     -> local-only public pricing/status contract fixture; inspect request counts at /__fixture/requests
 // The optional form case accepts only the literal non-secret test marker
 // `fixture-user` and never runs in production code or deployment assets.
@@ -28,7 +28,7 @@ createServer((req, res) => {
   const contract = /(?:^|;\s*)fg_contract=([^;]+)/.exec(req.headers.cookie || '')?.[1] || 'normal'
   if (url.pathname.startsWith('/__fixture/contract/')) {
     const scenario = url.pathname.split('/').pop()
-    if (!['normal', 'pricing-pending', 'status-pending', 'both-pending'].includes(scenario)) {
+    if (!['normal', 'pricing-pending', 'status-pending', 'both-pending', 'sequence'].includes(scenario)) {
       res.writeHead(404); res.end('unknown fixture scenario'); return
     }
     requests.pricing = 0; requests.status = 0
@@ -39,7 +39,7 @@ createServer((req, res) => {
   if (url.pathname === '/__fixture/requests') return sendJSON(res, 200, { ...requests, contract })
   if (url.pathname === '/api/pricing') {
     requests.pricing++
-    if (contract === 'pricing-pending' || contract === 'both-pending') {
+    if (contract === 'pricing-pending' || contract === 'both-pending' || (contract === 'sequence' && requests.pricing <= 2)) {
       res.writeHead(503, { 'content-type': 'application/json', 'cache-control': 'no-store', 'retry-after': '3' })
       res.end(JSON.stringify({ error: 'pending_contract', retry: true }))
       return
@@ -48,7 +48,7 @@ createServer((req, res) => {
   }
   if (url.pathname === '/api/status') {
     requests.status++
-    if (contract === 'status-pending' || contract === 'both-pending') {
+    if (contract === 'status-pending' || contract === 'both-pending' || (contract === 'sequence' && requests.status <= 2)) {
       res.writeHead(503, { 'content-type': 'application/json', 'cache-control': 'no-store', 'retry-after': '3' })
       res.end(JSON.stringify({ error: 'pending_contract', retry: true }))
       return

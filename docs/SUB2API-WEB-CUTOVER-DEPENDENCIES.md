@@ -180,19 +180,32 @@ verification** in the same isolated nginx-plus-direct test topology.
 
 ## Release handoff: injected authentication assets
 
-Current deployment source `deploy/nginx/fluxgate` injects, in this exact
-order, `gate-v2.js?v=3`, `fg-nav.js?v=5`, then `fg-auth.js?v=7` into SPA
-HTML through `sub_filter` (the relevant directives are lines 71, 78 and 95).
-The static-site change introduces the same-origin retry-deadline helper before
-`fg-auth`; release must add `/brand/fg-contract-retry.js?v=1` before
-`fg-auth.js`, and bump the changed `fg-auth.js` cache version in both static
-HTML and every nginx injection together.  This is a release-owned configuration
-requirement only: PR34 does not modify the deployment file.
+At commit `78594e7`, deployment source `deploy/nginx/fluxgate` injects, in
+this exact order, `gate-v2.js?v=3`, `fg-nav.js?v=5`, then
+`fg-auth.js?v=7` into the pre-cutover new-api SPA through `sub_filter`.
+Release's read-only isolated report (`F:/fluxgate-build-tmp/cutover-95/reports/
+pr34-injection.md`) verified that order in the rendered legacy SPA.  The web
+assets now require `gate-v2.js?v=3`, `fg-contract-retry.js?v=1`,
+`fg-nav.js?v=5`, then `fg-auth.js?v=8`: the helper must execute before auth
+so every consumer parses both numeric and HTTP-date `Retry-After` values from
+the same absolute deadline.  Release owns the two pre-cutover SPA injection
+locations (`location /` and `@newapi`, source directives currently at lines 78
+and 95); both must add the helper and bump auth to v8 together.  This PR does
+not modify nginx or any hand-maintained production file.
 
-`gate-v2` and the real new-api SPA were not exercised in the local browser
-fixture.  The fixture covers only static pages and a substitute `/sign-in`
-page with injected `fg-nav`/`fg-auth`; real SPA/gate ordering remains a release
-validation item.
+Static entry points are aligned with that dependency: home and docs load
+`fg-contract-retry.js?v=1` before `fg-auth.js?v=8`; models loads the helper,
+`plaza.js?v=3`, nav, and auth v8 in that order.  Release reports that plaza
+versions v1 and v2 are occupied by old contents; v3 is therefore the next
+release value and requires release's final cache check.  `location = /` at line 71
+only injects gate v3 and is a separate release-owned legacy behavior.
+
+The QA substitute exercises actual static web assets with synthetic API
+responses once per scenario.  Release's old SPA itself made additional status
+requests while its own code retried; those are reported separately and are not
+evidence that the whole SPA is fixed.  Real new-api SPA/gate sequencing,
+human slider completion, and post-cutover Sub2API SPA behaviour remain release
+validation items.
 
 ## Release route audit supplement (PR41 fixed `0d126be`)
 

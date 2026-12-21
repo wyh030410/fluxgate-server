@@ -1236,6 +1236,8 @@
     }
 
     async load() {
+      if (this._loading) return
+      this._loading = true
       this.root.innerHTML = `<style>${CSS}</style><div class="state">正在读取模型价格…</div>`
       const attr = (n, d) => this.getAttribute(n) ?? d
       const retryAfter = (value) => {
@@ -1283,8 +1285,14 @@
         if (!raw) throw new Error('公开模型价格接口无数据；未显示任何参考价。')
         this.statusWarning = status && status.__fgError ? status.__fgError.message : ''
         clearTimeout(this._statusRetryTimer)
+        clearInterval(this._statusCountdownTimer)
         if (status && status.__fgError && status.__fgError.retryAt) {
           this._statusRetryTimer = setTimeout(() => this.load(), Math.max(0, status.__fgError.retryAt - Date.now()) + 20)
+          this._statusCountdownTimer = setInterval(() => {
+            const seconds = Math.max(0, Math.ceil((status.__fgError.retryAt - Date.now()) / 1000))
+            this.statusWarning = `站点状态暂不可用：接口契约尚未就绪，状态未显示。${seconds ? `将在 ${seconds} 秒后自动重试。` : '正在重新检查。'}`
+            this.render()
+          }, 1000)
         }
         this.site = (status && !status.__fgError && status.data) || {}
         this.perf = normalizePerf(perf && !perf.__fgError ? perf : null)
@@ -1298,16 +1306,28 @@
         this.editing = false
         this.cfg = this.published
         this.data = raw
+        if (!this.statusWarning) clearInterval(this._statusCountdownTimer)
         this.checkAdmin()
       } catch (e) {
         const retryAt = e && e.retryAt
-        const seconds = retryAt ? Math.max(0, Math.ceil((retryAt - Date.now()) / 1000)) : null
-        this.root.innerHTML = `<style>${CSS}</style><div class="state">价格读取失败：${esc(e.message)}${retryAt ? `<br><button data-contract-retry ${seconds > 0 ? 'disabled' : ''}>${seconds > 0 ? `将在 ${seconds} 秒后可重试` : '重试'}</button>` : ''}</div>`
+        clearTimeout(this._pricingRetryTimer)
+        clearInterval(this._pricingCountdownTimer)
+        this.root.innerHTML = `<style>${CSS}</style><div class="state">价格读取失败：<span data-contract-copy>${esc(e.message)}</span>${retryAt ? '<br><button data-contract-retry disabled>正在安排重试</button>' : ''}</div>`
         const retry = this.root.querySelector('[data-contract-retry]')
         if (retry) {
           retry.addEventListener('click', () => this.load())
-          if (seconds > 0) setTimeout(() => { retry.disabled = false; retry.textContent = '重试'; }, Math.max(0, retryAt - Date.now()) + 20)
+          const copy = this.root.querySelector('[data-contract-copy]')
+          const paint = () => {
+            const seconds = Math.max(0, Math.ceil((retryAt - Date.now()) / 1000))
+            retry.textContent = seconds ? `将在 ${seconds} 秒后自动重试` : '正在重新读取公开价格'
+            if (copy) copy.textContent = `公开模型价格暂不可用：接口契约尚未就绪，未显示任何参考价。${seconds ? `将在 ${seconds} 秒后自动重试。` : '正在重新读取公开价格。'}`
+          }
+          paint()
+          this._pricingCountdownTimer = setInterval(paint, 1000)
+          this._pricingRetryTimer = setTimeout(() => this.load(), Math.max(0, retryAt - Date.now()) + 20)
         }
+      } finally {
+        this._loading = false
       }
     }
 

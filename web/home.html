@@ -474,7 +474,7 @@ html.fg-anim .fg-reveal.is-in{opacity:1;transform:none}
 
 <script src="/theme.js"></script><script src="/brand/fg-contract-retry.js?v=1"></script>
 <script src="/brand/fg-nav.js?v=5" defer></script>
-<script src="/brand/fg-auth.js?v=7" defer></script>
+<script src="/brand/fg-auth.js?v=8" defer></script>
 <script>
 /* Card landscapes adapted from new-api-model-plaza (MIT License),
    https://github.com/TransAPI-eng/new-api-model-plaza */
@@ -587,6 +587,7 @@ html.fg-anim .fg-reveal.is-in{opacity:1;transform:none}
     if(navigator.clipboard&&navigator.clipboard.writeText){ navigator.clipboard.writeText(text).then(done,fallback); } else fallback();
   });
 
+  var pricingRetryTimer=0, pricingCountdownTimer=0, pricingLoading=false;
   function pricingUnavailable(response, body){
     if(response.status!==503 || !body || body.error!=='pending_contract') return false;
     var until=window.FluxgateContractRetry&&FluxgateContractRetry.remember('/api/pricing',response.headers.get('Retry-After'));
@@ -594,23 +595,33 @@ html.fg-anim .fg-reveal.is-in{opacity:1;transform:none}
     return true;
   }
   function showPricingUnavailable(until){
-    var box=document.getElementById('models'), left=until?Math.max(0,Math.ceil((until-Date.now())/1000)):null;
-    box.classList.add('on'); box.textContent='公开模型目录暂不可用：接口契约尚未就绪，未显示参考价或可售模型。'+(left===null?'请稍后重试。':'请在 '+left+' 秒后重试。');
+    var box=document.getElementById('models');
+    function paint(){
+      var left=until?Math.max(0,Math.ceil((until-Date.now())/1000)):null;
+      box.classList.add('on'); box.textContent='公开模型目录暂不可用：接口契约尚未就绪，未显示参考价或可售模型。'+(left===null?'请稍后重试。':(left?'将在 '+left+' 秒后自动重试。':'正在重新读取公开价格。'));
+    }
+    clearTimeout(pricingRetryTimer); clearInterval(pricingCountdownTimer); paint();
+    if(until){ pricingCountdownTimer=setInterval(paint,1000); pricingRetryTimer=setTimeout(loadPricing,Math.max(0,until-Date.now())+20); }
   }
-  var retryUntil=window.FluxgateContractRetry&&FluxgateContractRetry.deadline('/api/pricing');
-  if(retryUntil) showPricingUnavailable(retryUntil); else
-  fetch('/api/pricing').then(function(r){ return r.json().catch(function(){return null;}).then(function(body){ return r.ok?body:(pricingUnavailable(r,body),null); }); }).then(function(j){
+  function loadPricing(){
+    if(pricingLoading) return; pricingLoading=true;
+    var retryUntil=window.FluxgateContractRetry&&FluxgateContractRetry.deadline('/api/pricing');
+    if(retryUntil){ pricingLoading=false; showPricingUnavailable(retryUntil); return; }
+    fetch('/api/pricing').then(function(r){ return r.json().catch(function(){return null;}).then(function(body){ return r.ok?body:(pricingUnavailable(r,body),null); }); }).then(function(j){
     var list=(j&&j.data)||[], names=[];
     list.forEach(function(m){ var k=m&&m.model_name; if(k&&names.indexOf(k)<0) names.push(k); });
     names=names.slice(0,6); if(!names.length) return;
     var box=document.getElementById('models'), out=document.getElementById('model');
+    clearTimeout(pricingRetryTimer); clearInterval(pricingCountdownTimer); box.innerHTML='';
     names.forEach(function(k,i){
       var c=document.createElement('button'); c.type='button'; c.className='chip'; c.textContent=k; c.setAttribute('aria-pressed',i===0?'true':'false');
       c.addEventListener('click',function(){ [].forEach.call(box.querySelectorAll('.chip'),function(x){ x.setAttribute('aria-pressed','false'); }); c.setAttribute('aria-pressed','true'); out.textContent=k; });
       box.appendChild(c);
     });
     out.textContent=names[0]; box.classList.add('on');
-  }).catch(function(){});
+  }).catch(function(){}).then(function(){pricingLoading=false;});
+  }
+  loadPricing();
 })();
 </script>
 <script>
