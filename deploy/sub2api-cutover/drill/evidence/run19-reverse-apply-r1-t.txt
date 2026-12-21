@@ -1,0 +1,6 @@
+public_acl_before|database|NULL (built-in default: PUBLIC CONNECT, TEMPORARY)
+public_acl_before|schema public|{pg_database_owner=UC/pg_database_owner,=U/pg_database_owner}
+public_acl_before|functions in public executable by PUBLIC|42
+other_login_roles|-
+public_acl_after|database|{sub2api=CTc/sub2api,cutover_catchup_ro=c/sub2api,cutover_reverse_ro=c/sub2api}
+public_acl_after|schema public|{pg_database_owner=UC/pg_database_owner}

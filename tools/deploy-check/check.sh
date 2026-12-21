@@ -114,6 +114,35 @@ for seg in $(grep -hoE "path: '/[a-z][a-z0-9-]*" "$ROOT"/src/sub2api/frontend/sr
   printf '%s\n' "$spa" | tr '|' '\n' | grep -qx "$seg" || bad "pool.hardened: SPA route /$seg is not allow-listed (recheck ROUTES.md §5)"
   printf '/%s\n' "$seg" | grep -Eq "$rx" && bad "SPA route /$seg collides with the closed root model API"
 done
+# N1: fluxgate.tech is an allow-list too: SPA routes as on the admin host, a 404
+# catch-all, and on both sites only reviewed locations reach T.
+FS="$CUT/nginx/fluxgate-sub2api.conf"
+grep -Eq '^[[:space:]]*location / \{ default_type application/json; return 404' "$FS" || bad "fluxgate.sub2api: catch-all location / must return 404 (allow-list, N1)"
+spa2=$(sed -n 's/^[[:space:]]*location ~ ^\/(\([a-z|-]*\))(\/|\$) {$/\1/p' "$FS")
+test -n "$spa2" || bad "fluxgate.sub2api: SPA route allow-list not found"
+[ "$spa2" = "$spa" ] || bad "fluxgate.sub2api and pool.hardened SPA allow-lists differ"
+grep -q 'rewrite \^ /? break;' "$FS" || bad "fluxgate.sub2api: SPA routes must reach T as / only"
+proxied() { awk '/^[[:space:]]*location[[:space:]]/ { h = $0; sub(/^[[:space:]]*/, "", h); sub(/[[:space:]]*\{.*$/, "", h) }
+                 /include snippets\/fluxgate-sub2api-proxy\.conf;/ { print h }' "$1" | sort -u; }
+for f in "$FS" "$PH"; do
+  proxied "$f" | while IFS= read -r loc; do
+    case "$loc" in
+      'location = /'|'location = /health'|'location = /setup/status'|'location ^~ /assets/'|'location ^~ /api/v1/'|'location ^~ /api/v1/auth/'|'location ^~ /api/v1/admin/') ;;
+      'location ~ ^/[A-Za-z0-9_-]+\.(svg|ico|png|webp|txt|webmanifest)$') ;;
+      'location ^~ /v1/'|'location ^~ /v1beta/') [ "$f" = "$FS" ] || echo "BAD $f: $loc proxies the model API" ;;
+      "location ~ ^/($spa)(/|\$)") ;;
+      *) echo "BAD $f: $loc reaches T but is not in the reviewed list (N1)" ;;
+    esac
+  done
+done > "$WORK/proxied.bad" 2>&1
+[ -s "$WORK/proxied.bad" ] && bad "$(tr '\n' ';' < "$WORK/proxied.bad")"
+# N1: route literals in the whole server package (any file, any receiver) against
+# the reviewed inventory, and a mutation test that the inventory check catches
+# r.Handle, a new file, a renamed receiver and a new prefix.
+SRV="$ROOT/src/sub2api/backend/internal/server"
+INV="$ROOT/tools/deploy-check/sub2api-route-segments.txt"
+sh "$ROOT/tools/deploy-check/route-inventory.sh" "$SRV" "$INV" || bad "sub2api route inventory changed (route-inventory.sh)"
+TMPDIR="$WORK" sh "$ROOT/tools/deploy-check/route-mutation-test.sh" "$SRV" "$INV" > "$WORK/mutation.out" 2>&1 || bad "route inventory mutation test: $(tr '\n' ';' < "$WORK/mutation.out")"
 # L6: sub2api sends the nonce CSP itself; nginx adds none on the sub2api sites,
 # and the URL table asserts the header on both hosts.
 grep -Eqi '^[^#]*add_header[[:space:]]+Content-Security-Policy' "$CUT/nginx/fluxgate-sub2api.conf" "$PH" && bad "nginx adds a CSP on a sub2api site"

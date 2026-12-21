@@ -132,11 +132,46 @@
 - 中途被杀以后重跑，结果和只跑一次相同。
 - rollback.sh 在第一次追平之前保存 N-old 的逐户账本（`reverse-n-before.txt`），重跑时沿用。
 
-## 5. 与 gateway 现有候选的对照（截至 c306a8d）
+## 5. 与 gateway 现有候选的对照（截至 7fd8690）
 
-见 REHEARSAL.md §2 的反向工具一节。要点：
-- 候选的命令是 `cutover-replay <reverse-replay|reconcile> <restricted.json>`，只用 `CUTOVER_TARGET_DSN`。
-- 它只读写自己的 `cutover_*` 表，不读 T，也不写 N-old 的 `users`、`tokens`、`logs`。
-- 它没有 `capabilities` 命令，也没有 `catch-up --state`。
-- N3-RELEASE.md 写的输入字段名是 snake_case，但 Go 结构体没有 json 标签：用文档的写法运行时，bcb09c0 返回「lacks stable source identity」。
-- 接入前这些都要补齐，或者按本契约改。
+### 5.1 早期候选（c306a8d、436ce7c、bcb09c0）
+
+- 命令是 `cutover-replay <reverse-replay|reconcile> <restricted.json>`，只用 `CUTOVER_TARGET_DSN`，只读写自己的 `cutover_*` 表。
+- 不读 T，也不写 N-old 的 `users`、`tokens`、`logs`。没有 `capabilities`，没有 `catch-up --state`。
+- N3-RELEASE.md 写的输入字段名是 snake_case，但 Go 结构体没有 json 标签。照文档的写法运行，bcb09c0 返回「lacks stable source identity」。
+
+### 5.2 7fd8690：已作为独立核对器接入
+
+- 命令是 `cutover-replay reconcile <source-instance>`，环境变量是 `CUTOVER_SOURCE_DSN`（T）和 `CUTOVER_TARGET_DSN`（N-old）。
+- 两边都读 `cutover_n3_keys` 和 `cutover_n3_users`；目标侧还要读 `cutover_writer_handoff`，要求状态 frozen 且尚未 handed_off。
+- 比对内容：
+  - key：缺失；目标额度大于来源时报 `permission_expanded`；分组、吊销、到期、模型、凭据类型逐项比对。
+  - 用户：缺失；分组和订阅逐项比对；并发和 RPM 是目标大于来源时报 `permission_expanded`。
+- 退出码：有差异或出错退出 1，同时逐条输出 `account=… field=… reason=…`；用法错误退出 2；通过时退出 0 并输出 `reconcile_differences=0`。CI 全绿。
+- **共用接口文件** `sql/cutover-n3-interface.sql`，版本标记 `fluxgate-n3/1`（视图 `cutover_ro.cutover_n3_interface`，以及视图注释）。
+  - 两个库上原样执行同一个文件。release 和 gateway（PR 35）都按提交号和 sha256 钉住它。
+  - 文件头写明了四个视图的列、类型、含义和授权：`cutover_n3_keys`、`cutover_n3_users`、`cutover_writer_handoff`、`cutover_n3_interface`。改动任何一项都要换版本号，两边重新钉住。
+  - 视图读的是各库 side 文件里定义的暂存视图 `cutover_ro.n3_keys_src`、`cutover_ro.n3_users_src`：T 上来自 `sql/reverse-source-t.sql`，N-old 上来自 `sql/reverse-source-nold.sql`。
+  - 账号键是 §2 的 `user_ref`；key 引用是去掉 `sk-` 的 key 值的 md5，不出现 key 本身。
+  - 额度换算成 N-old 单位，无限额度记为 bigint 最大值；到期是 epoch 秒的文本形式，`-1` 表示永不过期。
+  - 模型、凭据类型、用户分组、并发、RPM、订阅两边都填固定的 `-` 或 0：这些字段由发布侧的 `t-user-fixed` 和 `n-fixed` 两项检查负责。
+  - `cutover_writer_handoff` 读 `cutover_ro.handover_state`。这张表由 `rollback.sh` 在调用核对器之前写入当前状态；`handed_off` 恒为 false，release 不让工具完成交接。所以 `PrepareReverseReplay` 和 `CompleteWriterHandoff` 都用不上。
+  - 授权：只有 `cutover_reverse_ro` 能读这四个视图，默认只读，`search_path` 只有 `cutover_ro`。它读不到 public、`t_*`、`n_*`，也读不到 `handover_state` 本身；PUBLIC 继承来的权限已收回（`sql/reverse-privileges-check.sql`，演练 PRIV）。
+- 7fd8690 自带的 `cutover_n3_*` 表和 `reverse-replay` 写入路径，在这里不用：release 只把它当只读核对器。
+- `rollback.sh` 的调用方式：从 T_PG 的镜像起一个一次性容器，挂上 T 和 N-old 两个网络，以只读方式挂载钉死的二进制。DSN 从 `PIN_REVERSE_ENV_FILE`（0600）按变量名传入，不出现在命令行和日志里。
+- 钉死项：`PIN_REVERSE_VERIFIER_PATH`、`PIN_REVERSE_VERIFIER_SHA256`、`PIN_REVERSE_ENV_FILE`（PINS.env.example）。
+- 演练证据，见 REHEARSAL.md：
+  - E2a：漏掉额度时，核对器退出 1，报 `permission_expanded`。
+  - E2b：DSN 错误或没有 SELECT 权限时，核对器退出 1。
+  - E2：连续两次退出 0，两次输出相同。
+  - E2q：QA 指出的漏报（目标偏低、缺失、多余）都由发布侧对账拦住，核对器的结果只记录。
+  - E2c：畸形 DSN 下核对器会回显密码，`rollback.sh` 落盘前做了脱敏。
+- 解析方式：`rollback.sh` 看退出码。非零就停下，退出码 6。按 stdout 里有没有 `account=` 行，日志区分「差异」和「读取或数据库错误」；这个分类只写日志，不参与判断。输出先脱敏再落盘。
+
+### 5.3 仍缺
+
+7fd8690 不写 N-old，所以不是追平工具。把它钉成 `PIN_REVERSE_TOOL_PATH` 时，覆盖闸门会以退出码 3 拒绝，因为它没有 `capabilities`（演练 E2r）。正式的 `catch-up --state` 还要满足：
+- §3 的 21 个字段全部声明并带回；
+- §4 的环境变量和退出码；
+- 只写 N-old 的 `users`、`tokens`、`logs`，在一个事务里完成，并且幂等；
+- 不出现 `SET … read_only` 或 `BEGIN READ WRITE`；读 T 只用 `cutover_reverse_ro`。

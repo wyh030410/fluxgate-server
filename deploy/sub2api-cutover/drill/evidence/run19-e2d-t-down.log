@@ -1,0 +1,4 @@
+2026-12-21T19:11:57Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.maintenance -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
+2026-12-21T19:11:57Z site pool: /root/drill/nginx/sites-available/pool.maintenance -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
+Error response from daemon: container ffa85d42c3be64ac378c286c92586b7c22931e7b8e8d7f3a9c67910ee73b49c7 is not running
+2026-12-21T19:12:00Z ROLLBACK STOPPED (READ ERROR): T database unreadable or empty result (sub2api-counts.sql, psql exit 1). State new_frozen, site in maintenance.

@@ -21,6 +21,7 @@
 : "${NEWAPI_DB_USER:=root}"
 : "${NEWAPI_DB:=new-api}"
 : "${NEWAPI_PORT:=3000}"
+: "${NEWAPI_NET:=new-api_default}"   # docker network of N-old's database
 # S-old
 : "${SOLD_CTR:=sub2api}"
 : "${SOLD_PG:=sub2api-postgres}"

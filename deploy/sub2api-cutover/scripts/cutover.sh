@@ -27,6 +27,9 @@ need() { isdone "$1" || die "phase $1 has not completed"; }
 
 p_preflight() {
   [ "$(hstate)" = old_writable ] || die "handover state is $(hstate); preflight only runs before the handover"
+  # N4: a live record in state old_writable is an earlier handover whose rollback was
+  # killed before its archive; its watermarks and id must not be reused.
+  [ -e "$HRECORD" ] && die "N4: handover record $(grep '^handover_id=' "$HRECORD" | cut -d= -f2) from an earlier attempt is still live; run rollback.sh to archive it first"
   # First handover in this STATE_DIR: write the state explicitly (L3).
   [ -e "$HSTATE" ] || { printf 'old_writable\n' > "$HSTATE.tmp" && mv -f "$HSTATE.tmp" "$HSTATE"; log "handover state initialised: old_writable"; }
   . "$PINS"
@@ -114,9 +117,17 @@ p_import() {
   # as records without billing (G2); idempotent on re-run (keyed by source ID).
   # L11: every source connection uses SOURCE_PGOPTIONS (read-only transactions;
   # `docker exec -e PGOPTIONS=...`), and both sources are proven unchanged after.
+  # SOURCE_NEWAPI_DB_USER / SOURCE_SOLD_DB_USER name a SELECT-only role on each source
+  # when the owner has approved one (README §9; the drill uses cutover_reverse_ro):
+  # then neither SET default_transaction_read_only=off nor BEGIN READ WRITE can write.
   NEWAPI_PG=$NEWAPI_PG SOLD_PG=$SOLD_PG T_PG=$T_PG T_CTR=$T_CTR DOCKER="$DOCKER" \
   SOURCE_PGOPTIONS='-c default_transaction_read_only=on' \
+  SOURCE_NEWAPI_DB_USER="${SOURCE_NEWAPI_DB_USER:-}" SOURCE_SOLD_DB_USER="${SOURCE_SOLD_DB_USER:-}" \
     "$PIN_IMPORTER_PATH" import --state "$STATE_DIR" | tee "$STATE_DIR/import.out"
+  # N3: the importer records where every T user and key came from
+  # (REVERSE-SOURCE-CONTRACT.md §2); the reverse reconciliation keys on it.
+  t_sql -c "select to_regclass('public.cutover_import_receipts') is not null" | grep -qx t \
+    || die "N3: T has no cutover_import_receipts table after the import (importer contract)"
   nb() { grep -E '^(users|tokens|logs|top_ups)\.' "$1"; }
   sb() { grep -E '^(users|api_keys|usage_logs|usage_billing_dedup|groups|accounts)\.|^table\|' "$1"; }
   diff <(nb "$STATE_DIR/newapi-sealed.txt") <(newapi_sql < "$SQL_DIR/newapi-counts.sql" | nb /dev/stdin) > "$STATE_DIR/newapi-post-import.diff" \
@@ -141,6 +152,8 @@ p_open() {
     t_isolated || die "T is not isolated (G4)"
     [ "$(redis_inflight_keys "$T_REDIS" "$T_ENV")" = 0 ] || die "T has in-flight keys before opening"
     t_sql < "$SQL_DIR/sub2api-counts.sql" > "$STATE_DIR/t-open-watermark.txt"
+    # N3: per-customer fields only T holds, as they are at opening (rollback compares)
+    t_sql < "$SQL_DIR/t-user-fixed.sql" > "$STATE_DIR/t-open-fixed.txt"
     date -u +%FT%TZ > "$STATE_DIR/open_at"
     advance old_frozen new_writable
   fi

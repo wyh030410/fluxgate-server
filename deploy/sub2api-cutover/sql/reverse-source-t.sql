@@ -1,6 +1,12 @@
--- REVERSE-SOURCE-CONTRACT.md §1: read-only source views for the reverse catch-up
--- tool on T (new sub2api). Isolated drill only; in production the owner approves
--- the schema and the role first (README §9). Run as T's database owner.
+-- REVERSE-SOURCE-CONTRACT.md §1: T (new sub2api) side of the reverse catch-up and
+-- of the N3 verifier interface. Isolated drill only; in production the owner
+-- approves the schema, the roles and the PUBLIC changes first (README §9-18).
+-- Run as T's database owner, then sql/cutover-n3-interface.sql.
+--   cutover_ro.t_*        T's per-customer state for the catch-up tool
+--   cutover_catchup_ro    SELECT on the t_* views only (the catch-up's T reader)
+--   cutover_ro.n3_*_src   staging for the shared N3 views (interface file)
+--   cutover_reverse_ro    the verifier's role: created and granted by the
+--                         interface file (the four N3 views, nothing else)
 -- The views expose only what the tool needs: no e-mail in clear except the e-mail
 -- column the tool must carry back, no key material except the canonical key value
 -- it must write to N-old, no password hash unless the customer changed it on T.
@@ -32,7 +38,9 @@ select u.id as t_user_id,
        (u.deleted_at is not null) as deleted,
        round(u.balance * 500000)::bigint as balance_units,
        case when u.password_hash like '!imported%' or u.password_hash = 'cutover-login-disabled' then null else u.password_hash end as password_hash_if_changed,
-       u.concurrency, u.rpm_limit
+       u.concurrency, u.rpm_limit,
+       coalesce(round((select sum(l.actual_cost) from usage_logs l where l.user_id = u.id and l.request_id not like 's2a-old:%') * 500000)::bigint, 0)
+         as native_usage_units
   from users u;
 
 create or replace view cutover_ro.t_keys as
@@ -71,14 +79,55 @@ create or replace view cutover_ro.t_user_platform_quotas as
 select q.user_id as t_user_id, q.platform, q.daily_limit_usd, q.weekly_limit_usd, q.monthly_limit_usd
   from user_platform_quotas q;
 
--- Read-only role for the tool: the cutover_ro views only, nothing in public.
+-- Staging for the shared N3 views (sql/cutover-n3-interface.sql, fluxgate-n3/1).
+-- T is the source of the comparison. Every key of a customer is listed; deleted or
+-- disabled keys are revoked, so a key revoked on T must be revoked on N-old too.
+create or replace view cutover_ro.n3_keys_src as
+select u.user_ref as account_id, md5(k.key_value) as key_ref,
+       (case when k.quota_mode = 'unlimited' then 9223372036854775807 else k.remain_units end)::bigint as quota,
+       coalesce(k.group_name, '') as groups, not k.enabled as revoked, k.expires_epoch::text as expires_at
+  from cutover_ro.t_keys k join cutover_ro.t_users u on u.t_user_id = k.t_user_id
+ where u.role = 'user' and not u.deleted;
+create or replace view cutover_ro.n3_users_src as
+select u.user_ref as account_id from cutover_ro.t_users u where u.role = 'user' and not u.deleted;
+drop view if exists cutover_ro.cutover_n3_keys, cutover_ro.cutover_n3_users;  -- recreated by the interface file
+
+-- Roles. noinherit, read-only by default, search_path cutover_ro only.
 do $$ begin
+  if not exists (select 1 from pg_roles where rolname = 'cutover_catchup_ro') then
+    create role cutover_catchup_ro login nosuperuser nocreatedb nocreaterole noinherit;
+  end if;
   if not exists (select 1 from pg_roles where rolname = 'cutover_reverse_ro') then
     create role cutover_reverse_ro login nosuperuser nocreatedb nocreaterole noinherit;
   end if;
 end $$;
-alter role cutover_reverse_ro set default_transaction_read_only = on;
-revoke all on schema public from cutover_reverse_ro;
-revoke all on all tables in schema public from cutover_reverse_ro;
-grant usage on schema cutover_ro to cutover_reverse_ro;
-grant select on all tables in schema cutover_ro to cutover_reverse_ro;
+alter role cutover_catchup_ro set default_transaction_read_only = on;
+alter role cutover_catchup_ro set search_path = cutover_ro;
+revoke all on all tables in schema cutover_ro from cutover_catchup_ro, cutover_reverse_ro;
+revoke all on all tables in schema public from cutover_catchup_ro, cutover_reverse_ro;
+grant usage on schema cutover_ro to cutover_catchup_ro;
+grant select on cutover_ro.t_users, cutover_ro.t_keys, cutover_ro.t_usage, cutover_ro.t_user_subscriptions,
+                cutover_ro.t_user_allowed_groups, cutover_ro.t_user_platform_quotas to cutover_catchup_ro;
+
+-- What PUBLIC gives every role (security re-check, QA 2.5/5.2, gateway): with
+-- pg_database.datacl NULL the built-in default applies, i.e. PUBLIC has CONNECT
+-- and TEMPORARY on the database; schema public gives PUBLIC USAGE (PG 15+: no
+-- CREATE); functions give PUBLIC EXECUTE. The cutover roles inherit all of that
+-- although nothing grants it to them. Record it, then neutralise it: the cutover
+-- roles get CONNECT explicitly, nothing else from PUBLIC. Superusers and the
+-- owner are unaffected; any other login role must be checked by the owner first
+-- (the notice lists them).
+select 'public_acl_before|database|' || coalesce(datacl::text, 'NULL (built-in default: PUBLIC CONNECT, TEMPORARY)') from pg_database where datname = current_database();
+select 'public_acl_before|schema public|' || coalesce(nspacl::text, 'NULL') from pg_namespace where nspname = 'public';
+select 'public_acl_before|functions in public executable by PUBLIC|' || count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+ where n.nspname = 'public' and (p.proacl is null or exists (select 1 from aclexplode(p.proacl) a where a.grantee = 0 and a.privilege_type = 'EXECUTE'));
+select 'other_login_roles|' || coalesce(string_agg(rolname, ',' order by rolname), '-') from pg_roles
+ where rolcanlogin and not rolsuper and rolname not like 'cutover\_%' and rolname <> current_user;
+do $$ begin
+  execute format('revoke connect, temporary, create on database %I from public', current_database());
+  execute format('grant connect on database %I to cutover_catchup_ro, cutover_reverse_ro', current_database());
+end $$;
+revoke create, usage on schema public from public;
+revoke execute on all functions in schema public from public;
+select 'public_acl_after|database|' || coalesce(datacl::text, 'NULL') from pg_database where datname = current_database();
+select 'public_acl_after|schema public|' || coalesce(nspacl::text, 'NULL') from pg_namespace where nspname = 'public';

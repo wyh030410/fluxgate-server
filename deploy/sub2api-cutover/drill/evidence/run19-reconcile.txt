@@ -1,0 +1,16 @@
+== N-old ledger -> T (users, keys, balances)
+OK   users imported (N-old not deleted): 3
+OK   enabled keys imported: 3
+OK   balance increase USD = N-old (quota+aff)/500000: 298.20950000
+OK   negative balances on T: 0
+OK   frozen balance increase: 0.00000000
+OK   total_recharged increase: 0.00000000
+== S-old records -> T (history only, no new charge)
+OK   history usage rows imported: 192
+OK   usage_billing_dedup new rows: 0
+OK   usage_billing_dedup_archive new rows: 0
+OK   billing_usage_entries new rows: 0
+OK   user_subscriptions new rows: 0
+OK   payment_orders new rows: 0
+OK   admins on T = S-old admins (+approved N-old: 0): 1
+OK   users_pw_backup absent on T (excluded): false

@@ -1,0 +1,1 @@
+2026-12-21T19:16:06Z FATAL: N4: handover record 20261221T191444Z-1192337 from an earlier attempt is still live; run rollback.sh to archive it first

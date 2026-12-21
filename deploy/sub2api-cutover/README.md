@@ -70,7 +70,8 @@
 - 所有脚本都以 `ubuntu`（非 root）在主机上运行，需要提权的命令统一走 `sudo -n`（`lib.sh` 的 `SUDO`）。共用发布锁 `/home/ubuntu/staging/fluxgate-new-api-release.lock`，同一时刻只有一个发布在跑。
 - 导入工具在主机上以一次性容器运行：读 N-old 和 S-old（都已封存）用**只读**连接，只写 T。不在主机上编译，只传 gateway 构建好、钉了 hash 的产物。
   - 只读的落实（安全 L11）：`cutover.sh import` 给导入工具传 `SOURCE_PGOPTIONS='-c default_transaction_read_only=on'`，工具对两个来源的每个连接都必须带上（`docker exec -e PGOPTIONS=…`，演练替身照此实现）。这是契约，不能阻止工具自己 `SET` 回去，所以导入后再**证明**：N-old 和 S-old 的计数、合计和内容指纹与封存水位逐行相同（`newapi-post-import.diff`、`sold-post-import.diff` 为空），否则 import 失败。
-  - 如果 gateway 的正式工具改用独立的只读数据库角色，需要在两个来源库上建角色，这是对封存库的写操作，须所有者批准后在窗口前做，并在发布日志记录。
+  - 如果 gateway 的正式工具改用独立的只读数据库角色，需要在两个来源库上建角色，这是对封存库的写操作，须所有者批准后在窗口前做，并在发布日志记录（§9-18）。
+  - 只授予 SELECT 的角色（安全 N5）：`drill/import-ro-role.sql` 建 `cutover_import_ro`。它只有 public 下的 SELECT 权限，默认只读，并撤销了 `users_pw_backup`。`cutover.sh import` 把 `SOURCE_NEWAPI_DB_USER` 和 `SOURCE_SOLD_DB_USER` 传给工具。演练 RO 在两个来源库上证明：用这个角色执行 `SET default_transaction_read_only=off` 后再 UPDATE，或者执行 `BEGIN READ WRITE`，都报「permission denied」。对照组是库所有者只带会话默认值，同样的语句可以写。演练里这次交接的导入就是用这个角色读的。**正式工具里不得出现 `SET … read_only` 或 `BEGIN READ WRITE`**；生产角色须所有者批准。安全复核的结论是 L11「部分关闭」：只读角色在演练中已证明有效，生产库上还没有建。
 - T 的 `.env`（`/home/ubuntu/sub2api-t/.env`，0600）只含 T 自己生成的密钥：数据库和 Redis 密码、`JWT_SECRET`（T 自己生成，**不复用** S-old 的 `security_secrets`）、TOTP 加密密钥、管理员初始密码。preflight 只记录长度。
 - 生产主机只有 2 核、3.8 GB 内存、没有交换分区。dump 用 `nice -n19` 和 `ionice -c3`，不在高峰做。T 的资源估算见 §10.4。
 
@@ -184,16 +185,33 @@ Google 回调**新增 → 并存 → 恢复**（控制台由所有者维护，re
 
 - **T 第一次业务写入之前**：可以直接回滚（§5.1）。
 - **之后**：不得从备份覆盖。只能把 T 上的增量按**稳定事件 ID 去重**回放到 N-old。反向追平工具由 gateway 提供。
-- **反向追平工具未就绪是切流的阻塞项**（`GATE_REVERSE_TOOL`）。`rollback.sh` 的接入已完成（§5.2）：钉住 `PIN_REVERSE_TOOL_PATH` 和 `PIN_REVERSE_TOOL_SHA256` 就会调用，演练 E2 用替身跑通。正式工具交付时补：提交号和 sha256；事件 ID 规则；回放顺序；幂等证明；在演练 E2 上的运行记录。
+- **反向追平工具未就绪是切流的阻塞项**（`GATE_REVERSE_TOOL`）。`rollback.sh` 的接入已完成（§5.2），工具契约见 `REVERSE-SOURCE-CONTRACT.md`。
+- gateway 2026-12-21 交付了 `7fd8690`（`cutover-replay`，CI 全绿）。它只有 `reconcile` 子命令，也就是独立核对器：用两个只读 DSN 读两边的 N3 视图，只在目标额度大于来源时报 `permission_expanded`。它没有 `capabilities`，也没有写 N-old 的 `catch-up`。
+- 所以把它钉作追平工具时，覆盖闸门会拒绝（演练 E2r，退出码 3）。它已经作为 §5.2 第 5 步的独立核对器接入，并在演练 E2a、E2b、E2 上跑过。追平本身仍由演练替身完成，正式的追平工具还要等 gateway 交付。
 
 ### §4.8 切流后对外开放的路径（安全 M1、L5、L6、L7）
 
 sub2api 0.2.26 除了 `/v1`、`/v1beta` 以外，还在根路径注册了一批模型接口（`routes/gateway.go` 的 rootRoute 别名、`/v3` 和 `/api/v3` 前缀、`/backend-api/codex`、`/antigravity`，`routes/mcp.go` 的 `/.well-known/oauth-*`）。2026-12-21 只读核对生产最近 14 天（nginx 访问日志和 S-old 的 http.access 日志，只看汇总）：这些路径**没有一次成功的外部调用**。S-old 14 天 485 条用量全部来自 `/v1/messages`；nginx 的 43 次 2xx 全是扫描器探测（`/v3/.env`、`/live/.env`、`.../cache.php` 等）拿到的 SPA 兜底页。所以直接关闭，不需要所有者决定：
-- **fluxgate.tech**（`fluxgate-sub2api.conf`）：snippet `fluxgate-sub2api-rootapi.conf` 对这些前缀返回 404 JSON；`/api/v3` 由 `/api/` 兜底返回 404。公开的模型 API 只有 `/v1/`、`/v1beta/`，都套 `fg_api` 限流。
+- **fluxgate.tech**（`fluxgate-sub2api.conf`）也改成**白名单**（安全 N1）。放行的只有：
+  - `/v1/`、`/v1beta/`，都套 `fg_api` 限流；
+  - `/api/v1/`；
+  - `/setup/status`、`/health`、`/assets/`；
+  - 根目录的静态文件；
+  - SPA 的 27 个客户端路由前缀，转发时改写成 `/`，与管理域名同一份清单。
+  
+  其余一律返回 404 JSON，包括今后新版本加在根路径上的任何路由。snippet `fluxgate-sub2api-rootapi.conf` 仍然保留，作为第二道防线。
 - **管理域名**（`pool.hardened.conf`）改成**白名单**：只把 `/api/v1/`（auth 套 `fg_auth`、admin 套 `fg_admin`、其余套 `fg_api`）、`/setup/status`、`/health`、`/assets/`、根目录静态文件和 SPA 的客户端路由转给 T；SPA 路由转发时路径改写成 `/`（不带参数），T 的任何网关处理器都匹配不到。其余一律 404，包括 `/v1`、`/v1beta`、全部根路径模型接口和扫描路径。
-- `tools/deploy-check/check.sh` 从 `src/sub2api` 源码读出根路径路由和前端路由：任何根路径路由没被 rootapi 关闭、任何 SPA 路由不在管理域名白名单里、或者二者冲突，都会失败。换 sub2api 版本时这一步会提示更新（ROUTES §5）。`cutover-urls.tsv` 两个域名各有这些路径的行（演练 C）。
+- `tools/deploy-check/check.sh` 从 `src/sub2api` 源码读出根路径路由和前端路由。下列任一情况都会失败：
+  - 根路径路由没被 rootapi 关闭；
+  - SPA 路由不在白名单里；
+  - 两个站点的 SPA 清单不一致；
+  - 二者冲突；
+  - 两个站点上有不在审定清单里的 location 会转发给 T（结构断言）；
+  - `internal/server` 下所有非测试 `.go` 文件里的路由字面量，出现了审定清单 `tools/deploy-check/sub2api-route-segments.txt`（251 个首段）以外的首段（`route-inventory.sh`）。不论用的是哪个接收者变量、写在哪个文件里、是 `Handle` 还是前缀循环都算。
+  
+  `route-mutation-test.sh` 每次都会做四种变异：`r.Handle`、新文件、改名的接收者、前缀循环里加 `/v4`。四种都必须被拦住。负例（多一个转发的 location、SPA 清单漂移、去掉 404 兜底、管理域名转发 `/v1/`）都失败（`reports/r2-deploy-check-neg3.log`）。换 sub2api 版本时，先审新的首段再更新清单（ROUTES §5）。`cutover-urls.tsv` 两个域名各有这些路径的行（演练 C）。
 - **CSP**（L6）：由 sub2api 自己下发 nonce CSP，nginx 不再加第二个 CSP；`cutover-urls.tsv` 在两个域名上断言 `Content-Security-Policy` 头带 nonce。HSTS 由所有者决定（§9-16）。
-- **error_log 与查询串**（L7）：nginx 没有办法去掉 error_log 请求行里的参数。`limit_req_log_level warn` 让限流拒绝在默认的 error 级别下不写 error_log（最常见的情况）；上游错误（连 T 失败或超时）仍会以 error 级别写入带查询串的请求行，**这是接受的残余风险**：error.log 是 0640 `www-data:adm`，随 access.log 轮转。演练 F 同时检查 access.log 和 error.log 里没有 CANARY。
+- **error_log 与查询串**（L7）：nginx 没有办法去掉 error_log 请求行里的参数。`limit_req_log_level warn` 让限流拒绝在默认的 error 级别下不写 error_log（最常见的情况）；上游错误（连 T 失败或超时）、请求体过大（413）和 `open() failed`（静态文件不存在）仍会以 error 级别写入带查询串的请求行，**这是接受的残余风险**（安全复核：L7 部分接受）：error.log 是 0640 `www-data:adm`，随 access.log 轮转。演练 F 同时检查 access.log 和 error.log 里没有 CANARY。
 - **日志轮转**（L5）：T 的三个容器都用 json-file，`max-size 20m`、`max-file 5`（每个容器最多约 100 MB），deploy-check 断言。
 
 ## §5 回滚
@@ -204,28 +222,69 @@ sub2api 0.2.26 除了 `/v1`、`/v1beta` 以外，还在根路径注册了一批�
 
 1. 两个站点切到维护配置，等生效。状态 `new_writable → new_frozen`。
 2. 守卫：用开放水位 `t-open-watermark.txt` 和此刻的水位比对 T 的业务表：用户、key、用量、计费、支付、订阅、兑换、身份、幂等等，以及全部合计。水位里还有**内容指纹**（安全 L1，`sql/sub2api-counts.sql`）：对 users（状态、邮箱、密码哈希、余额、角色、并发等）、api_keys（状态、额度、已用、到期、分组、IP 名单）、groups、accounts（配置和凭据的哈希，不含运行时调度字段）、user_subscriptions、user_allowed_groups 各算一个 md5。所以计数和合计不变的改动（例如在 T 上封禁一个用户、改 key 到期、两笔方向相反的余额调整）也会被看到。只在登录或读取时变化的列（`last_login_at`、`last_used_at`、`updated_at`）不计入，登录不会挡住回滚。基线缺失或为空时直接拒绝（L3）。**有差异就进入 §5.2。**
-3. 封存 T。
+3. 封存 T 之前先排空（安全 N6）：T 的 Redis 里在途预扣和并发槽键（`billing:inflight*`、`concurrency:account|user`）都要归零，最多等 `T_DRAIN_WAIT` 轮；`usage_logs` 和 `usage_billing_dedup` 还要连续两次读数不变。之后才封存 T。等不到就 `die`，T 不封存，状态保持 `new_frozen`（演练 N6）。
 4. 启动 S-old（`unless-stopped`），等健康，核对它与 `sold-sealed.txt` 一致（计数、合计，以及 users、api_keys、groups、accounts 的内容指纹）。
 5. 启动 N-old（`always`），等健康，核对 users / tokens / logs / top_ups 的计数、合计和指纹与基线一致（`newapi-sealed.txt`，追平后是 `newapi-caughtup.txt`）。
 6. 切回 `fluxgate.pre-cutover` 和 `pool.pre-cutover`，连续 5 次探测都不是维护模式才算生效。
 7. 先清除阶段标记，再把状态推进到 `old_writable`（L2）；交接记录归档，这次交接的文件移到 `archive.<id>/`。
+   - 如果在推进到 `old_writable` 之后、归档完成之前被杀（安全 N4）：重跑 `rollback.sh` 会发现状态是 `old_writable` 但交接记录还在，于是补做归档并返回 0。
+   - 在此之前，`cutover.sh preflight` 只要看到还在的交接记录就拒绝，不会沿用上一轮的封存水位和交接 id（演练 N4：preflight 拒绝 → rollback 补归档 → 新一轮交接拿到新 id，回滚通过）。
 
 演练 D（允许）、L1（只改用户状态也拒绝）、E（无工具时拒绝）均通过。
 
-### §5.2 T 已有业务写入：回滚的后半段（安全 M3）
+### §5.2 T 已有业务写入：回滚的后半段（安全 M3、N3）
 
-守卫发现差异后，`rollback.sh` 走下面的流程。**反向追平工具没有钉住时（生产现状，`GATE_REVERSE_TOOL` 保持阻塞），第 1 步之前就以退出码 3 拒绝**，站点保持维护、状态停在 `new_frozen`，由所有者决定向前修复 T，或等工具交付。
+守卫发现差异后，`rollback.sh` 走下面的流程。站点切到维护以后，每一种停下的情况都单独打标签，并且都让站点留在维护、状态留在 `new_frozen`：
+- 前提不满足：`ROLLBACK REFUSED`，退出码 3。
+- 发布侧自己的对账有差异：`ROLLBACK STOPPED (RECONCILE DIFFERENCE)`，退出码 4。
+- 发布侧要读的库读不到或读出为空：`ROLLBACK STOPPED (READ ERROR)`，退出码 5。
+- gateway 的核对器非零退出：`ROLLBACK STOPPED (VERIFIER FAILED)`，退出码 6。
+- 其他错误：`FATAL`，退出码 1。
 
-1. **冻结 T**：封存 T 的应用（数据库保持运行，只供工具读取），写 `t-final-watermark.txt`，并确认此后 T 不再变化。
-2. **N-old 未被动过**：N-old 的应用仍是封存状态；核对它与 `newapi-sealed.txt` 一致，再写逐用户的「追平前」账 `reverse-n-before.txt`（`sql/newapi-user-ledger.sql`）。
-3. **反向追平**：运行钉死路径和 sha256 的工具 `PIN_REVERSE_TOOL_PATH catch-up --state $STATE_DIR`。契约（gateway）：
-   - 只读 T（只读事务），只写 N-old 的库，不碰 S-old；在一个事务里完成；幂等，被杀后重跑会收敛。
-   - 按客户回放开放后的变化：余额（`quota + aff_quota = round(T 余额 × 500000)`）、状态、邮箱、在 T 上改过的密码、删除；导入 key 的状态和到期、在 T 上新建的 key；T 自己的扣费写成 N-old 的消费日志（type 2，`request_id = reverse:<T 的 request_id>`）并计入 `used_quota`；在 T 上注册的用户在 N-old 新建。
-   - 有限额 key 的剩余额度（`GATE_LIMITED_KEYS`）、订阅、支付订单、充值、兑换码、邀请账本由正式工具补齐；演练替身不覆盖。
-4. **逐用户对账**（`reverse-reconcile.diff` 必须为空）：用 `sql/t-user-ledger.sql` 和 `sql/newapi-user-ledger.sql` 两边各出一行一客户（键是 `md5(lower(email))`，不落个人信息），比对余额、状态（含 L1 的停用和封禁）、启用的 key 集合及到期、密码，以及「T 开放后的扣费 = N-old `used_quota` 和消费日志条数的增量」。在 T 上没改过的密码（导入占位）按 N-old 原值比对。不一致就以退出码 1 停下，状态 `new_frozen`。
-5. **新基线**：写 `newapi-caughtup.txt` 和标记 `reverse.done`（两份水位的 sha256）。此后守卫以 `t-final-watermark.txt` 为基线，N-old 以 `newapi-caughtup.txt` 为基线；中途被杀后重跑 `rollback.sh` 会从这里继续，不会重复追平。然后接着做 §5.1 的第 3–7 步。
+**是否继续，只由发布侧自己的检查决定。** 核对器的输出只用来在日志里区分「差异行」和「读取或数据库错误」，不参与判断（QA 2.4、2.5：`7fd8690` 漏报目标偏低、缺失和多余）。工具和核对器的输出先脱敏再落盘：URL 里的用户信息、`user:密码@`、`password=` 都会去掉。这样，畸形 DSN 让核对器把密码打到 stderr 时，日志和报告里也不会有（演练 E2c）。
 
-演练 E2 用 `drill/fake-reverse.sh` 替身把这条路径完整跑通（T 上 1 个客户被停用、1 个 key 改了到期、164 次扣费）；重跑 `rollback.sh` 返回 0「没有可回滚的」。
+**反向追平工具没有钉住时（生产现状，`GATE_REVERSE_TOOL` 保持阻塞），第 0 步之前就以退出码 3 拒绝**，站点保持维护、状态停在 `new_frozen`，由所有者决定向前修复 T，或等工具交付。工具契约见 `REVERSE-SOURCE-CONTRACT.md`。
+
+0. **覆盖闸门（N3）**：运行 `PIN_REVERSE_TOOL_PATH capabilities`。工具必须为 21 个 N3 字段各声明一行 `covers=<字段>`（契约 §3、§4）。缺任何一个就拒绝（退出码 3），日志里列出缺了哪些。这一步在动 N-old 之前。另外还要钉住独立核对器 `PIN_REVERSE_VERIFIER_PATH` / `_SHA256` 和 DSN 文件 `PIN_REVERSE_ENV_FILE`（0600），否则同样拒绝。
+1. **冻结 T**：先按 §5.1 第 3 步排空并封存 T 的应用（N6）。数据库保持运行，只供读取。然后写 `t-final-watermark.txt`，并确认此后 T 不再变化。
+2. **N-old 存不下的字段不许变**：这些是只有 T 才有的字段，包括并发、RPM、专属分组、订阅、平台额度，以及 key 的黑名单和 5h/1d/7d 限额。用 `sql/t-user-fixed.sql` 和开放时保存的 `t-open-fixed.txt` 比对。在 T 上注册的用户必须是默认值。有变化就拒绝（退出码 3），并把每个客户的每个字段写进 `t-fixed.diff`（演练 N3T 逐项证明）。
+3. **N-old 未被动过**：N-old 的应用仍是封存状态。先核对它与 `newapi-sealed.txt` 一致，再写两份「追平前」的账：逐用户的 `reverse-n-before.txt`（`sql/newapi-user-ledger.sql`），以及 N-old 独有字段的 `reverse-n-fixed-before.txt`（`sql/newapi-user-fixed.sql`，包括用户分组、订阅和 key 的模型限制）。
+4. **反向追平**：`PIN_REVERSE_TOOL_PATH catch-up --state $STATE_DIR`，环境变量见契约 §4。
+   - 只读 T，只写 N-old 的库，不碰 S-old；在一个事务里完成；幂等。
+   - 按客户回放：余额、状态、邮箱、在 T 上改过的密码、删除、在 T 上注册的用户；T 自己的扣费写成消费日志（type 2，`request_id = reverse:<T 的 request_id>`）并计入 `used_quota`。
+   - 每个格式的 key 都要回放（包括非 `sk-` 的自定义 key）：启用和吊销、到期、额度（无限或剩余单位）、分组名、IP 白名单。
+   - 收紧（吊销、缩短到期、减额度、加 IP 白名单）必须带回；带不回的必须拒绝（退出码 3）。
+5. **对账**，任何一项不通过就退出 1，状态保持 `new_frozen`：
+   - 逐用户（`reverse-reconcile.diff` 必须为空）：两边各出一行一客户，键是 `user_ref`，不落个人信息。比对余额、状态、全部启用 key 的指纹、密码，以及扣费增量。key 指纹覆盖每种格式：值的 md5、到期、额度、分组、IP 白名单。
+   - N-old 独有字段在追平前后不变（`n-fixed.diff` 为空）。
+   - 可选的独立核对器：gateway 的 `cutover-replay reconcile fluxgate-sub2api-t`。`7fd8690` 不作为切流工具验收，只当核对器用。它在一次性容器里运行，挂上 T 和 N-old 两个网络。两边的 DSN 都用角色 `cutover_reverse_ro`，这个角色只能读接口文件 `sql/cutover-n3-interface.sql`（版本 `fluxgate-n3/1`，两边共用、各自钉住）里的四个视图。退出 0 并输出 `reconcile_differences=0` 才算通过；非零就停下（退出码 6）。
+6. **新基线**：写 `newapi-caughtup.txt` 和标记 `reverse.done`。此后守卫以 `t-final-watermark.txt` 为基线，N-old 以 `newapi-caughtup.txt` 为基线。中途被杀后重跑 `rollback.sh` 会从这里继续，不会重复追平。然后接着做 §5.1 的第 4–7 步。
+
+最小权限（gateway、QA 复核）：
+- `cutover_reverse_ro`（核对器）：只读接口文件里的四个视图。
+- `cutover_catchup_ro`（追平工具读 T）：只读 `cutover_ro.t_*` 视图。
+- `cutover_reverse_writer`（追平工具写 N-old）：只有列级授权。
+  - 可以改：`users` 的余额、已用、状态、邮箱、密码、删除；`tokens` 的状态、到期、额度、分组、IP 白名单。
+  - 可以插：新客户、新 key、消费日志。
+  - 碰不到：`role`、`group`、`aff_quota`、访问令牌、模型限制；也不能 DELETE、TRUNCATE、setval，或访问其他表。
+- PUBLIC 默认给的权限会被每个角色继承：数据库的 CONNECT 和 TEMPORARY（`datacl` 为 NULL 时就是内置默认）、schema public 的 USAGE、public 里函数的 EXECUTE。两个 side 文件先把这些记下来（apply 输出里的 `public_acl_before`），再从 PUBLIC 收回。
+  - cutover 角色只显式拿 CONNECT。
+  - writer 另外显式拿 TEMPORARY，因为演练替身在一个事务里用临时表暂存 T 的行；gateway 的工具如果用不到，就不要给。
+  - 超级用户和库所有者不受影响。其他登录角色在 apply 输出的 `other_login_roles` 行里列出，生产上由所有者先核对（§9-18）。
+- `sql/reverse-privileges-check.sql` 用 `has_*_privilege` 逐个角色、逐个对象断言，包含从 PUBLIC 继承来的权限。
+
+演练里的证据：
+- **PRIV**：断言 0 不符。实际执行：ro 和 reader 建临时表、writer 改 `users.role`、读密码、删 key、ro 读 `public.users` 都被拒；writer 改 `users.quota` 成功（UPDATE 0）。
+- **E2**：追平替身只用 reader 和 writer 两个角色就跑通了，这就是「只靠这些授权，正常业务回放能成功」的证明。
+- **E2q**：缺 key、缺用户、额度偏低、多一个 key，`rollback.sh` 都退出 4，状态 `new_frozen`；核对器的结果只记在日志里。
+- **E2d**：T 或 N-old 的库停掉时，退出 5。
+- **E2c**：畸形 DSN 下，核对器的原始输出里有密码，但落盘的文件里一次都没有。
+
+- **N3**：在 N-old 的临时副本上，替身每漏掉一个映射项（9 项），或者写了一个 N-old 独有字段（2 项），对账都失败；什么都不漏的对照组通过。
+- **E2r**：把 `7fd8690` 钉作追平工具，被覆盖闸门拒绝。
+- **E2a**：替身漏掉 key 额度，发布侧逐用户对账失败，`rollback.sh` 退出 4；核对器也退出 1，报 `field=quota reason=permission_expanded`。
+- **E2b**：DSN 密码错误时，`rollback.sh` 退出 6，日志归为读取或数据库错误；撤掉 SELECT 时，核对器退出 1，报 permission denied。两种情况状态都保持 `new_frozen`。
+- **E2**：DSN 正确，核对器连续两次退出 0，两次输出相同，N-old 的逐用户账也不变；回滚完成，重跑返回 0。
 
 **不从备份覆盖。**
 
@@ -249,7 +308,7 @@ sub2api 0.2.26 除了 `/v1`、`/v1beta` 以外，还在根路径注册了一批�
 | 闸门 | 负责 | 现状 |
 |---|---|---|
 | `GATE_IMPORTER` | gateway | 未就绪。正式导入命令（两个来源、来源前缀、历史只作记录、管理员映射）交付后接入 `cutover.sh import`，在隔离演练拿到证据前保持阻塞。演练用 `drill/fake-import.sh` 替身实现了同一契约 |
-| `GATE_REVERSE_TOOL` | gateway | 未就绪。`rollback.sh` 的后半段已接好接口并用替身演练通过（§5.2，演练 E2）；正式工具交付并在演练 E2 上拿到证据前保持阻塞 |
+| `GATE_REVERSE_TOOL` | gateway | 未就绪。`rollback.sh` 的后半段已经接好：覆盖闸门、只有 T 才有的字段的检查、两份对账，再加独立核对器 `7fd8690`。替身演练通过（§5.2；演练 N3、E2r、E2a、E2b、E2）。正式的 `catch-up`（声明 21 个字段覆盖）还没有交付；交付并在演练 E2 上拿到证据之前，这个闸门保持阻塞 |
 | `GATE_DESKTOP` | gateway + 桌面 | 桌面登录全部端点在 sub2api 上尚无实现；`/api/v1/settings/public` 字段不兼容（ROUTES §4、§5） |
 | `GATE_PUBLIC_PRICING` | gateway + web | `/api/pricing`、`/api/status` 无契约 |
 | `GATE_WEB_AUTH` | web + gateway | 首页 / fg-auth 改接 T 未交付；T 的注册行为须与现网一致（ROUTES #13） |
@@ -318,6 +377,19 @@ sub2api 0.2.26 除了 `/v1`、`/v1beta` 以外，还在根路径注册了一批�
 15. 遗留容器 `no11-wallet-66b2` 的处理。
 16. **HSTS**（安全 L6）：fluxgate.tech 和管理域名现在都不发 `Strict-Transport-Security`。是否启用、`max-age` 多长、是否带 `includeSubDomains`（会影响所有子域）由所有者决定；启用后很难撤回。
 17. 备份密文和私钥同处一台工作站（安全 M2）：由所有者处理，release 不动这些文件。
+18. **生产库上的只读视图和角色**：这些都是对封存库的写操作，须所有者批准后在窗口前做，并记入发布日志。
+    - 导入用的 `cutover_import_ro`（`drill/import-ro-role.sql`），建在 N-old 和 S-old 上；
+    - 反向核对用的 `cutover_ro` 视图和 `cutover_reverse_ro` 角色（`sql/reverse-source-t.sql`、`sql/reverse-source-nold.sql` 加上 `sql/cutover-n3-interface.sql`），建在 T 和 N-old 上；
+    - 追平工具读 T 用的 `cutover_catchup_ro`，以及写 N-old 用的 `cutover_reverse_writer`（列级授权）；
+    - 从 PUBLIC 收回数据库的 CONNECT、TEMPORARY、CREATE，schema public 的 USAGE、CREATE，以及 public 里函数的 EXECUTE。生产上这一步会影响所有依赖 PUBLIC 的非超级用户登录角色，apply 前先看 `other_login_roles` 行，由所有者确认。
+    
+    密码不入库、不进报告，只放在 0600 的 `PIN_REVERSE_ENV_FILE` 里。
+19. **MCP**（安全 N2）：`/.well-known/oauth-*` 在两个域名上都返回 404，所以 sub2api 的 MCP OAuth 发现不能用。`/api/v1/mcp` 本身仍然开放：要认证，限流是 `fg_api`，加上 sub2api 自己的 600 次/分钟。
+    - 不打算用 MCP：可以在两个域名上关掉 `/api/v1/mcp`。
+    - 要用：需要放开 `.well-known`。
+    
+    由所有者决定，release 不改。
+20. **反向追平覆盖不到的内容**（安全 N3）：开放期间如果在 T 上改了只有 T 才有的字段（并发、RPM、专属分组、订阅、平台额度、key 黑名单和 5h/1d/7d 限额），回滚会拒绝（§5.2 第 2 步）。管理员映射（`APPROVED_NOLD_ADMINS`）也要等所有者决定。
 
 ## §10 方案：新建独立实例 T（唯一方案）
 
@@ -403,7 +475,7 @@ N-old 的用户、key、余额全部来自 N-old 账本；**同一笔钱不会�
 
 | # | 项 | 覆盖 | 证据 |
 |---|---|---|---|
-| 1 | 手册与演练记录 | 本文件 + REHEARSAL.md | 演练第 16 轮（T 方案，19/19） |
+| 1 | 手册与演练记录 | 本文件 + REHEARSAL.md | 演练第 19 轮（T 方案，31/31，证据 `drill/evidence/run19-*`） |
 | 2 | 加密备份、0600、位置、保留与销毁、保管 | §8，`backup-db.sh` | r1 MANIFEST；保留期和私钥保管**待所有者** |
 | 3 | 新 nginx：不代理 3000、网址清单断言、日志无查询串、`limit_req`、CSP、扩展 deploy-check；根路径模型 API 关闭、管理域名白名单（M1） | `nginx/*`，`tools/deploy-check/check.sh`，`cutover-urls.sh`，§4.8 | 演练 C、F、G、G2、H；deploy-check。CSP 由 sub2api 下发，第三方域待定（§9-11），HSTS 待定（§9-16） |
 | 4 | compose 密钥必填、URL allowlist 开启 | `target/docker-compose.yml` 全部 `${T_*:?}`、allowlist 固定为 true；preflight 第 5 步（只记长度、0600） | deploy-check 缺任一密钥都渲染失败 |
@@ -416,7 +488,14 @@ N-old 的用户、key、余额全部来自 N-old 账本；**同一笔钱不会�
 | 11 | 发布日志 | `$STATE_DIR/release.log`（每一步 UTC 时间戳）+ §14 | 演练证据 `drill/evidence/` |
 | G4 | T 开放前不可达 | §4.4，`t_isolated`，deploy-check | 演练 G4 |
 | G5 | 单向状态机、重跑只有一条记录、`request_id` 交集为空 | §4.1 | 演练 H1 |
-| G6 | 回滚状态机 + 反向追平 | §5，§4.7 | 演练 D、E、E2（替身）；正式工具**待 gateway** |
+| G6 | 回滚状态机 + 反向追平 | §5，§4.7，`REVERSE-SOURCE-CONTRACT.md` | 演练 D、E、N3T、N3、E2r、E2a、E2b、E2（替身追平 + gateway 核对器 `7fd8690`）、N4、N6；正式追平工具**待 gateway** |
+| N1 | fluxgate.tech 改白名单，路由清单和变异测试 | §4.8，`check.sh`、`route-inventory.sh`、`route-mutation-test.sh` | deploy-check 通过；四种变异和四个负例都被拦住；演练 C |
+| N2 | MCP | §9-19 | 待所有者 |
+| N3 | 回滚对账覆盖 key 额度、分组、IP 白名单、自定义 key、吊销；只有 T 才有的字段变了就拒绝 | §5.2，`sql/*-user-ledger.sql`、`sql/*-user-fixed.sql`、`reverse-reconcile.sh` | 演练 N3T、N3、E2a |
+| N4 | 归档前被杀：重跑补归档；preflight 拒绝还在的交接记录 | §5.1 第 7 步 | 演练 N4 |
+| N5 / L11 | 只授予 SELECT 的来源角色 | §2 | 演练 RO；生产角色待所有者（§9-18）；L11 部分关闭 |
+| N6 | 封存 T 前排空 Redis 在途键和 usage worker | §5.1 第 3 步 | 演练 N6 |
+| L7 | error_log 的请求行带查询串 | §4.8 | 部分接受（上游错误、413、open() failed） |
 | G7 | 开放后管理域名指向 T，S-old 停用，凭据轮换由所有者定 | §2 ROUTES，§4.6 | 演练 G7 |
 
 ## §14 发布日志
@@ -432,4 +511,8 @@ N-old 的用户、key、余额全部来自 N-old 账本；**同一笔钱不会�
 | 2026-12-21T17:23:50Z | 演练第 15 轮（T 方案 + 安全复核 M1、M3、L1–L11、I1c） | 19/19 通过；演练数据于 17:25:33Z 销毁。之后改了 `reverse.done` 的字段名（gitleaks），证据改用第 16 轮 | 不入库 |
 | 2026-12-21T17:35:06Z | 演练第 16 轮（同上，提交时的脚本） | 19/19 通过；演练数据于 17:36:26Z 销毁，残留网络和 nginx 日志于 17:36:37Z 删除 | `drill/evidence/run16-*` |
 | 2026-12-21 | 安全复核 M1 只读核对（生产 14 天日志，只看汇总） | 根路径模型接口 0 次成功的外部调用；43 次 2xx 全是扫描器拿到 SPA 兜底页；S-old 485 条用量全部来自 `/v1/messages` | `F:\fluxgate-build-tmp\cutover-95\reports\m1-root-paths-summary.md`（不入库） |
+| 2026-12-21T18:44:37Z | 演练第 17 轮（安全第二轮 N1–N6，并接入 gateway 核对器 `7fd8690`） | 26/27：N6 行为正确，断言的 grep 有误 | 不入库 |
+| 2026-12-21T19:04:52Z | 演练第 18 轮（QA、gateway 的权限复核：列级 writer、PUBLIC 收回、退出码分类、脱敏） | 26/31：PRIV 和 E2a 的断言或顺序有误，脚本行为正确 | 不入库 |
+| 2026-12-21T19:18:09Z | 演练第 19 轮（同上，提交时的脚本） | 31/31 通过；演练数据于 19:18:49Z 销毁 | `drill/evidence/run19-*` |
+| — | 用 gateway 真实追平工具做回滚 | **待定**：还没有通过 QA 的 PR 35 版本（`7fd8690`、`d7655f0` 都没过）；`7fd8690` 只作为可选核对器接入 | — |
 | — | 阶段 4 生产切流 | **未执行**，等待通知 | — |

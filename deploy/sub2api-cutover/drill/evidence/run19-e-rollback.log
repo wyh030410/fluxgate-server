@@ -1,0 +1,6 @@
+2026-12-21T19:09:14Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.sub2api -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
+2026-12-21T19:09:14Z site pool: /root/drill/nginx/sites-available/pool.hardened -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
+2026-12-21T19:09:16Z handover state new_writable -> new_frozen (20261221T190752Z-1143811)
+2026-12-21T19:09:30Z N6: T Redis 0 in-flight keys, usage_logs settled at max_id:count:dedup=365:365:173; sealing T
+2026-12-21T19:09:31Z T took business writes since opening (t-writes-since-open.diff): reverse catch-up required
+2026-12-21T19:09:31Z ROLLBACK REFUSED: T took business writes since opening (t-writes-since-open.diff) and no reverse catch-up tool is pinned (GATE_REVERSE_TOOL, PIN_REVERSE_TOOL_PATH/SHA256); fix forward or deliver the tool. State new_frozen, site in maintenance.
