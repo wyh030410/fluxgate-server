@@ -1225,7 +1225,7 @@ func TestAuthenticatedRelayProtocolsForwardOnce(t *testing.T) {
 }
 
 func TestNewUserRelayRateLimitSharesAccountAcrossKeys(t *testing.T) {
-	for _, limit := range []int{5} {
+	for _, limit := range []int{5, 10, 15} {
 		t.Run(fmt.Sprintf("limit=%d", limit), func(t *testing.T) {
 			oldEnabled, oldSuccess, oldTotal, oldDuration := setting.NewUserRequestRateLimitEnabled, setting.NewUserRequestRateLimitSuccessCount, setting.NewUserRequestRateLimitCount, setting.NewUserRequestRateLimitDurationMinutes
 			setting.NewUserRequestRateLimitEnabled = true
@@ -1237,19 +1237,26 @@ func TestNewUserRelayRateLimitSharesAccountAcrossKeys(t *testing.T) {
 			})
 
 			harness := newRelayHarness(t)
-			require.NoError(t, model.DB.Model(&model.User{}).Where("id = ?", harness.userID).Update("new_user_rate_limit_at", common.GetTimestamp()).Error)
+			user := model.User{Id: 900000 + limit, Username: fmt.Sprintf("rate-user-%d", limit), AffCode: fmt.Sprintf("rate%d", limit), Status: common.UserStatusEnabled, Group: "default", Quota: 100_000_000, NewUserRateLimitAt: common.GetTimestamp()}
+			require.NoError(t, model.DB.Create(&user).Error)
 			// A dash followed by digits is a documented token channel-pin suffix;
 			// keep this second credential unpinned so it follows normal routing.
-			secondKey := fmt.Sprintf("providerrelaytokenx%d", limit)
-			require.NoError(t, model.DB.Create(&model.Token{UserId: harness.userID, Key: secondKey, Status: common.TokenStatusEnabled, ExpiredTime: -1, RemainQuota: 100_000_000, Group: "default"}).Error)
-			registerRelayPlugin(t, strings.ReplaceAll(vendorPlugin, "%KEY%", fmt.Sprintf("relay-rate-%d", limit)))
+			firstKey, secondKey := fmt.Sprintf("providerrelaytokenA%d", limit), fmt.Sprintf("providerrelaytokenB%d", limit)
+			require.NoError(t, model.DB.Create(&model.Token{UserId: user.Id, Key: firstKey, Status: common.TokenStatusEnabled, ExpiredTime: -1, RemainQuota: 100_000_000, Group: "default"}).Error)
+			require.NoError(t, model.DB.Create(&model.Token{UserId: user.Id, Key: secondKey, Status: common.TokenStatusEnabled, ExpiredTime: -1, RemainQuota: 100_000_000, Group: "vip"}).Error)
+			pluginKey := fmt.Sprintf("relay-rate-%d", limit)
+			registerRelayPlugin(t, strings.ReplaceAll(vendorPlugin, "%KEY%", pluginKey))
 			harness.upstream.respond = respondWith(http.StatusOK, "application/json", `{"text":"hello"}`)
-			harness.install(t, harness.pluginChannel(fmt.Sprintf("relay-rate-%d", limit), "sk-static"))
+			harness.install(t, harness.pluginChannel(pluginKey, "sk-static"))
+			pro := harness.pluginChannel(pluginKey, "sk-static")
+			pro.Group = "vip"
+			require.NoError(t, pro.Insert())
+			model.InitChannelCache()
 
 			paths := []string{"/v1/messages", "/v1/chat/completions", "/v1/responses"}
 			bodies := []string{`{"model":"` + relayTestModel + `","max_tokens":32,"messages":[{"role":"user","content":"hello"}]}`, relayTestBody, `{"model":"` + relayTestModel + `","input":"hello"}`}
 			for i := range limit {
-				outcome := harness.sendWithToken(t, []string{relayTestToken, secondKey}[i%2], paths[i%len(paths)], "application/json", bodies[i%len(bodies)])
+				outcome := harness.sendWithToken(t, []string{firstKey, secondKey}[i%2], paths[i%len(paths)], "application/json", bodies[i%len(bodies)])
 				require.Equal(t, http.StatusOK, outcome.status, outcome.body)
 			}
 			assert.Len(t, harness.upstream.captured(), limit)
