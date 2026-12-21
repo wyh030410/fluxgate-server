@@ -9,6 +9,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/relaykit/dto"
+	"github.com/QuantumNous/new-api/setting"
 
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/assert"
@@ -17,6 +18,56 @@ import (
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 )
+
+func TestNewUserRateLimitEnrollmentAndVerifiedRechargeExit(t *testing.T) {
+	setupUserUpdateTestState(t)
+	require.NoError(t, DB.AutoMigrate(&TopUp{}))
+	oldEnabled := setting.NewUserRequestRateLimitEnabled
+	oldDuration := setting.NewUserRequestRateLimitEligibilitySeconds
+	setting.NewUserRequestRateLimitEnabled = true
+	setting.NewUserRequestRateLimitEligibilitySeconds = 3600
+	t.Cleanup(func() {
+		setting.NewUserRequestRateLimitEnabled = oldEnabled
+		setting.NewUserRequestRateLimitEligibilitySeconds = oldDuration
+	})
+
+	newUser := User{Username: "new-rate-enrolled", Password: "password", Status: common.UserStatusEnabled}
+	require.NoError(t, newUser.Insert(0))
+	require.NotZero(t, newUser.NewUserRateLimitAt)
+	require.Equal(t, newUser.NewUserRateLimitAt+3600, newUser.NewUserRateLimitUntil)
+	limited, err := IsNewUserRateLimited(newUser.Id, newUser.NewUserRateLimitAt+3599)
+	require.NoError(t, err)
+	assert.True(t, limited)
+	limited, err = IsNewUserRateLimited(newUser.Id, newUser.NewUserRateLimitUntil)
+	require.NoError(t, err)
+	assert.False(t, limited, "the exact expiry boundary is no longer eligible")
+
+	legacy := User{Username: "legacy-rate-exempt", Password: "password", Status: common.UserStatusEnabled}
+	setting.NewUserRequestRateLimitEnabled = false
+	require.NoError(t, legacy.Insert(0))
+	limited, err = IsNewUserRateLimited(legacy.Id, common.GetTimestamp())
+	require.NoError(t, err)
+	assert.False(t, limited, "accounts created while disabled must remain exempt")
+
+	// A gift-like balance increase does not create a verified top-up receipt.
+	setting.NewUserRequestRateLimitEnabled = true
+	bonusOnly := User{Username: "bonus-does-not-exit", Password: "password", Status: common.UserStatusEnabled, Quota: 1234}
+	require.NoError(t, bonusOnly.Insert(0))
+	require.NoError(t, DB.Model(&User{}).Where("id = ?", bonusOnly.Id).Update("quota", 9999).Error)
+	limited, err = IsNewUserRateLimited(bonusOnly.Id, common.GetTimestamp())
+	require.NoError(t, err)
+	assert.True(t, limited)
+
+	qualified := User{Username: "paid-rate-exit", Password: "password", Status: common.UserStatusEnabled}
+	require.NoError(t, qualified.Insert(0))
+	require.NoError(t, DB.Create(&TopUp{UserId: qualified.Id, Amount: 100, Money: 1, TradeNo: "new-user-rate-paid", PaymentMethod: PaymentMethodStripe, PaymentProvider: PaymentProviderStripe, CompleteTime: common.GetTimestamp(), Status: common.TopUpStatusSuccess}).Error)
+	limited, err = IsNewUserRateLimited(qualified.Id, common.GetTimestamp())
+	require.NoError(t, err)
+	assert.False(t, limited)
+	var persisted User
+	require.NoError(t, DB.First(&persisted, qualified.Id).Error)
+	assert.NotZero(t, persisted.NewUserRateLimitExitedAt)
+}
 
 func setupUserUpdateTestState(t *testing.T) {
 	t.Helper()

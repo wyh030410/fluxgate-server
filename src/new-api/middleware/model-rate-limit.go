@@ -12,6 +12,7 @@ import (
 	"github.com/QuantumNous/new-api/common/limiter"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/i18n"
+	"github.com/QuantumNous/new-api/model"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/setting"
 
@@ -172,6 +173,24 @@ func modelRequestSucceeded(c *gin.Context) bool {
 // ModelRequestRateLimit 模型请求限流中间件
 func ModelRequestRateLimit() func(c *gin.Context) {
 	return func(c *gin.Context) {
+		if setting.NewUserRequestRateLimitEnabled {
+			limited, err := model.IsNewUserRateLimited(c.GetInt("id"), common.GetTimestamp())
+			if err != nil {
+				abortWithOpenAiMessage(c, http.StatusInternalServerError, "new_user_rate_limit_check_failed")
+				return
+			}
+			if limited {
+				duration := rateLimitDurationSeconds(setting.NewUserRequestRateLimitDurationMinutes)
+				subject := "new-user:" + strconv.Itoa(c.GetInt("id"))
+				if common.RedisEnabled {
+					redisRateLimitHandler(subject, duration, setting.NewUserRequestRateLimitCount, setting.NewUserRequestRateLimitSuccessCount)(c)
+				} else {
+					memoryRateLimitHandler(subject, duration, setting.NewUserRequestRateLimitCount, setting.NewUserRequestRateLimitSuccessCount)(c)
+				}
+				return
+			}
+		}
+
 		// 在每个请求时检查是否启用限流
 		if !setting.ModelRequestRateLimitEnabled {
 			c.Next()

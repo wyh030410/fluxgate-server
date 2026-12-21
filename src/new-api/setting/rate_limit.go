@@ -25,6 +25,17 @@ var ModelRequestRateLimitSuccessCount = 1000
 var ModelRequestRateLimitGroup = map[string][2]int{}
 var ModelRequestRateLimitMutex sync.RWMutex
 
+// NewUserRequestRateLimitEnabled is deliberately disabled by default.  Users
+// enrolled while it is enabled retain their enrollment timestamps in the user
+// row, so existing accounts are never retroactively classified as new.
+var NewUserRequestRateLimitEnabled = false
+var NewUserRequestRateLimitDurationMinutes = 1
+var NewUserRequestRateLimitCount = 0
+var NewUserRequestRateLimitSuccessCount = 10
+
+// A zero eligibility duration means that enrollment has no time limit.
+var NewUserRequestRateLimitEligibilitySeconds int64
+
 func ModelRequestRateLimitGroup2JSONString() string {
 	ModelRequestRateLimitMutex.RLock()
 	defer ModelRequestRateLimitMutex.RUnlock()

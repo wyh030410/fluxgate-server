@@ -153,6 +153,10 @@ func InitOptionMap() {
 	common.OptionMap["ModelRequestRateLimitDurationMinutes"] = strconv.Itoa(setting.ModelRequestRateLimitDurationMinutes)
 	common.OptionMap["ModelRequestRateLimitSuccessCount"] = strconv.Itoa(setting.ModelRequestRateLimitSuccessCount)
 	common.OptionMap["ModelRequestRateLimitGroup"] = setting.ModelRequestRateLimitGroup2JSONString()
+	common.OptionMap["NewUserRequestRateLimitCount"] = strconv.Itoa(setting.NewUserRequestRateLimitCount)
+	common.OptionMap["NewUserRequestRateLimitDurationMinutes"] = strconv.Itoa(setting.NewUserRequestRateLimitDurationMinutes)
+	common.OptionMap["NewUserRequestRateLimitSuccessCount"] = strconv.Itoa(setting.NewUserRequestRateLimitSuccessCount)
+	common.OptionMap["NewUserRequestRateLimitEligibilitySeconds"] = strconv.FormatInt(setting.NewUserRequestRateLimitEligibilitySeconds, 10)
 	common.OptionMap["ModelRatio"] = ratio_setting.ModelRatio2JSONString()
 	common.OptionMap["ModelPrice"] = ratio_setting.ModelPrice2JSONString()
 	common.OptionMap["CacheRatio"] = ratio_setting.CacheRatio2JSONString()
@@ -180,6 +184,7 @@ func InitOptionMap() {
 	common.OptionMap["DemoSiteEnabled"] = strconv.FormatBool(operation_setting.DemoSiteEnabled)
 	common.OptionMap["SelfUseModeEnabled"] = strconv.FormatBool(operation_setting.SelfUseModeEnabled)
 	common.OptionMap["ModelRequestRateLimitEnabled"] = strconv.FormatBool(setting.ModelRequestRateLimitEnabled)
+	common.OptionMap["NewUserRequestRateLimitEnabled"] = strconv.FormatBool(setting.NewUserRequestRateLimitEnabled)
 	common.OptionMap["AutomaticDisableKeywords"] = operation_setting.AutomaticDisableKeywordsToString()
 	common.OptionMap["AutomaticDisableStatusCodes"] = operation_setting.AutomaticDisableStatusCodesToString()
 	common.OptionMap["AutomaticRetryStatusCodes"] = operation_setting.AutomaticRetryStatusCodesToString()
@@ -488,6 +493,8 @@ func updateOptionMap(key string, value string) (err error) {
 			operation_setting.SelfUseModeEnabled = boolValue
 		case "ModelRequestRateLimitEnabled":
 			setting.ModelRequestRateLimitEnabled = boolValue
+		case "NewUserRequestRateLimitEnabled":
+			setting.NewUserRequestRateLimitEnabled = boolValue
 		case "SMTPSSLEnabled":
 			common.SMTPSSLEnabled = boolValue
 		case "SMTPStartTLSEnabled":
@@ -663,6 +670,14 @@ func updateOptionMap(key string, value string) (err error) {
 		setting.ModelRequestRateLimitSuccessCount, _ = strconv.Atoi(value)
 	case "ModelRequestRateLimitGroup":
 		err = setting.UpdateModelRequestRateLimitGroupByJSONString(value)
+	case "NewUserRequestRateLimitCount":
+		setting.NewUserRequestRateLimitCount, _ = strconv.Atoi(value)
+	case "NewUserRequestRateLimitDurationMinutes":
+		setting.NewUserRequestRateLimitDurationMinutes, _ = strconv.Atoi(value)
+	case "NewUserRequestRateLimitSuccessCount":
+		setting.NewUserRequestRateLimitSuccessCount, _ = strconv.Atoi(value)
+	case "NewUserRequestRateLimitEligibilitySeconds":
+		setting.NewUserRequestRateLimitEligibilitySeconds, _ = strconv.ParseInt(value, 10, 64)
 	case "RetryTimes":
 		common.RetryTimes, _ = strconv.Atoi(value)
 	case "DataExportInterval":
