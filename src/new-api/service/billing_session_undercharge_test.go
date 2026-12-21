@@ -39,7 +39,7 @@ func TestBillingSessionUnderchargeSettlementRequiresExplicitWalletConsent(t *tes
 			// The seed is the post-reservation wallet balance: settlement may only
 			// change the 50 quota undercharge, not charge the request twice.
 			seedUser(t, userID, 900)
-			info := &relaycommon.RelayInfo{UserId: userID, IsPlayground: true, UserSetting: dto.UserSetting{ChargeUnderestimatedUsage: tc.enabled}}
+			info := &relaycommon.RelayInfo{UserId: userID, RequestId: "wallet-undercharge-" + tc.name, IsPlayground: true, UserSetting: dto.UserSetting{ChargeUnderestimatedUsage: tc.enabled}}
 			session := &BillingSession{
 				relayInfo:        info,
 				funding:          &WalletFunding{userId: userID, consumed: 100},

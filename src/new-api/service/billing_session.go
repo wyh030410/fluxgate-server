@@ -67,7 +67,13 @@ func (s *BillingSession) Settle(actualQuota int) error {
 	}
 	// 1) 调整资金来源（仅在尚未提交时执行，防止重复调用）
 	if !s.fundingSettled {
-		if err := s.funding.Settle(delta); err != nil {
+		var err error
+		if delta > 0 && s.funding.Source() == BillingSourceWallet && s.relayInfo.RequestId != "" {
+			_, err = model.SettleWalletRequest(s.relayInfo.UserId, s.relayInfo.RequestId, delta)
+		} else {
+			err = s.funding.Settle(delta)
+		}
+		if err != nil {
 			return err
 		}
 		s.fundingSettled = true
