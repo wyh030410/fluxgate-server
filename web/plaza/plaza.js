@@ -205,7 +205,12 @@
     }
   }
 
-  const unit = (m, g) => (m.base.perCall != null || Object.hasOwn(m.base, 'perCall') ? Infinity : m.base.input == null ? Infinity : m.base.input * g)
+  // PR40: only an explicit backend status is a Fluxgate selling price. Ratios
+  // in fallback/unknown records may describe routing, but must not become a
+  // public price, lowest-price candidate, or official-price comparison.
+  const pricingState = (m) => m && m.pricing_config_status === 'explicit' ? 'explicit' : m && m.pricing_config_status === 'fallback' ? 'fallback' : 'unknown'
+  const isPriced = (m) => pricingState(m) === 'explicit'
+  const unit = (m, g) => (!isPriced(m) || m.base.perCall != null || Object.hasOwn(m.base, 'perCall') ? Infinity : m.base.input == null ? Infinity : m.base.input * g)
 
   function normalize(raw, labels = {}) {
     const vendorNames = new Map((raw.vendors || []).map((v) => [v.id, v.name]))
@@ -222,6 +227,7 @@
         name: m.model_name,
         vendor: vname,
         base: basePrice(m),
+        pricing_config_status: pricingState(m),
         endpoints: m.supported_endpoint_types || [],
         groups
       }
@@ -1238,7 +1244,19 @@
       this.root.innerHTML = `<style>${CSS}</style><div class="state">正在读取模型价格…</div>`
       const attr = (n, d) => this.getAttribute(n) ?? d
       // 公开接口不带登录凭据：跨域部署时 new-api 的 CORS 是通配符，带凭据会被浏览器拒绝
-      const json = (url) => (url ? fetch(url).then((r) => (r.ok ? r.json() : null)) : Promise.resolve(null))
+      const json = async (url) => {
+        if (!url) return null
+        const controller = new AbortController()
+        const timer = setTimeout(() => controller.abort(), 1000)
+        try {
+          const r = await fetch(url, { signal: controller.signal })
+          if (!r.ok) throw new Error('HTTP ' + r.status)
+          return await r.json()
+        } catch (e) {
+          if (e && e.name === 'AbortError') throw new Error('请求超时')
+          throw e
+        } finally { clearTimeout(timer) }
+      }
       const soft = (p) => p.catch(() => null)
       try {
         const officialUrl = attr('official', SCRIPT_SRC ? new URL('official.json', SCRIPT_SRC).href : 'official.json')
@@ -1347,6 +1365,7 @@
 
     /** 和官方比：返回 { input, output, offIn, offOut, realIn, realOut }，算不了返回 null */
     compare(m, g) {
+      if (!isPriced(m)) return null
       const p = scale(m.base, g)
       if (p.input == null || p.output == null || !this.topup || !this.fx) return null
       const off = officialFor(this.official && this.official.models, m.name)
@@ -1729,10 +1748,13 @@
     modelCard(m, c, opts = {}) {
       const g = c ? c.ratio : m.minRatio
       const p = scale(m.base, g)
+      const priceState = pricingState(m)
       const perRequest = Object.hasOwn(m.base, 'perCall')
       const cmp = this.compare(m, g)
       const perf = this.perf.get(m.name)
-      const prices =
+      const prices = priceState !== 'explicit'
+        ? `<div><dt>本站价格</dt><dd>${priceState === 'fallback' ? '未定价' : '未知'}</dd></div>`
+        :
         perRequest
           ? `<div><dt>按次计费</dt><dd>${this.usdMoney(p.perCall)}<small>/ 次</small></dd></div>`
           : `<div><dt>输入</dt><dd>${this.usdMoney(p.input)}<small>/ 1M</small></dd></div>
@@ -1757,6 +1779,7 @@
       const off = cmp
         ? `<div class="off"><s>¥${num(cmp.offIn)}</s> → ¥${num(cmp.realIn)} / 1M 输入${cmp.off.output ? ` · 输出 <s>¥${num(cmp.offOut)}</s> → ¥${num(cmp.realOut)}` : ''}</div>`
         : ''
+      const referenceNote = priceState === 'explicit' && !cmp ? '<div class="off">无同口径官方参考价；本站售价保留，未计算比较。</div>' : ''
       const series = perf ? perf.series.slice(-24) : []
       const perfHtml = perf
         ? `<div class="perf">
@@ -1780,12 +1803,12 @@
       return `<div class="mc ${c && this.picks.has(key) ? 'picked' : ''} ${meta.featured ? 'featured' : ''} ${meta.hidden ? 'is-hidden' : ''}">
         ${ed ? `<div class="mtools">${tool('card-feature', meta.featured ? '★ 取消推荐' : '☆ 推荐')}${meta.note || this._noteOpen === key ? '' : tool('card-note', '✎ 备注')}${tool('card-hide', meta.hidden ? '◉ 显示' : '◌ 隐藏')}${opts.via && opts.via.custom ? tool('card-remove', '✕ 移出分组') : ''}${meta.hidden ? '<span class="hid-label">已隐藏</span>' : ''}</div>` : ''}
         <div class="hd"><div class="n">${meta.featured ? '<span class="star">★ 推荐</span>' : ''}${esc(m.name)}<span class="v">${esc(m.vendor)}${m.endpoints.length ? ' · ' + m.endpoints.map(esc).join(', ') : ''}</span></div>
-          ${c ? this.keyButton(c.id, m.name) + this.pickButton(m, c) : ''}<button class="copy" data-copy="${esc(m.name)}" aria-label="复制模型名">${COPY_ICON}</button></div>
+          ${c ? this.keyButton(c.id, m.name) + (isPriced(m) ? this.pickButton(m, c) : '') : ''}<button class="copy" data-copy="${esc(m.name)}" aria-label="复制模型名">${COPY_ICON}</button></div>
         ${ed ? this.editableText(meta.desc || '', 'card.desc', key, '一句话介绍这个模型（可选）', 'div', 'mdesc') : meta.desc ? `<div class="mdesc">${esc(meta.desc)}</div>` : ''}
         <div class="badges"><span class="bill ${m.base.dynamic ? '' : 'flat'}">${m.base.dynamic ? '动态／阶梯计费' : perRequest ? '按次计费' : '按量计费'}</span>${c ? `<span class="count">倍率 ×${num(c.ratio)}</span>` : ''}${this.saveBadge(cmp)}${groupLine}${via}</div>
         ${showNote ? `<div class="note">${PIN_ICON}${ed ? this.editableText(meta.note || '', 'card.note', key, '写一条备注，会显示给客户', 'span', 'note-text') : `<span>${esc(meta.note)}</span>`}</div>` : ''}
         <dl class="pg">${prices}</dl>
-        ${tiers}${off}
+        ${tiers}${off}${referenceNote}
         ${opts.noPerf ? '' : perfHtml}
       </div>`
     }
@@ -1804,7 +1827,7 @@
         <ul class="tree">${models
           .map((m) => {
             const open = m.name === this.openKey
-            const priced = m.channels
+            const priced = (isPriced(m) ? m.channels : [])
               .filter((c) => {
                 const mc = view(c)
                 return mc && mc.items.some((it) => it.m === m) && this.passFilters(mc, cheapest)
@@ -1818,7 +1841,7 @@
               <button class="ch" data-open="${esc(m.name)}" aria-expanded="${open}">
                 <span class="t"><strong style="font-family:var(--mono);font-size:15px">${esc(m.name)}</strong>${best && best.cmp ? this.saveBadge(best.cmp, '最高') : ''}<span class="count">${m.channels.length} 渠道${perf && perf.success != null ? ` · 成功率 ${num(perf.success)}%` : ''}</span></span>
                 <span class="d">${m.base.dynamic ? '动态计费' : m.base.perCall != null ? '按次计费' : '按量计费'}</span>
-                <span class="r"><span class="f">最低</span><br><span class="x" style="font-size:17px">${this.money(best && (best.p.input ?? best.p.perCall))}</span></span>
+                <span class="r"><span class="f">${pricingState(m) === 'explicit' ? '最低' : '本站价格'}</span><br><span class="x" style="font-size:17px">${pricingState(m) === 'fallback' ? '未定价' : pricingState(m) === 'unknown' ? '未知' : this.money(best && (best.p.input ?? best.p.perCall))}</span></span>
               </button>
               ${
                 open

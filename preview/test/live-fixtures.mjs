@@ -3,7 +3,8 @@
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import { spawn } from 'node:child_process'
-import { readFile, mkdir, writeFile } from 'node:fs/promises'
+import { readFile, mkdir, mkdtemp, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { extname, join, normalize } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
@@ -11,20 +12,25 @@ import { chromium } from 'playwright'
 const port = 4191
 const host = `http://127.0.0.1:${port}`
 const dist = fileURLToPath(new URL('../dist/', import.meta.url))
-const evidence = fileURLToPath(new URL('../../evidence/pr40-browser/', import.meta.url))
+const evidence = process.env.PREVIEW_EVIDENCE_DIR || await mkdtemp(join(tmpdir(), 'fluxgate-preview-'))
 const chrome = process.env.CHROME_PATH || 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'
 const requests = []
 const commandRequests = []
 let scenario = 'normal'
 
-const normal = [{
+let normal = [{
   model_name: 'fixture-cache-tiers', vendor_id: 1, enable_groups: ['default', 'team'],
   model_ratio: 1, completion_ratio: 2, cache_ratio: 0, create_cache_ratio: 1.25,
   billing_mode: 'tiered_expr', billing_expr: 'tier("base", p * 2 + c * 4 + cr * 0 + cc * 1.25 + cc1h * 2.5)',
-  pricing_config_status: 'explicit', site_price: null,
+  pricing_config_status: 'explicit',
 }]
-const partial = [{ ...normal[0], model_name: 'fixture-partial', completion_ratio: undefined, pricing_config_status: 'fallback', fallback_source: 'verified-contract' }]
-const official = { updated: 'loopback fixture', fx: { CNY: 7 }, models: { 'fixture-cache-tiers': [2, 4, 0, null, 'fixture'] } }
+let official = { updated: 'loopback fixture', fx: { CNY: 7 }, models: { 'fixture-cache-tiers': [2, 4, 0, null, 'fixture'] } }
+const fixtureRoot = process.env.PR40_FIXTURE_DIR || 'F:/fluxgate-qa-tools/preview-12d78fc/fixtures'
+try {
+  normal = JSON.parse(await readFile(join(fixtureRoot, 'contract-three-state.json'), 'utf8')).data
+  official = JSON.parse(await readFile(join(fixtureRoot, 'live-plaza_official.json'), 'utf8'))
+} catch { /* a clean checkout may supply PR40_FIXTURE_DIR; the minimal fallback keeps the harness runnable */ }
+const partial = [{ ...normal[0], model_name: 'fixture-partial', completion_ratio: undefined, pricing_config_status: 'fallback' }]
 const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json; charset=utf-8' }
 
 function payload(data) { return JSON.stringify({ data, vendors: [{ id: 1, name: 'Fixture' }], group_ratio: { default: 1, team: 2 }, usable_group: {} }) }
@@ -34,7 +40,8 @@ const server = createServer(async (req, res) => {
   requests.push({ scenario, method: req.method, path })
   if (path === '/api/pricing') {
     if (scenario === 'error') return send(res, 500, '{"message":"fixture 500"}')
-    if (scenario === 'timeout') return setTimeout(() => send(res, 504, '{"message":"fixture timeout"}'), 300)
+    if (scenario === 'http504') return send(res, 504, '{"message":"fixture 504"}')
+    if (scenario === 'timeout') return setTimeout(() => send(res, 504, '{"message":"fixture timeout"}'), 1500)
     if (scenario === 'empty') return send(res, 200, payload([]))
     return send(res, 200, payload(scenario === 'partial' ? partial : normal))
   }
@@ -76,21 +83,25 @@ let browser
 try {
   await listen(); await health()
   browser = await chromium.launch({ executablePath: chrome, headless: true })
-  for (const kind of ['normal', 'empty', 'error', 'timeout', 'partial']) {
+  for (const kind of ['normal', 'empty', 'error', 'http504', 'timeout', 'partial']) {
     scenario = kind
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 } })
     const page = await context.newPage()
     await page.goto(`${host}/preview/models.html`, { waitUntil: 'networkidle' })
-    await page.waitForTimeout(kind === 'timeout' ? 500 : 100)
+    await page.waitForTimeout(kind === 'timeout' ? 1200 : 150)
     const snapshot = await page.evaluate(() => {
       const host = document.querySelector('model-plaza')
       return { page: document.querySelector('main')?.innerText || '', shadow: host?.shadowRoot?.innerText || host?.shadowRoot?.textContent || '', h1: document.querySelector('h1')?.textContent || '' }
     })
     assert.equal(snapshot.h1, '模型 ID 与价格来源。', `${kind}: preserved h1`)
     assert.ok(snapshot.shadow || snapshot.page.includes('后台'), `${kind}: a terminal DOM state is present`)
-    if (kind === 'normal') assert.match(snapshot.shadow, /fixture-cache-tiers/)
+    if (kind === 'normal') assert.match(snapshot.shadow, new RegExp(normal[0].model_name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
     if (kind === 'empty') assert.doesNotMatch(snapshot.shadow, /fixture-cache-tiers/)
-    if (kind === 'error' || kind === 'timeout') assert.match(snapshot.shadow, /价格读取失败/)
+    if (kind === 'error' || kind === 'http504') assert.match(snapshot.shadow, /价格读取失败：HTTP (500|504)/)
+    if (kind === 'timeout') assert.match(snapshot.shadow, /价格读取失败：请求超时/)
+    if (kind === 'error') assert.match(snapshot.page, /后台计价读取失败：HTTP 500/)
+    if (kind === 'http504') assert.match(snapshot.page, /后台计价读取失败：HTTP 504/)
+    if (kind === 'timeout') assert.match(snapshot.page, /后台计价请求超时/)
     if (kind === 'partial') assert.match(snapshot.shadow, /fixture-partial/)
     await page.screenshot({ path: join(evidence, `${kind}-1280.png`), fullPage: true })
     await page.setViewportSize({ width: 390, height: 844 }); await page.waitForTimeout(50)
@@ -99,7 +110,7 @@ try {
     await context.close()
   }
   const pricingRequests = requests.filter(entry => entry.path === '/api/pricing')
-  assert.deepEqual([...new Set(pricingRequests.map(entry => entry.scenario))].sort(), ['empty', 'error', 'normal', 'partial', 'timeout'])
+  assert.deepEqual([...new Set(pricingRequests.map(entry => entry.scenario))].sort(), ['empty', 'error', 'http504', 'normal', 'partial', 'timeout'])
   const homeContext = await browser.newContext({ viewport: { width: 1280, height: 900 } })
   const home = await homeContext.newPage()
   await home.goto(`${host}/preview/`, { waitUntil: 'networkidle' })
@@ -127,7 +138,7 @@ try {
   await page.goto(`${host}/preview/docs.html`, { waitUntil: 'networkidle' })
   await page.locator('button.copy').click()
   const copied = await page.evaluate(() => navigator.clipboard.readText())
-  assert.match(copied, /^curl https:\/\/api\.fluxgate\.io\/v1\/chat\/completions/m)
+  assert.match(copied, /^curl https:\/\/fluxgate\.tech\/v1\/chat\/completions/m)
   assert.match(copied, /Authorization: Bearer \$FLUXGATE_API_KEY/)
   assert.doesNotMatch(copied, /^\+/m)
   // The command's target is redirected only in this acceptance process. No
@@ -141,7 +152,7 @@ try {
   await writeFile(join(evidence, 'command-request.json'), JSON.stringify(commandRequests[0], null, 2))
   await context.close()
   await writeFile(join(evidence, 'requests.json'), JSON.stringify(requests, null, 2))
-  console.log('live-fixtures: static dist used same-origin /api/pricing for normal, empty, 500, timeout, and partial responses')
+  console.log(`live-fixtures: static dist used same-origin /api/pricing; evidence=${evidence}`)
 } finally {
   await browser?.close()
   await close()

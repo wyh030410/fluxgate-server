@@ -9,7 +9,7 @@ const nginx = readFileSync(new URL('../../deploy/nginx/fluxgate-public-react-pre
 test('preview retains operational and legacy routes', () => {
   for (const route of ['/login', '/sign-up', '/home.html', '/models.html', '/docs.html', '/download/Fluxgate-Setup-0.6.3-r3-x64.exe']) assert.match(app, new RegExp(route.replace(/[.?]/g, '\\$&')))
   assert.match(app, /\/api\/pricing/)
-  assert.match(app, /未知/)
+  assert.match(app, /sitePriceStatus/)
   assert.match(app, /图片\/视频创作功能已下线/)
 })
 test('motion and non-WebGL fallback rules are bounded', () => {

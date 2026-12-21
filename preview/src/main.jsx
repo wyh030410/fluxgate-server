@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import logo from '../../web/brand/logo.svg'
+import { sitePriceStatus } from './pricing.js'
 import './style.css'
 import './home.css'
 import './plaza-status.css'
@@ -10,15 +11,15 @@ import './legacy-live-fixture.js'
 const base = '/preview/'
 const legacy = { home: '/home.html', models: '/models.html', docs: '/docs.html' }
 const download = '/download/Fluxgate-Setup-0.6.3-r3-x64.exe'
-const curl = `curl https://api.fluxgate.io/v1/chat/completions \\
+const curl = `curl https://fluxgate.tech/v1/chat/completions \\
   -H "Authorization: Bearer $FLUXGATE_API_KEY" \\
   -H "Content-Type: application/json" \\
   -d '{"model":"MODEL_ID","messages":[{"role":"user","content":"Hello"}]}'`
 
 function Copy({ value }) { const [state, setState] = useState(''); const copy = async () => { try { if (!navigator.clipboard?.writeText) throw new Error('clipboard unavailable'); await navigator.clipboard.writeText(value); setState('已复制') } catch { setState('复制失败，请手动复制') }; window.setTimeout(() => setState(''), 1600) }; return <button className="copy" onClick={copy} aria-live="polite">{state || '复制'}</button> }
 function Nav() { return <header><a className="brand" href={base}><img src={logo} alt="" />Fluxgate <small>PUBLIC PREVIEW</small></a><nav><a href={base + 'models.html'}>模型广场</a><a href={base + 'docs.html'}>文档</a><a href="/login">登录</a><a className="navCta" href="/sign-up">注册</a></nav></header> }
-function sourceLabel(record) { const status = record?.pricing_config_status; if (status === 'explicit' && record?.site_price == null) return '未定价（后台明确）'; if (status === 'explicit' && Number.isFinite(record?.site_price)) return '显式本站价'; if (status === 'fallback' && record?.fallback_source) return '兜底来源（不作为公开售价）'; return '未知来源（不作为公开售价）' }
-function PricingStatus() { const [state, setState] = useState({ message: '正在读取后台计价状态…', rows: [] }); useEffect(() => { let alive = true; const timer = window.setTimeout(() => alive && setState({ message: '后台计价请求超时；本站价格与公开溢价均不展示。', rows: [] }), 8500); fetch('/api/pricing').then(async response => { if (!response.ok) throw new Error(`HTTP ${response.status}`); const payload = await response.json(); if (!payload || !Array.isArray(payload.data)) throw new Error('empty'); if (alive) setState({ message: payload.data.length ? '后台计价已读取。以下旧广场逐格显示实际分组和档位。' : '后台未返回模型；本站价格与公开溢价均不展示。', rows: payload.data.slice(0, 5) }) }).catch(() => alive && setState({ message: '后台计价不可用；本站价格与公开溢价均不展示。', rows: [] })); return () => { alive = false; window.clearTimeout(timer) } }, []); return <aside className="pricingStatus" aria-live="polite"><p>{state.message}</p>{state.rows.length > 0 && <ul>{state.rows.map(row => <li key={row.model_name}><code>{row.model_name}</code>：{sourceLabel(row)}</li>)}</ul>}<small>官方参考仅作基础档输入/输出与缓存读、5m 写、1h 写的同口径比较；无对应参考价会明确显示，不以目录价代替本站售价。</small></aside> }
+function sourceLabel(record) { return sitePriceStatus(record).label }
+function PricingStatus() { const [state, setState] = useState({ message: '正在读取后台计价状态…', rows: [] }); useEffect(() => { let alive = true; const controller = new AbortController(); const timer = window.setTimeout(() => controller.abort(), 1000); fetch('/api/pricing', { signal: controller.signal }).then(async response => { if (!response.ok) throw new Error(`HTTP ${response.status}`); const payload = await response.json(); if (!payload || !Array.isArray(payload.data)) throw new Error('empty'); if (alive) setState({ message: payload.data.length ? '后台计价已读取。以下旧广场逐格显示实际分组和档位。' : '后台未返回模型；本站价格与公开溢价均不展示。', rows: payload.data.slice(0, 5) }) }).catch(error => alive && setState({ message: error.name === 'AbortError' ? '后台计价请求超时；本站价格与公开溢价均不展示。' : error.message === 'HTTP 500' ? '后台计价读取失败：HTTP 500；本站价格与公开溢价均不展示。' : error.message === 'HTTP 504' ? '后台计价读取失败：HTTP 504；本站价格与公开溢价均不展示。' : '后台计价不可用；本站价格与公开溢价均不展示。', rows: [] })); return () => { alive = false; controller.abort(); window.clearTimeout(timer) } }, []); return <aside className="pricingStatus" aria-live="polite"><p>{state.message}</p>{state.rows.length > 0 && <ul>{state.rows.map(row => <li key={row.model_name}><code>{row.model_name}</code>：{sourceLabel(row)}</li>)}</ul>}<small>官方参考仅作基础档输入/输出与缓存读、5m 写、1h 写的同口径比较；无对应参考价会明确显示，不以目录价代替本站售价。</small></aside> }
 function Plaza() { return <main className="section plaza"><p className="eyebrow">MODEL PLAZA</p><h1>模型 ID 与价格来源。</h1><PricingStatus /><section data-legacy-plaza aria-label="模型价格表"><p className="muted">正在加载逐模型、分组和缓存档位…</p></section></main> }
 function Docs() { return <main className="section"><p className="eyebrow">DOCUMENTATION</p><h1>原站 API 请求示例。</h1><p className="muted">替换 <code>$FLUXGATE_API_KEY</code> 与 <code>MODEL_ID</code> 后调用原站 API。不要把公开目录价格当作本站报价。</p><div className="codePanel"><div><span>POST</span><code>/v1/chat/completions</code><Copy value={curl} /></div><pre>{curl}</pre></div><p><a href={legacy.docs + '#start'}>旧文档锚点</a></p></main> }
 function AppMock() { return <div className="appMock" role="img" aria-label="Fluxgate 客户端界面示意图"><div className="appBar"><span>● ● ●</span><b>Fluxgate 客户端</b><small>示意图</small></div><div className="appBody"><aside><strong>新建对话</strong><span>Claude 对话</span><span>今天</span></aside><div className="appWait"><i /><p>正在连接模型…</p><small>登录后即可开始对话</small></div></div></div> }
