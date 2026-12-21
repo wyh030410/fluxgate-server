@@ -179,11 +179,22 @@
   }
 
   var statusPromise = null;
+  function retryAfter(value) {
+    var seconds = Number(value);
+    if (isFinite(seconds) && seconds >= 0) return Math.ceil(seconds);
+    var at = Date.parse(value || '');
+    return isFinite(at) ? Math.max(0, Math.ceil((at - Date.now()) / 1000)) : null;
+  }
   function getStatus() {
     if (!statusPromise) {
       statusPromise = fetch('/api/status', { credentials: 'same-origin' })
-        .then(function (r) { return r.json(); })
-        .then(function (j) { return (j && j.data) || {}; })
+        .then(function (r) { return r.json().catch(function () { return null; }).then(function (j) {
+          if (r.ok) return (j && j.data) || {};
+          if (r.status === 503 && j && j.error === 'pending_contract') {
+            return { __fgStatusUnavailable: true, retryAfter: retryAfter(r.headers.get('Retry-After')) };
+          }
+          throw new Error('status unavailable');
+        }); })
         .catch(function () { statusPromise = null; return {}; });
     }
     return statusPromise;
@@ -496,6 +507,12 @@
     if (!S.open || !S.refs) return;
     var R = S.refs;
     S.status = st || {};
+    if (st && st.__fgStatusUnavailable) {
+      var later = st.retryAfter == null ? '请稍后重试。' : '请在 ' + st.retryAfter + ' 秒后重试。';
+      R.notice.hidden = false;
+      R.ntext.textContent = '站点状态暂不可用，登录方式和开放状态未确认。' + later;
+      return;
+    }
     var oidc = !!(st && st.oidc_enabled && st.oidc_client_id && st.oidc_authorization_endpoint);
     R.google.setAttribute('aria-disabled', oidc ? 'false' : 'true');
     R.gnote.hidden = oidc;

@@ -587,7 +587,14 @@ html.fg-anim .fg-reveal.is-in{opacity:1;transform:none}
     if(navigator.clipboard&&navigator.clipboard.writeText){ navigator.clipboard.writeText(text).then(done,fallback); } else fallback();
   });
 
-  fetch('/api/pricing').then(function(r){ return r.ok?r.json():null; }).then(function(j){
+  function pricingUnavailable(response, body){
+    if(response.status!==503 || !body || body.error!=='pending_contract') return false;
+    var retry=Number(response.headers.get('Retry-After')), later=isFinite(retry)&&retry>=0?'请在 '+Math.ceil(retry)+' 秒后重试。':'请稍后重试。';
+    document.getElementById('model').textContent='暂不可用';
+    document.getElementById('models').textContent='公开模型目录暂不可用：接口契约尚未就绪，未显示参考价或可售模型。'+later;
+    return true;
+  }
+  fetch('/api/pricing').then(function(r){ return r.json().catch(function(){return null;}).then(function(body){ return r.ok?body:(pricingUnavailable(r,body),null); }); }).then(function(j){
     var list=(j&&j.data)||[], names=[];
     list.forEach(function(m){ var k=m&&m.model_name; if(k&&names.indexOf(k)<0) names.push(k); });
     names=names.slice(0,6); if(!names.length) return;

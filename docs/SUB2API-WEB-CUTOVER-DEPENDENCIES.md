@@ -143,6 +143,41 @@ These are compatibility evidence, not a mapping proposal.
 | PR41 `0d126be` candidate nginx | Its `503` fixed responses for old `/api/pricing` and `/api/status` are configuration evidence only; its 47/47 route rehearsal is path/status smoke evidence only. | Do not treat those results as a running 0.2.25/0.2.26 service, SPA, or feature acceptance. |
 | Production | Release route input reports image `0.2.26`; QA exercised repository source `0.2.25` only. | Re-run the isolated checks against the supplied production-candidate digest before any routing change. |
 
+## PR41/PR35 route baseline: final migration SHA still required
+
+Read-only QA source: `F:/fluxgate-qa-tools/sub2api-20261221/report/SUB2API-6abc030.md`,
+section 4.  The tested pair was nginx configuration `0d126beeda7e5a19441fb4d7652d40584aa4fb9d`
+in front of Sub2API `6abc0309413621a386fe6d60c75df63d20475951` (0.2.25,
+`qa-noembed`), on loopback.  These are measurements of that pair, not of an
+unprovided final migration SHA.
+
+| Consumer | Method and legacy path | nginx measurement | direct Sub2API measurement | Final migration SHA |
+| --- | --- | --- | --- | --- |
+| Website | `GET /api/pricing` | `503 application/json` `{error:"pending_contract",retry:true}`, `Retry-After: 600` | `404 text/plain` | Re-test status, type, retry header and approved price fields. |
+| Website | `GET /api/status` | `503 application/json` `{error:"pending_contract",retry:true}`, `Retry-After: 600` | `404 text/plain` | Re-test status, type, retry header and approved status fields. |
+| Desktop | `GET /oauth/desktop/authorize` | `503 pending_contract` | `404 text/plain` | Re-test consent page/redirect and callback contract. |
+| Desktop | `POST /api/v1/desktop/token` | `503 pending_contract`, `Retry-After: 600` | `404 text/plain` | Await final SHA. |
+| Desktop | `POST /api/v1/desktop/authorize` | `503 pending_contract`, `Retry-After: 600` | `404 text/plain` | Await final SHA. |
+| Desktop | `GET /api/v1/desktop/me` | `503 pending_contract`, `Retry-After: 600` | `404 text/plain` | Await final SHA. |
+| Desktop | `POST /api/v1/desktop/revoke` | `503 pending_contract`, `Retry-After: 600` | `404 text/plain` | Await final SHA. |
+| Desktop | `GET /api/v1/desktop/studio/catalog` | `503 pending_contract`, `Retry-After: 600` | `404 text/plain` | Await final SHA. |
+| Desktop | `GET /api/v1/desktop/studio/overview` | `503 pending_contract`, `Retry-After: 600` | `404 text/plain` | Await final SHA. |
+| Desktop | `GET /api/v1/desktop/usage/summary` | `503 pending_contract`, `Retry-After: 600` | `404 text/plain` | Await final SHA. |
+| Desktop | `GET /api/v1/desktop/usage/trend` | `503 pending_contract`, `Retry-After: 600` | `404 text/plain` | Await final SHA. |
+| Desktop | `GET /api/v1/desktop/usage/models` | `503 pending_contract`, `Retry-After: 600` | `404 text/plain` | Await final SHA. |
+| Desktop | `GET /api/v1/desktop/usage/logs` | `503 pending_contract`, `Retry-After: 600` | `404 text/plain` | Await final SHA. |
+| Desktop | `POST /api/v1/desktop/keys/ensure` | `503 pending_contract`, `Retry-After: 600` | `404 text/plain` | Await final SHA. |
+| Desktop | `POST /api/v1/desktop/workbench/keys` | `503 pending_contract`, `Retry-After: 600` | `404 text/plain` | Await final SHA. |
+| Desktop | `POST /api/v1/desktop/workbench/keys/renew` | `503 pending_contract`, `Retry-After: 600` | `404 text/plain` | Await final SHA. |
+| Desktop | `POST /api/v1/desktop/workbench/keys/revoke` | `503 pending_contract`, `Retry-After: 600` | `404 text/plain` | Await final SHA. |
+| Desktop only | `GET /api/v1/settings/public` | `200` Sub2API JSON | `200` Sub2API JSON | Re-test required fields; old `success: boolean` and `data.support_contacts: []` are absent, so a `200` is not compatibility. |
+
+The website uses only the first two endpoints above (and optional
+`/api/perf-metrics/summary`, which measured `404` and is non-blocking); it
+does not consume `/api/v1/settings/public`.  No final migration SHA was
+supplied at the time of this update, so every final-SHA row remains **pending
+verification** in the same isolated nginx-plus-direct test topology.
+
 ## Release route audit supplement (PR41 fixed `0d126be`)
 
 Source: [PR41 ROUTES.md](https://github.com/wyh030410/fluxgate-server/blob/0d126beeda7e5a19441fb4d7652d40584aa4fb9d/deploy/sub2api-cutover/ROUTES.md).

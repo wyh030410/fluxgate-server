@@ -405,6 +405,7 @@
   .eyebrow{font-family:var(--mono);font-size:11px;letter-spacing:.22em;text-transform:uppercase;color:var(--ink3);text-align:center;margin:0}
   h2{font-size:clamp(28px,4.4vw,44px);font-weight:400;text-align:center;margin:10px 0 6px;letter-spacing:.01em}
   .sub{text-align:center;color:var(--ink2);font-size:14px;margin:0}
+  .contract-notice{max-width:680px;margin:16px auto 0;padding:10px 12px;border:1px solid color-mix(in srgb,var(--dear) 35%,transparent);border-radius:10px;background:color-mix(in srgb,var(--dear) 9%,transparent);color:var(--ink);font-size:14px;line-height:1.6}
   .toolbar{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;align-items:center;margin:22px 0 0}
   .seg{display:inline-flex;padding:3px;border-radius:999px;background:var(--chip)}
   .seg button{padding:6px 14px;border-radius:999px;font-size:13px;color:var(--ink2)}
@@ -1237,25 +1238,46 @@
     async load() {
       this.root.innerHTML = `<style>${CSS}</style><div class="state">正在读取模型价格…</div>`
       const attr = (n, d) => this.getAttribute(n) ?? d
-      // 公开接口不带登录凭据：跨域部署时 new-api 的 CORS 是通配符，带凭据会被浏览器拒绝
-      const json = (url) => (url ? fetch(url).then((r) => (r.ok ? r.json() : null)) : Promise.resolve(null))
-      const soft = (p) => p.catch(() => null)
+      const retryAfter = (value) => {
+        const seconds = Number(value)
+        if (Number.isFinite(seconds) && seconds >= 0) return Math.ceil(seconds)
+        const at = Date.parse(value || '')
+        return Number.isFinite(at) ? Math.max(0, Math.ceil((at - Date.now()) / 1000)) : null
+      }
+      // Keep the response distinction: a pending contract is not an empty price list.
+      const json = (url, label) => (url ? fetch(url).then(async (r) => {
+        let body = null
+        try { body = await r.json() } catch (_) {}
+        if (r.ok) return body
+        if (r.status === 503 && body && body.error === 'pending_contract') {
+          const wait = retryAfter(r.headers.get('Retry-After'))
+          const later = wait == null ? '请稍后重试。' : `请在 ${wait} 秒后重试。`
+          const omitted = label === '站点状态' ? '状态未显示。' : '未显示任何参考价。'
+          const e = new Error(`${label}暂不可用：接口契约尚未就绪，${omitted}${later}`)
+          e.pendingContract = true
+          e.retryAfter = wait
+          throw e
+        }
+        throw new Error(`${label}读取失败（HTTP ${r.status}）`)
+      }) : Promise.resolve(null))
+      const soft = (p) => p.catch((error) => ({ __fgError: error }))
       try {
         const officialUrl = attr('official', SCRIPT_SRC ? new URL('official.json', SCRIPT_SRC).href : 'official.json')
         const configUrl = attr('config', SCRIPT_SRC ? new URL('plaza.config.json', SCRIPT_SRC).href : 'plaza.config.json')
         const [raw, status, perf, official, labels, config] = await Promise.all([
-          json(attr('api', '/api/pricing')),
-          soft(json(attr('status', '/api/status'))),
-          this.hasAttribute('no-perf') ? Promise.resolve(null) : soft(json(attr('perf', '/api/perf-metrics/summary?hours=24'))),
-          soft(json(officialUrl)),
-          soft(json(this.getAttribute('labels'))),
-          soft(json(configUrl + (configUrl.includes('?') ? '&' : '?') + 't=' + Date.now()))
+          json(attr('api', '/api/pricing'), '公开模型价格'),
+          soft(json(attr('status', '/api/status'), '站点状态')),
+          this.hasAttribute('no-perf') ? Promise.resolve(null) : soft(json(attr('perf', '/api/perf-metrics/summary?hours=24'), '性能指标')),
+          soft(json(officialUrl, '官方参考价')),
+          soft(json(this.getAttribute('labels'), '分组标签')),
+          soft(json(configUrl + (configUrl.includes('?') ? '&' : '?') + 't=' + Date.now(), '展示配置'))
         ])
-        if (!raw) throw new Error('pricing 接口无数据')
-        this.site = (status && status.data) || {}
-        this.perf = normalizePerf(perf)
-        this.official = official
-        this.published = normalizeCfg(config)
+        if (!raw) throw new Error('公开模型价格接口无数据；未显示任何参考价。')
+        this.statusWarning = status && status.__fgError ? status.__fgError.message : ''
+        this.site = (status && !status.__fgError && status.data) || {}
+        this.perf = normalizePerf(perf && !perf.__fgError ? perf : null)
+        this.official = official && !official.__fgError ? official : null
+        this.published = normalizeCfg(config && !config.__fgError ? config : null)
         // 兼容旧的 labels 属性
         const configuredLabels = window.FLUXGATE_GROUPS || {}
         for (const [g, l] of Object.entries({ ...configuredLabels, ...(labels || {}) })) {
@@ -1392,6 +1414,7 @@
           <p class="eyebrow">Model Plaza</p>
           <h2>模型广场</h2>
           <p class="sub">${this.vendors.length} 家厂商 · ${this.vendors.reduce((n, x) => n + x.models.length, 0)} 个模型 · 选一家厂商，沿着分支看渠道与价格</p>
+          ${this.statusWarning ? `<p class="contract-notice" role="status">${esc(this.statusWarning)} 当前价格仍来自公开价格接口；实际价格以登录后可见的模型和控制台记录为准。</p>` : ''}
           <div class="fan" tabindex="0" role="group" aria-label="厂商">${this.vendors.map((x, i) => this.vendorCard(x, i)).join('')}</div>
           <div class="ruler">
             <span>${esc(v.name)}</span>

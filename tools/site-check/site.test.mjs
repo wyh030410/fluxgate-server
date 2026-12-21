@@ -97,6 +97,23 @@ test("public model page uses the pricing configuration and documents unknown dat
   assert.match(models, /GET \/v1\/models/);
 });
 
+test("public pricing and status pending-contract responses are explicit and retry-aware", () => {
+  const models = readFileSync(path.join(WEB, "models.html"), "utf8");
+  const plaza = readFileSync(path.join(WEB, "plaza/plaza.js"), "utf8");
+  const home = readFileSync(path.join(WEB, "home.html"), "utf8");
+  const auth = readFileSync(path.join(WEB, "brand/fg-auth.js"), "utf8");
+  for (const source of [plaza, home, auth]) {
+    assert.match(source, /pending_contract/);
+    assert.match(source, /Retry-After/);
+  }
+  assert.match(plaza, /未显示任何参考价/);
+  assert.match(plaza, /状态未显示/);
+  assert.match(plaza, /当前价格仍来自公开价格接口/);
+  assert.match(home, /公开模型目录暂不可用/);
+  assert.match(auth, /登录方式和开放状态未确认/);
+  assert.match(models, /\bno-perf\b/, "optional perf must not gate the public price page");
+});
+
 test("documentation contains no unresolved public host placeholder", () => {
   const docs = readFileSync(path.join(WEB, "docs.html"), "utf8");
   assert.doesNotMatch(docs, /YOUR-DOMAIN/);
