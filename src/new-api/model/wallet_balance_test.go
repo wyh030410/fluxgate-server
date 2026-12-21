@@ -1,13 +1,19 @@
 package model
 
 import (
+	"fmt"
+	"os"
 	"testing"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/driver/mysql"
+	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
+	"gorm.io/gorm/schema"
 )
 
 func newWalletBalanceMigrationDB(t *testing.T) *gorm.DB {
@@ -212,4 +218,57 @@ func TestWalletLedgerIsolationCreditsNormalSourcesAndReconcilesConsumption(t *te
 	require.Error(t, err)
 	require.NoError(t, db.First(&userAfter, user.Id).Error)
 	assert.Equal(t, 23, userAfter.Quota)
+}
+
+// TEST_MYSQL_DSN and TEST_POSTGRES_DSN must name empty, disposable databases.
+// Every external run receives a unique prefix and drops only that prefix's
+// tables; this is the repository-wide database matrix convention.
+func TestWalletLedgerIsolationDatabaseMatrix(t *testing.T) {
+	for _, dialect := range []string{"sqlite", "mysql", "postgres"} {
+		t.Run(dialect, func(t *testing.T) {
+			var driver gorm.Dialector
+			switch dialect {
+			case "sqlite":
+				driver = sqlite.Open(":memory:")
+			case "mysql":
+				dsn := os.Getenv("TEST_MYSQL_DSN")
+				if dsn == "" {
+					t.Skip("TEST_MYSQL_DSN is not configured")
+				}
+				driver = mysql.Open(dsn)
+			case "postgres":
+				dsn := os.Getenv("TEST_POSTGRES_DSN")
+				if dsn == "" {
+					t.Skip("TEST_POSTGRES_DSN is not configured")
+				}
+				driver = postgres.New(postgres.Config{DSN: dsn, PreferSimpleProtocol: true})
+			}
+			prefix := fmt.Sprintf("wallet_ledger_%d_", time.Now().UnixNano())
+			db, err := gorm.Open(driver, &gorm.Config{NamingStrategy: schema.NamingStrategy{TablePrefix: prefix}})
+			require.NoError(t, err)
+			sqlDB, err := db.DB()
+			require.NoError(t, err)
+			t.Cleanup(func() {
+				assert.NoError(t, db.Migrator().DropTable(&WalletBalanceMigrationEvidence{}, &WalletBalanceMigrationBatch{}, &WalletDebitReceipt{}, &WalletCreditReceipt{}, &WalletBalance{}, &User{}))
+				assert.NoError(t, sqlDB.Close())
+			})
+			require.NoError(t, db.AutoMigrate(&User{}))
+			require.NoError(t, PrepareWalletLedgerIsolation(db))
+			ledger := WalletLedgerIsolation{DB: db}
+			user := &User{Username: "matrix-" + dialect, Password: "hash", Status: common.UserStatusEnabled, AffCode: "matrix-" + dialect}
+			require.NoError(t, db.Create(user).Error)
+			// Exercise the public isolated business adapter, not the lower-level
+			// transaction functions directly.
+			require.NoError(t, ledger.Credit(user.Id, WalletSourcePlatformRecharge, 30, "topup:"+dialect, 0))
+			require.NoError(t, ledger.Credit(user.Id, WalletSourcePlatformGrant, 10, "admin:"+dialect, 1))
+			require.NoError(t, ledger.ConsumeKnown(user.Id, 35, "consume:"+dialect))
+			var balance WalletBalance
+			var after User
+			require.NoError(t, db.First(&balance, user.Id).Error)
+			require.NoError(t, db.First(&after, user.Id).Error)
+			assert.Equal(t, 5, after.Quota)
+			assert.Equal(t, 5, balance.PlatformGrantQuota)
+			assert.Equal(t, after.Quota, balance.PlatformRechargeQuota+balance.RechargeBonusQuota+balance.PlatformGrantQuota+balance.UnknownLegacyQuota)
+		})
+	}
 }
