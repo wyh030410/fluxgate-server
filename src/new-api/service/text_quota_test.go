@@ -1728,3 +1728,45 @@ func TestPersonalReferenceSettlement(t *testing.T) {
 	require.Equal(t, float64(deducted)/common.QuotaPerUnit, other["wallet_usd"])
 	require.Equal(t, 0.000105, other["official_usd"])
 }
+
+func TestHaiku45PlaygroundReferenceSettlement(t *testing.T) {
+	const model = "claude-haiku-4-5-20251001"
+	for _, returned := range []string{model, "unverified-upstream"} {
+		t.Run(returned, func(t *testing.T) {
+			truncate(t)
+			const userID, channelID = 64, 64
+			seedUser(t, userID, 1000000)
+			seedChannel(t, channelID)
+			ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+			ctx.Request = httptest.NewRequest("POST", "/pg/chat/completions", nil)
+			info := &relaycommon.RelayInfo{
+				UserId: userID, IsPlayground: true, OriginModelName: model, UsingGroup: "default", StartTime: time.Now(),
+				Request: &dto.GeneralOpenAIRequest{}, RelayFormat: types.RelayFormatOpenAI,
+				ChannelMeta:   &relaycommon.ChannelMeta{ChannelId: channelID, UpstreamModelName: model},
+				ResponseModel: &relaycommon.ResponseModel{ReturnedModel: returned},
+				PriceData:     hosttypes.PriceData{ModelRatio: 1, CompletionRatio: 10, GroupRatioInfo: hosttypes.GroupRatioInfo{GroupRatio: 1}},
+			}
+			usage := &dto.Usage{PromptTokens: 388, CompletionTokens: 7, TotalTokens: 395, UsageSemantic: "openai",
+				BillingUsage: dto.NewClaudeMessagesBillingUsage(&dto.ClaudeUsage{InputTokens: 388, OutputTokens: 7})}
+			PostTextConsumeQuota(ctx, info, usage, nil)
+			log := getLastLog(t)
+			require.NotNil(t, log)
+			var other map[string]any
+			require.NoError(t, common.UnmarshalJsonStr(log.Other, &other))
+			require.Equal(t, 458, 1000000-getUserQuota(t, userID))
+			require.Equal(t, 0.000916, other["wallet_usd"])
+			if returned != model {
+				require.NotContains(t, other, "official_usd")
+				require.NotContains(t, other, "official_reference")
+				return
+			}
+			require.Equal(t, 0.000423, other["official_usd"])
+			ref := other["official_reference"].(map[string]any)
+			require.Equal(t, model, ref["model"])
+			require.Equal(t, "https://platform.claude.com/docs/en/about-claude/pricing", ref["source"])
+			require.Equal(t, "2026-12-21.standard.v1", ref["rule_version"])
+			require.Equal(t, []any{1.0, 5.0, 0.1, 1.25, 2.0}, ref["usd_per_million_input_output_read_write5m_write1h"])
+			require.Equal(t, []any{388.0, 7.0, 0.0, 0.0, 0.0}, ref["tokens_input_output_read_write5m_write1h"])
+		})
+	}
+}

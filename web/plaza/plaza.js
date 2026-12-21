@@ -158,6 +158,14 @@
 
   // 每个模型的基础价（美元额度，未乘分组倍率）
   const numberOrNull = (value) => (value === null || value === undefined || value === '' || !isFinite(+value) ? null : +value)
+  // This status comes only from the backend; names and prices are not evidence.
+  function priceSourceDescription(status) {
+    if (status === 'explicit') return '已定价'
+    if (status === 'fallback') return '未定价：本站未设常规售价，特定账户设置下仍可能收费。'
+    return '未知：暂无法确认本站售价。'
+  }
+
+  const pricingConfigStatus = (value) => ['explicit', 'fallback', 'unknown'].includes(value) ? value : 'unknown'
 
   function basePrice(m) {
     const tiers = m.billing_mode === 'tiered_expr' ? parseExpr(m.billing_expr) : null
@@ -205,7 +213,7 @@
     }
   }
 
-  const unit = (m, g) => (m.base.perCall != null || Object.hasOwn(m.base, 'perCall') ? Infinity : m.base.input == null ? Infinity : m.base.input * g)
+  const unit = (m, g) => (m.pricingConfigStatus !== 'explicit' || m.base.perCall != null || Object.hasOwn(m.base, 'perCall') ? Infinity : m.base.input == null ? Infinity : m.base.input * g)
 
   function normalize(raw, labels = {}) {
     const vendorNames = new Map((raw.vendors || []).map((v) => [v.id, v.name]))
@@ -222,6 +230,7 @@
         name: m.model_name,
         vendor: vname,
         base: basePrice(m),
+        pricingConfigStatus: pricingConfigStatus(m.pricing_config_status),
         endpoints: m.supported_endpoint_types || [],
         groups
       }
@@ -502,14 +511,16 @@
   .mc .badges{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;align-items:center}
   .bill{font-size:12px;color:hsl(36 80% 40%)}
   .bill.flat{color:var(--ink3)}
-  .pg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px 10px;margin-top:10px}
+  .pg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px;margin-top:10px}
   .pg dt{font-size:12px;color:var(--ink3)}
   .pg dd{margin:0;font-family:var(--mono);font-size:15px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
-  .pg dd small{font-weight:400;font-size:10.5px;color:var(--ink3);margin-left:2px}
+  .pg dd small{font-weight:400;font-size:10.5px;color:var(--ink3);margin-left:2px;white-space:normal;overflow-wrap:anywhere}
   .pg>div{min-width:0}
   .off{margin-top:8px;font-size:11.5px;color:var(--ink3);font-variant-numeric:tabular-nums;line-height:1.6}
   .off s{text-decoration-color:var(--ink3)}
   .tiers{margin-top:4px;font-size:11.5px;color:var(--ink3);font-family:var(--mono)}
+  .tiers::after{content:"仅列基础档比较；缓存是否纳入以官方参考字段为准";display:block;margin-top:3px}
+  @media(max-width:560px){.pg{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px}.pg dt{line-height:1.35}.pg dd{white-space:normal;overflow-wrap:anywhere;line-height:1.35}.pg dd small{display:block;margin-left:0}.tiers{overflow-wrap:anywhere}}
   .mc .ep{display:flex;gap:4px;flex-wrap:wrap}
   .mc .ep span{font-family:var(--mono);font-size:9.5px;letter-spacing:.06em;color:var(--ink3);border:1px solid var(--line);border-radius:4px;padding:0 5px}
   .perf{display:grid;grid-template-columns:minmax(0,1.6fr) auto auto;gap:4px 18px;align-items:end;margin-top:auto;padding-top:12px;border-top:1px solid var(--line)}
@@ -1155,13 +1166,14 @@
         k,
         m,
         c,
-        p: scale(m.base, c.ratio),
+        p: m.pricingConfigStatus === 'explicit' ? scale(m.base, c.ratio) : {},
         cmp: this.compare(m, c.ratio),
         perf: this.perf.get(m.name)
       }))
       if (items.length < 1) return this.closeCompare()
       const money = (v) => (v == null || !isFinite(v) ? null : v)
       const rows = [
+        ['站内价格状态', (x) => ({ text: priceSourceDescription(x.m.pricingConfigStatus) })],
         ['计费方式', (x) => ({ text: x.m.base.dynamic ? '动态计费' : x.p.perCall != null ? '按次计费' : '按量计费' })],
         ['渠道倍率', (x) => ({ v: x.c.ratio, text: '×' + +x.c.ratio.toFixed(3) }), 'low'],
         ['输入 / 1M', (x) => ({ v: money(x.p.input), text: x.p.input != null ? this.money(x.p.input) : null }), 'low'],
@@ -1274,8 +1286,9 @@
       try {
         const officialUrl = attr('official', SCRIPT_SRC ? new URL('official.json', SCRIPT_SRC).href : 'official.json')
         const configUrl = attr('config', SCRIPT_SRC ? new URL('plaza.config.json', SCRIPT_SRC).href : 'plaza.config.json')
+        const sharedPricing = window.__fluxgatePricing ? window.__fluxgatePricing() : json(attr('api', '/api/pricing'))
         const [raw, status, perf, official, labels, config] = await Promise.all([
-          json(attr('api', '/api/pricing'), '公开模型价格'),
+          sharedPricing,
           soft(json(attr('status', '/api/status'), '站点状态')),
           this.hasAttribute('no-perf') ? Promise.resolve(null) : soft(json(attr('perf', '/api/perf-metrics/summary?hours=24'), '性能指标')),
           soft(json(officialUrl, '官方参考价')),
@@ -1284,16 +1297,7 @@
         ])
         if (!raw) throw new Error('公开模型价格接口无数据；未显示任何参考价。')
         this.statusWarning = status && status.__fgError ? status.__fgError.message : ''
-        clearTimeout(this._statusRetryTimer)
-        clearInterval(this._statusCountdownTimer)
-        if (status && status.__fgError && status.__fgError.retryAt) {
-          this._statusRetryTimer = setTimeout(() => this.load(), Math.max(0, status.__fgError.retryAt - Date.now()) + 20)
-          this._statusCountdownTimer = setInterval(() => {
-            const seconds = Math.max(0, Math.ceil((status.__fgError.retryAt - Date.now()) / 1000))
-            this.statusWarning = `站点状态暂不可用：接口契约尚未就绪，状态未显示。${seconds ? `将在 ${seconds} 秒后自动重试。` : '正在重新检查。'}`
-            this.render()
-          }, 1000)
-        }
+        if (status && status.__fgError && status.__fgError.retryAt) this.scheduleStatusRetry(status.__fgError.retryAt)
         this.site = (status && !status.__fgError && status.data) || {}
         this.perf = normalizePerf(perf && !perf.__fgError ? perf : null)
         this.official = official && !official.__fgError ? official : null
@@ -1306,7 +1310,7 @@
         this.editing = false
         this.cfg = this.published
         this.data = raw
-        if (!this.statusWarning) clearInterval(this._statusCountdownTimer)
+        if (!this.statusWarning) this.clearStatusRetry()
         this.checkAdmin()
       } catch (e) {
         const retryAt = e && e.retryAt
@@ -1328,6 +1332,76 @@
         }
       } finally {
         this._loading = false
+      }
+    }
+
+    clearStatusRetry() {
+      clearTimeout(this._statusRetryTimer)
+      clearInterval(this._statusCountdownTimer)
+      this._statusRetryTimer = this._statusCountdownTimer = 0
+    }
+
+    statusWarningText(retryAt) {
+      const seconds = retryAt ? Math.max(0, Math.ceil((retryAt - Date.now()) / 1000)) : null
+      return `站点状态暂不可用：接口契约尚未就绪，状态未显示。${seconds == null ? '请稍后重试。' : (seconds ? `将在 ${seconds} 秒后自动重试。` : '正在重新检查。')}`
+    }
+
+    updateStatusNotice() {
+      let notice = this.root.querySelector('[data-contract-status]')
+      if (!this.statusWarning) { if (notice) notice.remove(); return }
+      if (!notice) {
+        const wrap = this.root.querySelector('.wrap')
+        const fan = wrap && wrap.querySelector('.fan')
+        if (!wrap || !fan) return
+        notice = document.createElement('p')
+        notice.className = 'contract-notice'
+        notice.setAttribute('role', 'status')
+        notice.setAttribute('data-contract-status', '')
+        notice.innerHTML = '<span data-contract-status-copy></span> 当前价格仍来自公开价格接口；实际价格以登录后可见的模型和控制台记录为准。'
+        wrap.insertBefore(notice, fan)
+      }
+      const copy = notice.querySelector('[data-contract-status-copy]')
+      if (copy) copy.textContent = this.statusWarning
+    }
+
+    scheduleStatusRetry(retryAt) {
+      this.clearStatusRetry()
+      const tick = () => {
+        this.statusWarning = this.statusWarningText(retryAt)
+        this.updateStatusNotice()
+      }
+      tick()
+      this._statusCountdownTimer = setInterval(tick, 1000)
+      this._statusRetryTimer = setTimeout(() => this.refreshStatus(), Math.max(0, retryAt - Date.now()) + 20)
+    }
+
+    async refreshStatus() {
+      const url = this.getAttribute('status') ?? '/api/status'
+      const retryStore = window.FluxgateContractRetry
+      const blockedUntil = retryStore && retryStore.deadline(url)
+      if (blockedUntil) { this.scheduleStatusRetry(blockedUntil); return }
+      try {
+        const response = await fetch(url)
+        let body = null
+        try { body = await response.json() } catch (_) {}
+        if (response.ok) {
+          if (retryStore) retryStore.clear(url)
+          this.site = (body && body.data) || {}
+          this.statusWarning = ''
+          this.clearStatusRetry()
+          this.updateStatusNotice()
+          return
+        }
+        if (response.status === 503 && body && body.error === 'pending_contract') {
+          const retryAt = retryStore ? retryStore.remember(url, response.headers.get('Retry-After')) : Date.now()
+          this.scheduleStatusRetry(retryAt)
+          return
+        }
+        throw new Error(`站点状态读取失败（HTTP ${response.status}）`)
+      } catch (error) {
+        this.clearStatusRetry()
+        this.statusWarning = error.message || '站点状态读取失败。'
+        this.updateStatusNotice()
       }
     }
 
@@ -1408,6 +1482,7 @@
 
     /** 和官方比：返回 { input, output, offIn, offOut, realIn, realOut }，算不了返回 null */
     compare(m, g) {
+      if (m.pricingConfigStatus !== 'explicit') return null
       const p = scale(m.base, g)
       if (p.input == null || p.output == null || !this.topup || !this.fx) return null
       const off = officialFor(this.official && this.official.models, m.name)
@@ -1453,7 +1528,7 @@
           <p class="eyebrow">Model Plaza</p>
           <h2>模型广场</h2>
           <p class="sub">${this.vendors.length} 家厂商 · ${this.vendors.reduce((n, x) => n + x.models.length, 0)} 个模型 · 选一家厂商，沿着分支看渠道与价格</p>
-          ${this.statusWarning ? `<p class="contract-notice" role="status">${esc(this.statusWarning)} 当前价格仍来自公开价格接口；实际价格以登录后可见的模型和控制台记录为准。</p>` : ''}
+          ${this.statusWarning ? `<p class="contract-notice" role="status" data-contract-status><span data-contract-status-copy>${esc(this.statusWarning)}</span> 当前价格仍来自公开价格接口；实际价格以登录后可见的模型和控制台记录为准。</p>` : ''}
           <div class="fan" tabindex="0" role="group" aria-label="厂商">${this.vendors.map((x, i) => this.vendorCard(x, i)).join('')}</div>
           <div class="ruler">
             <span>${esc(v.name)}</span>
@@ -1794,8 +1869,12 @@
       const perRequest = Object.hasOwn(m.base, 'perCall')
       const cmp = this.compare(m, g)
       const perf = this.perf.get(m.name)
+      const status = m.pricingConfigStatus || 'unknown'
+      const official = officialFor(this.official && this.official.models, m.name)
       const prices =
-        perRequest
+        status !== 'explicit'
+          ? `<div><dt>站内价</dt><dd style="white-space:normal">${priceSourceDescription(status)}</dd></div>${official ? `<div><dt>官方参考（基础档）</dt><dd>${this.usdMoney(official.input)}<small>/ 1M 输入；缓存${official.cache == null ? '暂无可比官方价' : '有参考'}</small></dd></div>` : '<div><dt>官方参考</dt><dd>暂无可比官方价</dd></div>'}`
+          : perRequest
           ? `<div><dt>按次计费</dt><dd>${this.usdMoney(p.perCall)}<small>/ 次</small></dd></div>`
           : `<div><dt>输入</dt><dd>${this.usdMoney(p.input)}<small>/ 1M</small></dd></div>
              <div><dt>输出</dt><dd>${this.usdMoney(p.output)}<small>/ 1M</small></dd></div>
@@ -1804,7 +1883,7 @@
              ${[['缓存写入（1 小时）', p.cacheWrite1h], ['缓存写入（12 小时）', p.cacheWrite12h]]
                .filter(([, rate]) => rate != null)
                .map(([label, rate]) => `<div><dt>${label}</dt><dd>${this.usdMoney(rate)}<small>/ 1M</small></dd></div>`).join('')}`
-      const tiers = m.base.tiers && m.base.tiers.length > 1
+      const tiers = status === 'explicit' && m.base.tiers && m.base.tiers.length > 1
         ? `<div class="tiers">${m.base.tiers
             .slice(1)
             .map((t) => {
@@ -1818,7 +1897,7 @@
         : ''
       const off = cmp
         ? `<div class="off"><s>¥${num(cmp.offIn)}</s> → ¥${num(cmp.realIn)} / 1M 输入${cmp.off.output ? ` · 输出 <s>¥${num(cmp.offOut)}</s> → ¥${num(cmp.realOut)}` : ''}</div>`
-        : ''
+        : status === 'explicit' ? '<div class="off">暂无可比官方价（仅比较基础档；缓存未参与比较）</div>' : ''
       const series = perf ? perf.series.slice(-24) : []
       const perfHtml = perf
         ? `<div class="perf">
@@ -1866,22 +1945,24 @@
         <ul class="tree">${models
           .map((m) => {
             const open = m.name === this.openKey
-            const priced = m.channels
+            const priced = (m.pricingConfigStatus === 'explicit' ? m.channels : [])
               .filter((c) => {
                 const mc = view(c)
                 return mc && mc.items.some((it) => it.m === m) && this.passFilters(mc, cheapest)
               })
-              .map((c) => ({ c, p: scale(m.base, c.ratio), cmp: this.compare(m, c.ratio) }))
+              .map((c) => ({ c, p: m.pricingConfigStatus === 'explicit' ? scale(m.base, c.ratio) : {}, cmp: this.compare(m, c.ratio) }))
               .sort((a, b) => (a.p.input ?? a.p.perCall) - (b.p.input ?? b.p.perCall))
             const best = priced[0]
+            const lowestText = best ? this.money(best.p.input ?? best.p.perCall) : m.pricingConfigStatus === 'fallback' ? '未定价' : '未知'
             const max = Math.max(...priced.map((x) => x.p.input ?? x.p.perCall)) || 1
             const perf = this.perf.get(m.name)
             return `<li class="${open ? 'open' : ''}">
               <button class="ch" data-open="${esc(m.name)}" aria-expanded="${open}">
                 <span class="t"><strong style="font-family:var(--mono);font-size:15px">${esc(m.name)}</strong>${best && best.cmp ? this.saveBadge(best.cmp, '最高') : ''}<span class="count">${m.channels.length} 渠道${perf && perf.success != null ? ` · 成功率 ${num(perf.success)}%` : ''}</span></span>
                 <span class="d">${m.base.dynamic ? '动态计费' : m.base.perCall != null ? '按次计费' : '按量计费'}</span>
-                <span class="r"><span class="f">最低</span><br><span class="x" style="font-size:17px">${this.money(best && (best.p.input ?? best.p.perCall))}</span></span>
+                <span class="r"><span class="f">最低</span><br><span class="x" style="font-size:17px">${lowestText}</span></span>
               </button>
+              ${m.pricingConfigStatus === 'explicit' ? '' : `<p class="f">${priceSourceDescription(m.pricingConfigStatus)}</p>`}
               ${
                 open
                   ? `<ul class="tree"><li>
@@ -2172,5 +2253,5 @@
   }
 
   if (!customElements.get('model-plaza')) customElements.define('model-plaza', ModelPlaza)
-  window.ModelPlaza = { version: VERSION, normalize, parseExpr, basePrice, officialFor, normalizePerf }
+  window.ModelPlaza = { version: VERSION, normalize, parseExpr, basePrice, officialFor, normalizePerf, pricingConfigStatus }
 })()
