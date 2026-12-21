@@ -1182,6 +1182,12 @@
         ...[['缓存写入（1 小时）', 'cacheWrite1h'], ['缓存写入（12 小时）', 'cacheWrite12h']]
           .filter(([, key]) => items.some((x) => x.p[key] != null))
           .map(([label, key]) => [label + ' / 1M', (x) => ({ v: x.p[key], text: x.p[key] == null ? null : this.money(x.p[key]) }), 'low']),
+        ...[...new Set(items.flatMap((x) => (x.m.base.tiers || []).slice(1).map((t) => t.label)))].flatMap((label) => [
+          ['适用档位', (x) => { const t = (x.m.base.tiers || []).find((z) => z.label === label); return { text: t ? `${label}（输入 > ${x.m.base.tiers[0].maxLen} tokens，整笔按此档）` : null } }],
+          ['输入 / 1M', (x) => { const t = (x.m.base.tiers || []).find((z) => z.label === label); return { text: t && t.p != null ? this.money(t.p * x.c.ratio) : null } }],
+          ['输出 / 1M', (x) => { const t = (x.m.base.tiers || []).find((z) => z.label === label); return { text: t && t.c != null ? this.money(t.c * x.c.ratio) : null } }],
+          ['缓存读取 / 1M', (x) => { const t = (x.m.base.tiers || []).find((z) => z.label === label); return { text: t && t.cr != null ? this.money(t.cr * x.c.ratio) : null } }]
+        ]),
         ['按次价格', (x) => ({ v: money(x.p.perCall), text: x.p.perCall != null ? this.money(x.p.perCall) + ' / 次' : null }), 'low'],
         ['比官方', (x) => (x.cmp ? { v: x.cmp.input, text: (x.cmp.input >= 0 ? '省 ' : '贵 ') + pct(Math.abs(x.cmp.input)) } : { text: null }), 'high'],
         ['官方输入价', (x) => ({ text: x.cmp ? '¥' + num(x.cmp.offIn) : null })],
