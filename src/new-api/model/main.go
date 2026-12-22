@@ -358,6 +358,7 @@ func migrateDB() error {
 		&TaskUsageDelivery{},
 		&TaskRefundObligation{},
 		&TaskRefundLogOutbox{},
+		&TaskAccountingReceipt{},
 		&Task{},
 		&TaskPlugin{},
 		&Model{},

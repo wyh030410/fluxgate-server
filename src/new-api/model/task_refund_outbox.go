@@ -48,6 +48,31 @@ type TaskRefundLogReceipt struct {
 	CreatedAt int64  `gorm:"not null;index"`
 }
 
+// TaskAccountingReceipt records an actual task-attributed cumulative usage
+// event. It is absent for new tasks that were only pre-consumed.
+type TaskAccountingReceipt struct {
+	ID           int64  `gorm:"primaryKey"`
+	TaskID       int64  `gorm:"not null;uniqueIndex:idx_task_accounting_event"`
+	Event        string `gorm:"type:varchar(64);not null;uniqueIndex:idx_task_accounting_event"`
+	Quota        int    `gorm:"not null"`
+	RequestCount int    `gorm:"not null"`
+}
+
+// ApplyTaskAccountingEvent atomically records a task event and applies exactly
+// its persisted counter deltas. A duplicate event is a successful no-op.
+func ApplyTaskAccountingEvent(taskID int64, event string, userID, channelID, quota, requests int) error {
+	return DB.Transaction(func(tx *gorm.DB) error {
+		r := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "task_id"}, {Name: "event"}}, DoNothing: true}).Create(&TaskAccountingReceipt{TaskID: taskID, Event: event, Quota: quota, RequestCount: requests})
+		if r.Error != nil || r.RowsAffected == 0 {
+			return r.Error
+		}
+		if err := tx.Model(&User{}).Where("id = ?", userID).Updates(map[string]any{"used_quota": gorm.Expr("used_quota + ?", quota), "request_count": gorm.Expr("request_count + ?", requests)}).Error; err != nil {
+			return err
+		}
+		return tx.Model(&Channel{}).Where("id = ?", channelID).Update("used_quota", gorm.Expr("used_quota + ?", quota)).Error
+	})
+}
+
 // CommitTerminalTaskWithRefundObligation is the CAS winner's atomic boundary:
 // terminal state/snapshot and the immutable refund obligation either commit
 // together or neither does. The caller decides eligibility before invoking it.
