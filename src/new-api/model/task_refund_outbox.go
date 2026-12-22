@@ -63,8 +63,31 @@ type TaskAccountingReceipt struct {
 func ApplyTaskAccountingEvent(taskID int64, event string, userID, channelID, quota, requests int) error {
 	return DB.Transaction(func(tx *gorm.DB) error {
 		r := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "task_id"}, {Name: "event"}}, DoNothing: true}).Create(&TaskAccountingReceipt{TaskID: taskID, Event: event, Quota: quota, RequestCount: requests})
-		if r.Error != nil || r.RowsAffected == 0 {
+		if r.Error != nil {
 			return r.Error
+		}
+		if r.RowsAffected == 0 {
+			var existing TaskAccountingReceipt
+			if err := tx.Where("task_id = ? AND event = ?", taskID, event).First(&existing).Error; err != nil {
+				return err
+			}
+			if existing.Quota != quota || existing.RequestCount != requests {
+				return errors.New("task accounting event conflicts with existing receipt")
+			}
+			return nil
+		}
+		var users, channels int64
+		if err := tx.Model(&User{}).Where("id = ?", userID).Count(&users).Error; err != nil || users != 1 {
+			if err != nil {
+				return err
+			}
+			return errors.New("task accounting user not found")
+		}
+		if err := tx.Model(&Channel{}).Where("id = ?", channelID).Count(&channels).Error; err != nil || channels != 1 {
+			if err != nil {
+				return err
+			}
+			return errors.New("task accounting channel not found")
 		}
 		if err := tx.Model(&User{}).Where("id = ?", userID).Updates(map[string]any{"used_quota": gorm.Expr("used_quota + ?", quota), "request_count": gorm.Expr("request_count + ?", requests)}).Error; err != nil {
 			return err
