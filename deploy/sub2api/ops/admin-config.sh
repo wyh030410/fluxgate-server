@@ -26,7 +26,7 @@ GROUP=fluxgate-anthropic
 CHANNEL=fluxgate-anthropic-standard
 SOURCES="dingtalk email github google linuxdo oidc wechat"
 [ -f "$KEYF" ] || { echo "no key file $KEYF (RUNBOOK section 1, step 1)" >&2; exit 1; }
-[ "$(stat -c '%a %U' "$KEYF")" = "600 root" ] || { echo "$KEYF must be mode 600, owned by root" >&2; exit 1; }
+[ "$(stat -c '%a %u' "$KEYF")" = "600 $(id -u)" ] || { echo "$KEYF must be mode 600 and owned by the user running this (root under sudo)" >&2; exit 1; }
 grep -q '^adm_sc_' "$KEYF" || { echo "$KEYF does not hold an admin access key (adm_sc_...)" >&2; exit 1; }
 rate=$(sed -n 's/^GROUP_RATE_MULTIPLIER=//p' "$here/owner-decisions.env" | tr -d '[:space:]')
 if ! printf '%s' "$rate" | grep -Eqx '[0-9]+(\.[0-9]+)?' || ! awk -v r="$rate" 'BEGIN { exit !(r + 0 > 0) }'; then

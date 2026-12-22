@@ -236,6 +236,8 @@ grep -Eq 'compliance/accept|admin-api-key|psql|docker' "$AC" && bad "admin-confi
 [ "$(grep -o 'api [A-Z]* /api/v1/admin/compliance[^ "]*' "$AC")" = "api GET /api/v1/admin/compliance" ] || bad "admin-config.sh: the only compliance call is the GET status check"
 grep -Eq 'POST /api/v1/admin/accounts|DELETE ' "$AC" && bad "admin-config.sh: must not create or delete accounts or delete anything"
 grep -q 'x-api-key: %s.*head -1 "\$KEYF"' "$AC" && grep -q -- '-K -' "$AC" || bad "admin-config.sh: the key must go through a curl config on stdin"
+grep -q '在你改密码之前，服务器上的 root（包括我们）可以用 `.env` 里的初始密码以管理员身份登录' "$ROOT/deploy/sub2api/OWNER-GUIDE.md" || bad "OWNER-GUIDE: the owner must be told root can log in until the admin password is changed"
+grep -q '顺序不能换：先接受承诺，再建密钥' "$ROOT/deploy/sub2api/RUNBOOK.md" "$ROOT/deploy/sub2api/OWNER-GUIDE.md" || bad "RUNBOOK/OWNER-GUIDE: accept before creating the key"
 grep -q 'scoped_admin_api_keys' "$CM" && grep -q "key = 'admin_api_key'" "$CM" || bad "check-models.sh must fail while an admin key is still usable"
 grep -q "sudo bash -c 'umask 077; IFS= read -rs k; printf \"%s\\\\n\" \"\$k\" > /root/fluxgate-step1.key'" "$ROOT/deploy/sub2api/RUNBOOK.md" "$ROOT/deploy/sub2api/OWNER-GUIDE.md" || bad "RUNBOOK/OWNER-GUIDE: the key handover command is missing or changed"
 grep -q 'ssh -N -L 18092:127.0.0.1:18092 fluxgate' "$ROOT/deploy/sub2api/OWNER-GUIDE.md" || bad "OWNER-GUIDE A: the tunnel must target the CSP listener 18092"

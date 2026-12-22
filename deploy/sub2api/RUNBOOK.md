@@ -36,7 +36,7 @@ sudo rm -f /etc/nginx/sites-enabled/fluxgate-admin-tunnel /etc/nginx/conf.d/flux
 - 管理隧道入口是单独的站点文件 `fluxgate-admin-tunnel.conf`，在这里（PLAN §18 第 0 步）就启用，业主第 1 步登录新后台走它（OWNER-GUIDE A）；它不依赖公网站点文件，切站前后都一样（deploy-check 分别和现网站点的替身、和 `fluxgate-sub2api.conf` 一起启动它来测）。它需要的 `fluxgate-limits.conf` 这时就放进 `conf.d`：里面是限流区、`fg_noquery` 日志格式和凭据查询串的 map，现网站点不引用它们，不受影响；唯一对现网生效的是 http 层的 `error_log ... crit`（现网站点没有自己的 error_log，之后也只写 crit 级别，不再写带查询串的逐请求错误行）。所以**切站前排查 502**（上游断开、超时）时，nginx 的 error.log 里看不到原因，现网访问日志也没有上游状态和耗时：看 new-api 容器的日志（`sudo docker logs --since 10m <new-api 容器>`）。
 
 - `gen-env.sh` 的参数是业主本人的邮箱，写进 `ADMIN_EMAIL`，就是后台管理员的登录名（第一次启动时由 `AUTO_SETUP` 建号）。用业主能收信的真实邮箱，不用 bot 或测试邮箱；以后改要在后台里改，改 `.env` 不会改已有账号。
-- 管理员初始密码写在 `.env` 的 `ADMIN_PASSWORD` 里（64 位十六进制），只有 root 可读。
+- 管理员初始密码写在 `.env` 的 `ADMIN_PASSWORD` 里（64 位十六进制），只有 root 可读。业主第 1 步登录后在后台改掉（下面“第 1 步”第 2 项），之前 root 能用它登录。
 - `gen-env.sh` 同时生成固定的 `TOTP_ENCRYPTION_KEY`（64 位十六进制）。它必须一直不变：换了，所有用户的两步验证密钥都解不开。它随 `.env` 一起进加密备份（第 2 节），切换前按第 7 节检查。
 - compose 里固定了：访问令牌 15 分钟（`JWT_ACCESS_TOKEN_EXPIRE_MINUTES=15`，不能是 0，0 会退回 24 小时）、刷新令牌 7 天（`JWT_REFRESH_TOKEN_EXPIRE_DAYS=7`）、余额预留用上游默认值（不设 `BILLING_MINIMUM_BALANCE_RESERVE`）。deploy-check 会检查这几项。
 - 其余 nginx 文件（`deploy/sub2api-cutover/`，切站时用，PLAN §18 第 5 步）：`nginx/fluxgate-limits.conf` 已在上面放到 `/etc/nginx/conf.d/`；`fluxgate-static.conf`、`fluxgate-site-headers.conf`、`fluxgate-retired.conf`、`fluxgate-sub2api-proxy.conf`、`fluxgate-sub2api-rootapi.conf`、`fluxgate-no-cred-query.conf` 放到 `/etc/nginx/snippets/`；旧客户端提示页 `compat/desktop-upgrade.html` 放到 `/var/www/fluxgate/compat/desktop-upgrade.html`（0644，原样复制，nginx 的 CSP 固定了它里面样式的哈希）。生产用的是 443 的 `fluxgate-sub2api.conf`；18091 的 QA 前端只用于测试。
@@ -48,23 +48,25 @@ sudo rm -f /etc/nginx/sites-enabled/fluxgate-admin-tunnel /etc/nginx/conf.d/flux
 分工（coco 定，2026-12-22）：业主只做必须本人做的事，其余由 worker 通过管理 API 完成，结果由切换前检查（第 7 节）核对。任何一步都不直接写数据库。
 
 业主本人（经管理隧道，OWNER-GUIDE A）：
-1. 登录后台，接受合规承诺（PLAN §13）。worker 不代为接受；管理密钥技术上能调用接受接口，`ops/admin-config.sh` 从不调用它（deploy-check 检查）。
-2. 录入上游账号：平台 anthropic，按后台向导完成 OAuth 授权（业主自己的 Anthropic 登录），是否走代理由 coco 定。分组和模型白名单不用填，下面第 5 步由 worker 设置。
-3. 在 `设置` → `安全与认证` → `管理员访问密钥` 创建一把密钥给 worker：名称 `step1-worker`，有效期为当前时间加 1 天，允许的 IP 留空（应用只听本机地址），勾选全权访问并确认。完整密钥只显示这一次。
-4. 把密钥放到服务器上一个只有 root 可读的文件里，不经过聊天、邮件或别的文件。在自己的 SSH 会话里运行下面的命令，粘贴密钥后回车（输入不回显，不进 shell 历史）：
+顺序不能换：先接受承诺，再建密钥。0.2.31 里建密钥的接口在合规检查之后，没接受就建不了；`ops/admin-config.sh` 在任何写入之前先查承诺状态，没接受就停下（`ops/test/admin-config-test.sh` C1）。
+1. 登录后台，接受合规承诺（PLAN §13）。worker 不代为接受；管理密钥技术上能调用接受接口，`ops/admin-config.sh` 从不调用它（deploy-check 和 C5 检查）。
+2. 改管理员密码：`个人资料` → `修改密码`，新密码只由业主保存，不写在任何 bot 能读的地方。改之前，`.env` 里的初始密码（`ADMIN_PASSWORD`，root 可读）能以管理员身份登录；改了以后那一行只是失效的旧值（sub2api 只在没有管理员时用它建号，重启不会改回）。改密码会让已登录的会话失效，重新登录即可。
+3. 录入上游账号：平台 anthropic，按后台向导完成 OAuth 授权（业主自己的 Anthropic 登录），是否走代理由 coco 定。分组和模型白名单不用填，下面第 5 步由 worker 设置。
+4. 在 `设置` → `安全与认证` → `管理员访问密钥` 创建一把密钥给 worker：名称 `step1-worker`，有效期为当前时间加 1 天，允许的 IP 留空（应用只听本机地址），勾选全权访问并确认。完整密钥只显示这一次。
+5. 把密钥放到服务器上一个只有 root 可读的文件里，不经过聊天、邮件或别的文件。在自己的 SSH 会话里运行下面的命令，粘贴密钥后回车（输入不回显，不进 shell 历史）：
    ```sh
    sudo bash -c 'umask 077; IFS= read -rs k; printf "%s\n" "$k" > /root/fluxgate-step1.key'
    ```
    然后告诉 coco 已放好。
 
 worker（在主机上，只用 curl 和 jq，不编译）：
-5. 填好业主定的倍率：`ops/owner-decisions.env` 的 `GROUP_RATE_MULTIPLIER` 由业主的决定经评审提交，部署目录里是这个提交的版本。
-6. `sudo bash ops/admin-config.sh plan`：只读，列出将要改的项。核对后运行 `sudo bash ops/admin-config.sh apply`，它会设置 PLAN §14 的全部设置项（第 1–5、9、11、13、14、16 项；第 12 项在业主给了文字时用 `CONTACT_INFO='...'` 传入）、过载冷却（第 17 项）、分组（第 6 项，倍率取自 `owner-decisions.env`）、渠道和价卡（第 8 项），并把业主录入的上游账号挂到这个分组、设好 9 个模型的白名单（第 7 项；响应里的凭据已脱敏，送回时 sub2api 保留原有密钥，凭据不经过脚本）。分组 `default` 和「内测」不动。脚本每次请求都写进 `audit_logs`（`admin.api_key.request`），回滚保护能看到。
-7. `sudo bash ops/check-models.sh`。除了“已撤销密钥”一项，其余都应是 ok。
+6. 填好业主定的倍率：`ops/owner-decisions.env` 的 `GROUP_RATE_MULTIPLIER` 由业主的决定经评审提交，部署目录里是这个提交的版本。
+7. `sudo bash ops/admin-config.sh plan`：只读，列出将要改的项。核对后运行 `sudo bash ops/admin-config.sh apply`，它会设置 PLAN §14 的全部设置项（第 1–5、9、11、13、14、16 项；第 12 项在业主给了文字时用 `CONTACT_INFO='...'` 传入）、过载冷却（第 17 项）、分组（第 6 项，倍率取自 `owner-decisions.env`）、渠道和价卡（第 8 项），并把业主录入的上游账号挂到这个分组、设好 9 个模型的白名单（第 7 项；响应里的凭据已脱敏，送回时 sub2api 保留原有密钥，凭据不经过脚本）。分组 `default` 和「内测」不动。脚本每次请求都写进 `audit_logs`（`admin.api_key.request`），回滚保护能看到。
+8. `sudo bash ops/check-models.sh`。除了“已撤销密钥”一项，其余都应是 ok。
 
 收尾：
-8. 业主在同一页面把 `step1-worker` 永久撤销；worker 删除密钥文件：`sudo rm -f /root/fluxgate-step1.key`。
-9. 再跑一次 `sudo bash ops/check-models.sh`，应输出 `check-models OK`（第 7 项检查没有仍可用的管理密钥）。之后按第 7 节做其余切换前检查。
+9. 业主当天在同一页面把 `step1-worker` 永久撤销；worker 删除密钥文件：`sudo rm -f /root/fluxgate-step1.key`。
+10. 再跑一次 `sudo bash ops/check-models.sh`，应输出 `check-models OK`（第 7 项检查没有仍可用的管理密钥）。之后按第 7 节做其余切换前检查。
 
 第 10 项 Google 登录是可选的：要开的话，业主在 Google 控制台登记回调，在后台自己填 client secret（凭据由业主本人录入）。
 
