@@ -91,7 +91,7 @@ fmt=$(sed -n '/^log_format fg_noquery/,/;/p' "$CUT/nginx/fluxgate-limits.conf")
 test -n "$fmt" || bad "log_format fg_noquery missing"
 echo "$fmt" | grep -Eq '\$(request|args|query_string|request_uri|http_referer)([^a-z_]|$)|\$arg_' && bad "fg_noquery logs a query string"
 # Every server that logs uses fg_noquery.
-for f in "$CUT/nginx/fluxgate-sub2api.conf" "$CUT/nginx/fluxgate-maintenance.conf" "$CUT/nginx/pool.hardened.conf" "$CUT/nginx/pool.maintenance.conf"; do
+for f in "$CUT/nginx/fluxgate-sub2api.conf" "$CUT/nginx/fluxgate-maintenance.conf" "$CUT/nginx/pool.hardened.conf" "$CUT/nginx/pool.maintenance.conf" "$CUT/nginx/fluxgate-admin-tunnel.conf"; do
   grep -Eq '^[[:space:]]*access_log[^;]*fg_noquery' "$f" || bad "$f: access_log without fg_noquery"
   grep -E '^[[:space:]]*access_log' "$f" | grep -vqE 'fg_noquery|off;' && bad "$f: an access_log not using fg_noquery"
   # security S2: every server block, port 80 included, has its own fg_noquery access_log
@@ -213,7 +213,11 @@ grep -Eq '^[^#]*connection_upgrade' "$AT" && bad "fluxgate-admin-tunnel.conf: mu
 sed '/^#/d; /^$/d; s/\$connection_upgrade/$fg_tunnel_connection/; s/^/        /' "$CUT/nginx/fluxgate-sub2api-proxy.conf" > "$WORK/tunnel-proxy.want"
 awk '/^        proxy_/' "$AT" | grep -v proxy_hide_header > "$WORK/tunnel-proxy.got"
 cmp -s "$WORK/tunnel-proxy.want" "$WORK/tunnel-proxy.got" || bad "fluxgate-admin-tunnel.conf: proxy settings differ from fluxgate-sub2api-proxy.conf"
-grep -q 'sites-enabled/fluxgate-admin-tunnel' "$ROOT/deploy/sub2api/RUNBOOK.md" || bad "RUNBOOK section 1 must enable fluxgate-admin-tunnel.conf"
+# only section 1 (first install, PLAN section 18 step 0) counts: the enable command must be there
+rb1=$(awk '/^## 1\./{p=1; next} /^## 2\./{p=0} p' "$ROOT/deploy/sub2api/RUNBOOK.md")
+printf '%s\n' "$rb1" | grep -q '^sudo ln -s /etc/nginx/sites-available/fluxgate-admin-tunnel /etc/nginx/sites-enabled/fluxgate-admin-tunnel$' || bad "RUNBOOK section 1 must enable fluxgate-admin-tunnel.conf"
+printf '%s\n' "$rb1" | grep -q '^sudo install -m 0644 nginx/fluxgate-limits.conf /etc/nginx/conf.d/fluxgate-limits.conf$' || bad "RUNBOOK section 1 must install fluxgate-limits.conf (the tunnel needs it)"
+printf '%s\n' "$rb1" | grep -q '^sudo rm /etc/nginx/sites-enabled/fluxgate-admin-tunnel /etc/nginx/conf.d/fluxgate-limits.conf && sudo nginx -t && sudo systemctl reload nginx$' || bad "RUNBOOK section 1 must give the step 0 rollback command"
 grep -q 'ssh -N -L 18092:127.0.0.1:18092 fluxgate' "$ROOT/deploy/sub2api/OWNER-GUIDE.md" || bad "OWNER-GUIDE A: the tunnel must target the CSP listener 18092"
 grep -q 'ssh -N -L 18090:' "$ROOT/deploy/sub2api/OWNER-GUIDE.md" "$ROOT/deploy/sub2api/RUNBOOK.md" && bad "OWNER-GUIDE/RUNBOOK: the admin tunnel still targets 18090 (no second CSP)"
 grep -Eqi '^[^#]*proxy_hide_header[[:space:]]+Content-Security-Policy' "$CUT/nginx/fluxgate-sub2api.conf" "$PH" && bad "nginx hides sub2api's own CSP"

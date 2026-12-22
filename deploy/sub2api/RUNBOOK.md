@@ -27,7 +27,13 @@ curl -sI http://127.0.0.1:18092/login | grep -ci '^content-security-policy:'   #
 sudo ss -lntp | grep 18092                     # 只在 127.0.0.1
 ```
 
-- 管理隧道入口是单独的站点文件 `fluxgate-admin-tunnel.conf`，在这里（PLAN §18 第 0 步）就启用，业主第 1 步登录新后台走它（OWNER-GUIDE A）；它不依赖公网站点文件，切站前后都一样（deploy-check 分别和现网站点的替身、和 `fluxgate-sub2api.conf` 一起启动它来测）。它需要的 `fluxgate-limits.conf` 这时就放进 `conf.d`：里面是限流区、`fg_noquery` 日志格式和凭据查询串的 map，现网站点不引用它们，不受影响；唯一对现网生效的是 http 层的 `error_log ... crit`（现网站点没有自己的 error_log，之后也只写 crit 级别，不再写带查询串的逐请求错误行）。
+撤回第 0 步的 nginx 改动（`nginx -t` 失败，或者要撤回时；安全复核 58f99bf）。`nginx -t` 失败时不会 reload，现网不受影响，但文件留着的话，之后 nginx 或主机重启、证书续期的 reload 都会失败，所以必须撤掉：
+```sh
+sudo rm /etc/nginx/sites-enabled/fluxgate-admin-tunnel /etc/nginx/conf.d/fluxgate-limits.conf && sudo nginx -t && sudo systemctl reload nginx
+```
+**切站之后不能这样做**：那时公网站点 `fluxgate-sub2api.conf` 用着 `fluxgate-limits.conf` 里的限流区、日志格式和 map，删掉它 nginx 就起不来。切站后要停用隧道，只删 `sites-enabled/fluxgate-admin-tunnel` 这一个链接。
+
+- 管理隧道入口是单独的站点文件 `fluxgate-admin-tunnel.conf`，在这里（PLAN §18 第 0 步）就启用，业主第 1 步登录新后台走它（OWNER-GUIDE A）；它不依赖公网站点文件，切站前后都一样（deploy-check 分别和现网站点的替身、和 `fluxgate-sub2api.conf` 一起启动它来测）。它需要的 `fluxgate-limits.conf` 这时就放进 `conf.d`：里面是限流区、`fg_noquery` 日志格式和凭据查询串的 map，现网站点不引用它们，不受影响；唯一对现网生效的是 http 层的 `error_log ... crit`（现网站点没有自己的 error_log，之后也只写 crit 级别，不再写带查询串的逐请求错误行）。所以**切站前排查 502**（上游断开、超时）时，nginx 的 error.log 里看不到原因，现网访问日志也没有上游状态和耗时：看 new-api 容器的日志（`sudo docker logs --since 10m <new-api 容器>`）。
 
 - `gen-env.sh` 的参数是业主本人的邮箱，写进 `ADMIN_EMAIL`，就是后台管理员的登录名（第一次启动时由 `AUTO_SETUP` 建号）。用业主能收信的真实邮箱，不用 bot 或测试邮箱；以后改要在后台里改，改 `.env` 不会改已有账号。
 - 管理员初始密码写在 `.env` 的 `ADMIN_PASSWORD` 里（64 位十六进制），只有 root 可读。
@@ -178,6 +184,7 @@ sudo bash ops/rollback.sh --image-only # 只换镜像（升级没有跑迁移时
   for d in sub2api_pre_<UTC> sub2api; do sudo docker compose exec -T postgres psql -U postgres -d $d -At -f - < ops/table-counts.sql > /tmp/counts.$d; done
   diff /tmp/counts.sub2api_pre_<UTC> /tmp/counts.sub2api
   ```
+  **行数相同不代表没有变化**（安全复核 58f99bf）：改密码、停用 key、兑换码状态变化、余额变化都是原地修改，不改变行数。行数只能发现新增和删除；要确认没有原地修改，按时间查这些表的 `updated_at`（升级时间之后的行）。
 - **不要用管理后台自带的 S3 恢复**（安全复核 4600c35）：它在同一个数据库里重建表（oid 不变），连 `audit_logs` 也被覆盖，回滚保护既看不出库被换过，也看不到之前的管理员操作；用过之后完整回滚就不再安全。恢复一律按第 4 节做。
 - 快照不存在时也在停应用之前退出，不做任何改动。
 - 快照和 failed 库确认不再需要后，由人工删除（需要业主确认）：
@@ -274,7 +281,7 @@ nginx 的 error_log 是 crit（QA 7.5），按请求的错误不再写进 error.
    | 包 | 构建类型 | 站点 | 什么时候验证什么 |
    | --- | --- | --- | --- |
    | A. 候选包 | `FLUXGATE_BUILD_KIND=qa` | 可以用 `FLUXGATE_SITE_ORIGIN` 指向隔离栈 | 切换前，在隔离栈上：启动、粘贴 key、模型目录、对话、美元余额；B1–B3 修复后没有重做的隔离栈实测；在旧版上覆盖安装（数据保留，要求重新连接） |
-   | B. 正式包 | `FLUXGATE_BUILD_KIND=release`（默认） | 写死为 `https://fluxgate.tech`，忽略 `FLUXGATE_SITE_ORIGIN` | 发布前只做两项不启动的检查（第 1 步末尾）；切换后在生产栈上粘贴 key 并完成一次对话（第 6 步）；记录发布的大小和 SHA256 |
+   | B. 正式包 | `FLUXGATE_BUILD_KIND=release`（默认） | 写死为 `https://fluxgate.tech`，忽略 `FLUXGATE_SITE_ORIGIN` | 发布前只做三项不启动的检查（第 1 步末尾）；切换后在生产栈上粘贴 key 并完成一次对话（第 6 步）；记录发布的大小和 SHA256 |
 
    - **门槛（两个包任何一个第一次运行之前都要满足）**：事故报告第 8 节第 1–6 项已满足；有安全复核的证据；已经通过 coco 取得业主同意。三项缺一项就不运行。
    - 签名：**不签名，和以前一样**（coco 决定，2026-12-22）。Windows SmartScreen 会提示警告，这一条列在上线确认单上。因为没有签名，服务器上的文件和发布记录里的 SHA256 一致是唯一的完整性依据（第 3 步末尾的断言）。
@@ -294,11 +301,11 @@ nginx 的 error_log 是 crit（QA 7.5），按请求的错误不再写进 error.
    ```sh
    node tools/build-kind.mjs <resources>          # 必须输出 "build kind: release"
    cd apps/backend && FLUXGATE_RELEASE_PACKAGE=<resources> node --test test/site-origin.test.mjs
-   npx --yes @electron/asar extract-file <resources>/app.asar package.json && node -p "require('./package.json').version" && rm package.json   # 必须输出 0.6.6
+   (cd "$(mktemp -d)" && npx --yes @electron/asar@4.3.4 extract-file <resources 的绝对路径>/app.asar package.json && node -p "require('./package.json').version")   # 必须输出 0.6.6
    ```
    第二项把 `FLUXGATE_SITE_ORIGIN` 设成别的地址，用假 key 连接；只要有请求的目标不是 `https://fluxgate.tech` 就失败。请求在进程内拦截，什么都不会发出去。
 
-   第三项是版本核对（coco 决定发布版本为 **0.6.6**）：只读取包内 `resources/app.asar` 里的 `package.json`（在一个空的临时目录里执行，`extract-file` 把它写到当前目录），版本必须正好是 `0.6.6`；安装包文件名必须和它一致：正式包 `Fluxgate-Setup-0.6.6-x64.exe`，候选包 `Fluxgate-Setup-0.6.6-qa-<short>-x64.exe`。版本或文件名不一致就不发布。也可以用其他只读方式读取 asar 里的 `package.json`，结果必须相同。
+   第三项是版本核对（coco 决定发布版本为 **0.6.6**）：只读取包内 `resources/app.asar` 里的 `package.json`（命令在 `mktemp -d` 建的空目录里执行，因为 `extract-file` 把文件写到当前目录，不能在源码目录里跑；`@electron/asar` 固定为 4.3.4，resources 用绝对路径），版本必须正好是 `0.6.6`；安装包文件名必须和它一致：正式包 `Fluxgate-Setup-0.6.6-x64.exe`，候选包 `Fluxgate-Setup-0.6.6-qa-<short>-x64.exe`。版本或文件名不一致就不发布。也可以用其他只读方式读取 asar 里的 `package.json`，结果必须相同。
 
    核对构建提交包含快速对话的修复 d1f0164（PLAN §17 G4 桌面那一条依赖它），在 fluxgate_agent 仓库里：
    ```sh
