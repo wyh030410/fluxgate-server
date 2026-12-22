@@ -136,6 +136,11 @@ func sweepTimedOutTasks(ctx context.Context) {
 		} else {
 			task.FailReason = reason
 		}
+		// Persist the recoverable terminal snapshot in the same CAS update as
+		// the timeout status. A process loss after this point can therefore be
+		// recovered by the normal pending-delivery scan without repeating the
+		// upstream call or refund path.
+		prepareTerminalTaskUsagePending(task, relaycommon.FailTaskInfo(task.FailReason))
 
 		won, err := task.UpdateWithStatus(oldStatus)
 		if err != nil {
@@ -147,6 +152,7 @@ func sweepTimedOutTasks(ctx context.Context) {
 			continue
 		}
 		timedOutCount++
+		_ = recordTerminalTaskUsage(ctx, task, task.PrivateData.TerminalUsage)
 		if !isLegacy && task.Quota != 0 {
 			RefundTaskQuota(ctx, task, reason)
 		}
