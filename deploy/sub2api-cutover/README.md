@@ -1,4 +1,7 @@
+> Owner labels in this file predate the 2026-12-22 decision-record correction; see deploy/sub2api/PLAN.md §19.
 # sub2api 切流手册（new-api → 新建的独立 sub2api 实例 T）
+
+> **2026-12-22 起的新方案见 [`deploy/sub2api/PLAN.md`](../sub2api/PLAN.md)。** `backup-pubkey.asc` 已停用（内容是停用说明，不是密钥），旧切换脚本因此不能运行。 本目录的 `nginx/` 继续使用，由 deploy-check 检查。反向追平、handover、对账脚本和 `target/` 属于旧切换方案，不再使用，作为历史保留；是否删除要业主确认，并在以后单独的 PR 里做。
 
 范围：fluxgate.tech 网站和网关，以及管理域名 sub2api.fluxgate.tech。不含桌面端打包。
 - 本目录归 release：切流和回滚脚本、T 的 compose、nginx 候选配置、对账 SQL、演练。
@@ -26,7 +29,7 @@
 | `PINS.env.example` | 发布时钉死的提交号、镜像、导入工具 hash、阻塞闸门 |
 | `baseline/live-files.sha256` | 现网 nginx 和静态文件 hash，preflight 时复核 |
 | `artifacts.sha256` | 本目录候选文件的 hash，preflight 时复核；`tools/deploy-check/check.sh` 也会检查 |
-| `backup-pubkey.asc` | 备份加密**公钥**（私钥不在服务器上，也不和备份放在同一台机器或同一目录） |
+| `backup-pubkey.asc` | **已停用，不得使用**（2026-12-22，安全复核）：文件内容换成了停用说明，旧公钥只留在 git 历史里；`scripts/cutover.sh` 导入它会失败，所以旧脚本不能再运行。新栈的备份加密到业主的密钥（`deploy/sub2api/PLAN.md` §4） |
 
 ## §0 能否开工（go / no-go）与所有者停止点
 
@@ -165,7 +168,7 @@ T 只在 `127.0.0.1:18090` 发布一个端口；数据库和 Redis 不发布端�
 |---|---|---|---|---|
 | 6 个 new-api 支付回调（ROUTES #24） | new-api；支付配置 0，订单 0，14 天 0 次命中 | 503 可重试 | 503 可重试（`fluxgate-retired.conf`）；T 支付渠道保持 0，直到所有者启用 | 切回 new-api 配置即恢复 |
 | Google OIDC `/oauth/oidc` | new-api，`https://fluxgate.tech/oauth/oidc`，14 天 15 次成功回调 | 503 | `/oauth/*` 302 到 `/login`；T 的回调为 `/api/v1/auth/oauth/oidc/callback`（契约待验，`GATE_OAUTH_CALLBACK`） | 旧回调地址一直保留在控制台，切回即恢复 |
-| 桌面 `/oauth/desktop/authorize` | new-api | 503 | 503 `pending_contract`，直到 `GATE_DESKTOP` 关闭 | 切回即恢复 |
+| 桌面 `/oauth/desktop/authorize` | new-api | 200 静态升级页（临时，切换日 + 30 天删除） | 200 静态升级页 | 切回即恢复 |
 
 Google 回调**新增 → 并存 → 恢复**（控制台由所有者维护，release 不登录、不操作；先在隔离环境用测试 OAuth 客户端演练）：
 1. 新增：窗口前，所有者在 Google 控制台给同一 OAuth 客户端**加上** T 的回调 `https://fluxgate.tech/api/v1/auth/oauth/oidc/callback`，**不删**旧的 `https://fluxgate.tech/oauth/oidc`。
@@ -192,7 +195,7 @@ sub2api 0.2.26 除了 `/v1`、`/v1beta` 以外，还在根路径注册了一批�
 - **fluxgate.tech**（`fluxgate-sub2api.conf`）：snippet `fluxgate-sub2api-rootapi.conf` 对这些前缀返回 404 JSON；`/api/v3` 由 `/api/` 兜底返回 404。公开的模型 API 只有 `/v1/`、`/v1beta/`，都套 `fg_api` 限流。
 - **管理域名**（`pool.hardened.conf`）改成**白名单**：只把 `/api/v1/`（auth 套 `fg_auth`、admin 套 `fg_admin`、其余套 `fg_api`）、`/setup/status`、`/health`、`/assets/`、根目录静态文件和 SPA 的客户端路由转给 T；SPA 路由转发时路径改写成 `/`（不带参数），T 的任何网关处理器都匹配不到。其余一律 404，包括 `/v1`、`/v1beta`、全部根路径模型接口和扫描路径。
 - `tools/deploy-check/check.sh` 从 `src/sub2api` 源码读出根路径路由和前端路由：任何根路径路由没被 rootapi 关闭、任何 SPA 路由不在管理域名白名单里、或者二者冲突，都会失败。换 sub2api 版本时这一步会提示更新（ROUTES §5）。`cutover-urls.tsv` 两个域名各有这些路径的行（演练 C）。
-- **CSP**（L6）：由 sub2api 自己下发 nonce CSP，nginx 不再加第二个 CSP；`cutover-urls.tsv` 在两个域名上断言 `Content-Security-Policy` 头带 nonce。HSTS 由所有者决定（§9-16）。
+- **CSP**（L6）：由 sub2api 自己下发 nonce CSP，nginx 不隐藏它；`cutover-urls.tsv` 在两个域名上断言 `Content-Security-Policy` 头带 nonce。fluxgate.tech 控制台的 `location /` 另加第二条强制 CSP（按来源放行脚本，2026-12-22 安全复核第 4 项，PLAN §15），deploy-check 按整行断言；管理域名不加。HSTS 由所有者决定（§9-16）。
 - **error_log 与查询串**（L7）：nginx 没有办法去掉 error_log 请求行里的参数。`limit_req_log_level warn` 让限流拒绝在默认的 error 级别下不写 error_log（最常见的情况）；上游错误（连 T 失败或超时）仍会以 error 级别写入带查询串的请求行，**这是接受的残余风险**：error.log 是 0640 `www-data:adm`，随 access.log 轮转。演练 F 同时检查 access.log 和 error.log 里没有 CANARY。
 - **日志轮转**（L5）：T 的三个容器都用 json-file，`max-size 20m`、`max-file 5`（每个容器最多约 100 MB），deploy-check 断言。
 
@@ -265,7 +268,7 @@ sub2api 0.2.26 除了 `/v1`、`/v1beta` 以外，还在根路径注册了一批�
 |---|---|---|
 | 0a | 复制 `PINS.env`；`sha256sum -c artifacts.sha256`；在 conf.d 安装 `fluxgate-limits.conf`；放好 snippets（含 `fluxgate-sub2api-rootapi.conf`）和 `sites-available/fluxgate.{maintenance,sub2api,pre-cutover}`、`pool.{maintenance,hardened,pre-cutover}`（pre-cutover 是当前文件的副本）；`nginx -t`。**不启用**任何指向 18090 的站点 | 通过 |
 | 0b | 起 T：`/home/ubuntu/sub2api-t/` 放 `docker-compose.yml` 和 `.env`（0600，键名见 `target/.env.example`，值在主机上现生成）；`docker compose -p fluxgate-sub2api-t up -d` | `docker port sub2api-t` 只有 `127.0.0.1:18090`；健康 |
-| 0c | 经 SSH 隧道（`ssh -N -L 18090:127.0.0.1:18090 fluxgate`）登录 T 的管理端：**所有者本人**完成管理员合规确认（release 不代为确认）；在 T 上重新授权上游账号（§4.6）；不开支付、不建优惠码 | 所有者确认；T 无业务数据 |
+| 0c | **（已停用：管理端改走 127.0.0.1:18092 的隧道入口，见 deploy/sub2api/OWNER-GUIDE.md A）** 经 SSH 隧道（`ssh -N -L 18090:127.0.0.1:18090 fluxgate`）登录 T 的管理端：**所有者本人**完成管理员合规确认（release 不代为确认）；在 T 上重新授权上游账号（§4.6）；不开支付、不建优惠码 | 所有者确认；T 无业务数据 |
 | 0d | 外部探测（§4.4） | 全部不通 |
 | 1 | `cutover.sh handover`（或按 preflight、freeze、drain、backup、import、verify、open 逐步执行） | 每一阶段的判定见 §4.2；任一失败就停在当前状态，修复后重跑同一命令 |
 | 2 | `cutover.sh status` | `state=new_writable`，一条交接记录 |

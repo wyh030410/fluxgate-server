@@ -1,5 +1,7 @@
 # 旧网址路由归属表（new-api → sub2api T 单网关）
 
+> 2026-12-22：静态站一行（第 1–3 行）已被新官网取代，见 `docs/SITE-DEPLOY.md` 和 `deploy/sub2api/PLAN.md` §15。现在的路由以 `tools/deploy-check/cutover-urls.tsv` 为准。
+
 - 现网列取自阶段 1 的只读核对（2026-12-21，`/etc/nginx/sites-enabled/{fluxgate,pool}` 与 `src/new-api/router/*.go`；生产镜像 new-api `usage-costs-843cd08-no11`，sub2api `0.2.26 / 9494105`，仓库源码 `src/sub2api` 也是 0.2.26（提交 `9494105`；只有 VERSION 文件写 0.2.25），见 [BASELINE.md](BASELINE.md) 版本四元组）。
 - 「切流后」一列是候选配置 [`nginx/fluxgate-sub2api.conf`](nginx/fluxgate-sub2api.conf) 的行为，反代目标是新实例 T（`127.0.0.1:18090`，README §10）。**它记录的是候选，不是现网**。
 - **47/47 只是「路由演练通过（契约未验）」**：隔离演练里 `tools/deploy-check/cutover-urls.tsv` 逐条断言了状态码、模式头和关键字，证明 nginx 把每个旧网址送到了表里写的承接方；它**不证明**承接方的接口契约、字段和功能等价。契约是否成立看下面的「契约待验」「联调缺口」和 §5 复验矩阵，单独出证据。
@@ -19,7 +21,7 @@ nginx 匹配顺序：`=` 精确 → 最长 `^~` 前缀 → 按文件顺序第一
 | 3 | `/theme.css` `/theme.js` `/docs.js` `/brand/*` `/plaza/*` `/favicon.ico` | 静态 | 静态 | 不变 | — | 定 |
 | 4 | `/download/*` | 静态（`.exe` 附件下载） | 静态 | 不变 | — | 定 |
 | 5 | `/.well-known/acme-challenge/` | 静态（certbot） | 静态 | 证书续期 | — | 定 |
-| 6 | `/pricing` `/pricing/*` | 跳转 302 → `/models.html` | 跳转 302 → `/models.html` | 不变 | — | 定 |
+| 6 | `/pricing` `/pricing/*` | 跳转 302 → `/models.html` | **404**，不跳转（QA 2026-12-22：旧 302 的绝对 Location 带出内部端口；另全部 server 块 `absolute_redirect off`） | 旧书签落到 404 | — | 定 |
 | 7 | `/rankings` `/about` | 跳转 302 → `/` | 跳转 302 → `/` | 不变 | — | 定 |
 | 8 | `/api/pricing` | new-api（正则 snippet，CORS *） | 固定应答 **503** `pending_contract`；公开路径保留（web） | sub2api 没有同形接口；plaza.js 依赖 new-api 的 pricing 格式 | gateway + web | **契约待验（阻塞，GATE_PUBLIC_PRICING）**：gateway 给出公开价格契约，须带逐模型 `pricing_config_status`；model-plaza 与现网等价**尚未证明**。§5 第 1 项 |
 | 9 | `/api/status` | new-api（同上） | 固定应答 **503**；公开路径保留（web） | home/plaza/fg-auth 用它做品牌和开关 | gateway + web | **契约待验（阻塞）**：匿名状态接口契约。§5 第 2 项 |
@@ -30,7 +32,7 @@ nginx 匹配顺序：`=` 精确 → 最长 `^~` 前缀 → 按文件顺序第一
 | 14 | `/sign-up` | new-api SPA | 跳转 302 → `/register` | 同上 | web | 定 |
 | 15 | `/forgot-password` `/reset` `/user/reset` `/otp` | new-api SPA | `/forgot-password` → 前端（sub2api 同名页）；`/reset` `/user/reset` 落到 SPA，**等 gateway 的重置链接契约**；`/otp` 不是重置页（new-api 的二步验证页），不做重置跳转 | web 决定；邮件里的旧重置链接 | web + gateway | `/forgot-password` 定；`/reset` `/user/reset` **契约待验**（§5 第 5 项）；`/otp` 定（不跳转） |
 | 16 | `/oauth/*`（含 `/oauth/oidc` Google 回调、`/oauth/:provider`） | new-api SPA/回调 | 跳转 302 → `/login` | 现网 Google 回调是 `https://fluxgate.tech/oauth/oidc`（14 天 15 次 200，§6）；sub2api 的回调是 `GET /api/v1/auth/oauth/{provider}/callback` | gateway + 所有者 | **契约待验（阻塞，GATE_OAUTH_CALLBACK）**：回调新增→并存→恢复的步骤见 README §4.4；§4 第 2 项、§5 第 6 项 |
-| 17 | `/oauth/desktop/authorize` | new-api（服务端渲染授权页） | 固定应答 **503** `pending_contract` | sub2api 没有桌面授权 | gateway + 桌面 | **联调缺口（阻塞，GATE_DESKTOP）**：§4 第 1 项、§5 第 3 项 |
+| 17 | `/oauth/desktop/authorize` | new-api（服务端渲染授权页） | **200** 静态“请升级”页（`compat/desktop-upgrade.html`，web 交付，自带 CSP，任意查询串，不跳转、不代理）；**临时**，切换日 + 30 天与 `/api/v1/desktop/token` 401 一起删除（`deploy/sub2api/PLAN.md` §16） | sub2api 没有桌面授权；旧客户端只需看到升级提示 | 桌面 + web | 定（`tools/deploy-check/compat-check.sh`） |
 | 18 | `/api/v1/desktop/*`（14 个接口，§5 第 4 项逐个列出） | new-api（`/api` 下） | 固定应答 **503** `pending_contract` | 同上；与 sub2api 的 `/api/v1/*` 前缀重叠，候选用更长的 `^~ /api/v1/desktop/` 单独截住 | gateway + 桌面 | **联调缺口（阻塞，GATE_DESKTOP）**：同上 |
 | 19 | `/api/v1/settings/public` | new-api（桌面公开设置：`{success, data:{support_contacts:[...]}}`） | sub2api（同路径，sub2api 自己的匿名设置） | **同路径不同语义**：QA 实测 sub2api 的应答缺旧的 `success` 和 `data.support_contacts` | gateway + 桌面 | **契约待验 / 联调缺口**：§4 第 3 项、§5 第 7 项 |
 | 20 | `/api/user/*`（login、2fa、self、auth/refresh、auth/logout、register、topup…） | new-api | 固定应答 **404** JSON（`^~ /api/`，不会落到 SPA 200） | security E1 | web | 定（web 改接 `/api/v1/auth/*` 后不再调用） |

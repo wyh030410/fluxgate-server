@@ -16,17 +16,51 @@ echo "== compose: deploy/new-api"
   PG_PASSWORD=x REDIS_PASSWORD=x SESSION_SECRET=x \
   docker compose --env-file /dev/null -f docker-compose.yml config -q)
 
-echo "== compose: deploy/sub2api (base + override)"
-(cd "$ROOT/deploy/sub2api" && \
+echo "== compose: deploy/sub2api/s-old (S-old layout, kept as the rollback reference)"
+(cd "$ROOT/deploy/sub2api/s-old" && \
   POSTGRES_PASSWORD=x \
   docker compose --env-file /dev/null -f docker-compose.yml -f docker-compose.override.yml config -q)
 
-echo "== compose: deploy/sub2api fails without POSTGRES_PASSWORD"
-if (cd "$ROOT/deploy/sub2api" && env -u POSTGRES_PASSWORD \
+echo "== compose: deploy/sub2api/s-old fails without POSTGRES_PASSWORD"
+if (cd "$ROOT/deploy/sub2api/s-old" && env -u POSTGRES_PASSWORD \
   docker compose --env-file /dev/null -f docker-compose.yml -f docker-compose.override.yml config -q) 2>/dev/null; then
   echo "expected a missing POSTGRES_PASSWORD to fail" >&2
   exit 1
 fi
+
+echo "== compose: deploy/sub2api (fresh stack, PLAN.md)"
+NS="$ROOT/deploy/sub2api"
+nsimg=$(sed -n 's/^SUB2API_IMAGE=//p' "$NS/.env.example" | tr -d '\r')
+nsdummy="SUB2API_IMAGE=$nsimg PG_SUPERUSER_PASSWORD=x APP_DB_PASSWORD=x REDIS_PASSWORD=x JWT_SECRET=x TOTP_ENCRYPTION_KEY=x ADMIN_EMAIL=a@example.test ADMIN_PASSWORD=x UPSTREAM_HOSTS=api.anthropic.com"
+nsr=$(env $nsdummy docker compose --env-file /dev/null --project-directory "$NS" -f "$NS/compose.yml" config 2>&1) || { echo "fresh compose does not render: $nsr" >&2; exit 1; }
+for v in SUB2API_IMAGE PG_SUPERUSER_PASSWORD APP_DB_PASSWORD REDIS_PASSWORD JWT_SECRET TOTP_ENCRYPTION_KEY ADMIN_PASSWORD; do
+  if (env $nsdummy env -u "$v" docker compose --env-file /dev/null --project-directory "$NS" -f "$NS/compose.yml" config -q) >/dev/null 2>&1; then
+    echo "fresh compose renders without $v" >&2; exit 1
+  fi
+done
+[ "$(printf '%s\n' "$nsr" | grep -c '^ *image: ')" = 3 ] || { echo "fresh compose: expected 3 images" >&2; exit 1; }
+printf '%s\n' "$nsr" | grep '^ *image: ' | grep -vqE '@sha256:[0-9a-f]{64}$' && { echo "fresh compose: an image is not pinned by digest (floor 10)" >&2; exit 1; }
+[ "$(printf '%s\n' "$nsr" | grep -c 'published:')" = 1 ] && printf '%s\n' "$nsr" | grep -q 'host_ip: 127.0.0.1' && printf '%s\n' "$nsr" | grep -q 'published: "18090"' \
+  || { echo "fresh compose: exactly one published port, 127.0.0.1:18090 (floor 1, 6)" >&2; exit 1; }
+printf '%s\n' "$nsr" | grep -q 'SECURITY_URL_ALLOWLIST_ENABLED: "true"' || { echo "fresh compose: URL allowlist not on" >&2; exit 1; }
+# The app runs on Shanghai time (container TZ, read by sub2api as its timezone; desktop PR #37).
+tzapp=$(printf '%s\n' "$nsr" | awk '/^services:/{s=1; next} s && /^  [a-z]/{svc=$1} s && svc=="sub2api:" && /^ +TZ: /{print $2}')
+[ "$tzapp" = Asia/Shanghai ] || { echo "fresh compose: sub2api TZ must be Asia/Shanghai (got '${tzapp:-none}')" >&2; exit 1; }
+# App settings the plan fixes (PLAN section 12): 15-minute access tokens, 7-day refresh tokens,
+# a fixed TOTP key from .env, and the balance reserve at the upstream default (variable absent).
+appenv() { printf '%s\n' "$nsr" | awk -v k="$1" '/^services:/{s=1; next} s && /^  [a-z]/{svc=$1} s && svc=="sub2api:" && $1==k":"{sub(/^ +[A-Z_]+: /,""); gsub(/"/,""); print}'; }
+[ "$(appenv JWT_ACCESS_TOKEN_EXPIRE_MINUTES)" = 15 ] || { echo "fresh compose: JWT_ACCESS_TOKEN_EXPIRE_MINUTES must be 15" >&2; exit 1; }
+[ "$(appenv JWT_REFRESH_TOKEN_EXPIRE_DAYS)" = 7 ] || { echo "fresh compose: JWT_REFRESH_TOKEN_EXPIRE_DAYS must be 7" >&2; exit 1; }
+[ "$(appenv TOTP_ENCRYPTION_KEY)" = x ] || { echo "fresh compose: TOTP_ENCRYPTION_KEY must come from .env" >&2; exit 1; }
+case "$(appenv CONCURRENCY_PING_INTERVAL)" in ""|10) ;; *) echo "fresh compose: CONCURRENCY_PING_INTERVAL must be absent or 10 (G4 decision, PLAN section 17)" >&2; exit 1 ;; esac
+! grep -Eq '^CONCURRENCY_PING_INTERVAL=' "$ROOT/deploy/sub2api/.env.example" || { echo ".env.example: CONCURRENCY_PING_INTERVAL must not be set (G4 decision)" >&2; exit 1; }
+[ -z "$(appenv BILLING_MINIMUM_BALANCE_RESERVE)" ] || { echo "fresh compose: BILLING_MINIMUM_BALANCE_RESERVE must not be set (upstream default)" >&2; exit 1; }
+# PostgreSQL and Redis are reachable only on the compose network: no published port (credential control 1).
+for svc in postgres redis; do
+  printf '%s\n' "$nsr" | awk -v w="  $svc:" '/^services:/{s=1; next} s && /^  [a-z]/{f=($0==w)} s && f' | grep -qE '^ +(ports|published):' \
+    && { echo "fresh compose: $svc must not publish a port" >&2; exit 1; }
+done
+[ "$(printf '%s\n' "$nsr" | awk '/^[a-z]/{f=($0=="services:")} f' | grep -c 'max-size: 20m')" = 3 ] || { echo "fresh compose: every service needs capped logs" >&2; exit 1; }
 
 echo "== nginx -t ($NGINX_IMAGE)"
 le="$WORK/letsencrypt"
@@ -60,11 +94,50 @@ echo "$fmt" | grep -Eq '\$(request|args|query_string|request_uri|http_referer)([
 for f in "$CUT/nginx/fluxgate-sub2api.conf" "$CUT/nginx/fluxgate-maintenance.conf" "$CUT/nginx/pool.hardened.conf" "$CUT/nginx/pool.maintenance.conf"; do
   grep -Eq '^[[:space:]]*access_log[^;]*fg_noquery' "$f" || bad "$f: access_log without fg_noquery"
   grep -E '^[[:space:]]*access_log' "$f" | grep -vqE 'fg_noquery|off;' && bad "$f: an access_log not using fg_noquery"
+  # security S2: every server block, port 80 included, has its own fg_noquery access_log
+  # (without one, nginx logs ?key= in the default format). pool.live.conf is the verbatim
+  # pre-cutover copy kept for rollback and is not installed after the cutover.
+  awk -v F="$f" '
+    /^[[:space:]]*#/ { next }
+    /^server[[:space:]]*\{/ { ins=1; d=0; start=NR; hl=0 }
+    ins { o=gsub(/\{/, "{"); c=gsub(/\}/, "}"); d+=o-c
+          if ($0 ~ /^[[:space:]]*access_log[^;]*fg_noquery/) hl=1
+          if (d==0) { if (!hl) { printf "%s:%d: server block without access_log ... fg_noquery\n", F, start; bad=1 } ins=0 } }
+    END { exit bad }' "$f" >&2 || bad "$f: a server block logs without fg_noquery (S2)"
 done
+# Exactly one nosniff on proxied responses: a location that adds its own nosniff in front of
+# sub2api (which sends one too) must hide the upstream header (web test 2026-12-22).
+for f in "$CUT/nginx/fluxgate-sub2api.conf" "$ROOT/deploy/sub2api/qa/front-server.inc"; do
+  awk -v F="$f" '
+    /^[[:space:]]*#/ { next }
+    /location[^{]*\{/ { inl=1; d=0; add=0; hide=0; prox=0; start=NR }
+    inl { o=gsub(/\{/, "{"); c=gsub(/\}/, "}"); d+=o-c
+          if ($0 ~ /add_header X-Content-Type-Options/) add=1
+          if ($0 ~ /proxy_hide_header X-Content-Type-Options/) hide=1
+          if ($0 ~ /proxy_pass|fluxgate-sub2api-proxy/) prox=1
+          if (d<=0) { if (add && prox && !hide) { printf "%s:%d: proxied location adds nosniff without proxy_hide_header\n", F, start; bad=1 } inl=0 } }
+    END { exit bad }' "$f" >&2 || bad "$f: duplicate nosniff on a proxied location"
+done
+# security S1: the admin hostname is closed to the internet: a server-level "return 403;" in
+# the 443 server (it runs before every location), or the owner allow-list snippet.
+awk '/^[[:space:]]*#/ {next} /listen 443/ {s=1} s && /^    (return 403;|include snippets\/fluxgate-admin-allow\.conf;)/ {ok=1} END {exit !ok}' "$CUT/nginx/pool.hardened.conf" \
+  || bad "pool.hardened: admin hostname must be closed (server-level return 403; or the allow-list include) (S1)"
+grep -Eq '^[^#]*allow all' "$CUT/nginx/pool.hardened.conf" && bad "pool.hardened: allow all on the admin hostname (S1)"
 # Rate limits on login and admin on both hosts.
 for f in "$CUT/nginx/fluxgate-sub2api.conf" "$CUT/nginx/pool.hardened.conf"; do
   grep -Eq 'limit_req zone=fg_auth' "$f" || bad "$f: no limit_req on auth"
-  grep -Eq 'limit_req zone=fg_admin' "$f" || bad "$f: no limit_req on admin"
+  # route-to-zone mapping (QA cf1f2ce, PLAN section 12): the console's session routes take fg_api,
+  # the rest of /api/v1/auth/ keeps fg_auth, and the password login also has fg_login
+  zones() { awk -v L="$2" '$0 == "    location " L " {" {p=1; next} p && /^    }/ {exit} p && /limit_req zone=/ {sub(/.*zone=/, ""); sub(/ .*/, ""); printf "%s ", $0}' "$1"; }
+  for r in me refresh logout revoke-all-sessions oauth/bind-token; do
+    [ "$(zones "$f" "= /api/v1/auth/$r")" = "fg_api " ] || bad "$f: /api/v1/auth/$r must have exactly the fg_api limit"
+  done
+  [ "$(zones "$f" "^~ /api/v1/auth/")" = "fg_auth " ] || bad "$f: /api/v1/auth/ must keep the fg_auth limit"
+  [ "$(zones "$f" "= /api/v1/auth/login")" = "fg_auth fg_login " ] || bad "$f: /api/v1/auth/login must have fg_auth and fg_login"
+  case "$f" in
+    */fluxgate-sub2api.conf) grep -Eq '^[[:space:]]*location \^~ /api/v1/admin/ \{ default_type application/json; return 404' "$f" || bad "$f: admin API must be closed on the public host (floor item 3)" ;;
+    *) grep -Eq 'limit_req zone=fg_admin' "$f" || bad "$f: no limit_req on admin" ;;
+  esac
 done
 # Retired new-api surface: /api/ catch-all is 404 JSON, payment callbacks 503.
 grep -Eq 'location \^~ /api/ ' "$CUT/nginx/fluxgate-retired.conf" || bad "retired: no /api/ catch-all"
@@ -116,8 +189,75 @@ for seg in $(grep -hoE "path: '/[a-z][a-z0-9-]*" "$ROOT"/src/sub2api/frontend/sr
 done
 # L6: sub2api sends the nonce CSP itself; nginx adds none on the sub2api sites,
 # and the URL table asserts the header on both hosts.
-grep -Eqi '^[^#]*add_header[[:space:]]+Content-Security-Policy' "$CUT/nginx/fluxgate-sub2api.conf" "$PH" && bad "nginx adds a CSP on a sub2api site"
+# Exception: the static old-client page /oauth/desktop/authorize is not sub2api and carries its own CSP.
+awk '/^ *location /{loc=$0} /^[^#]*add_header[[:space:]]+Content-Security-Policy/{ if (loc !~ /location = \/oauth\/desktop\/authorize / && !(FILENAME ~ /fluxgate-sub2api\.conf$/ && loc ~ /^    location \/ \{/)) { print FILENAME": "loc; bad=1 } } END{exit bad}' "$CUT/nginx/fluxgate-sub2api.conf" "$PH" >/dev/null || bad "nginx adds a CSP on a sub2api site outside the console's location / (second CSP)"
+# Second console CSP (security item 4): exactly this line, whole-line compare, in fluxgate-sub2api.conf
+# location / and in the QA front's location /; never on the admin hostname.
+csp2_line='add_header Content-Security-Policy "script-src '\''self'\'' '\''unsafe-inline'\''; style-src '\''self'\'' '\''unsafe-inline'\'' https://fonts.googleapis.com; frame-src '\''self'\''; connect-src '\''self'\'' wss://fluxgate.tech; img-src '\''self'\'' data: blob:; font-src '\''self'\'' data: https://fonts.gstatic.com; object-src '\''none'\''; base-uri '\''self'\''; form-action '\''self'\''; frame-ancestors '\''none'\''" always;'
+[ "$(grep -cxF "        $csp2_line" "$CUT/nginx/fluxgate-sub2api.conf")" = 1 ] || bad "fluxgate-sub2api.conf: second console CSP missing or changed"
+[ "$(grep -cxF "    $csp2_line" "$ROOT/deploy/sub2api/qa/front-server.inc")" = 1 ] || bad "QA front: second console CSP differs from fluxgate-sub2api.conf"
+# Admin tunnel listener (security review of 29dff0a, item 1): loopback 127.0.0.1:18092 only, the same
+# second CSP with connect-src for that origin and the public host in img-src (absolute logo URL). The runtime test below checks both CSPs through it.
+csp2_tunnel=$(printf '%s' "$csp2_line" | sed "s|connect-src 'self' wss://fluxgate.tech; img-src 'self' data: blob:;|connect-src 'self' ws://127.0.0.1:18092; img-src 'self' data: blob: https://fluxgate.tech;|")
+[ "$csp2_tunnel" != "$csp2_line" ] || bad "deploy-check: cannot derive the tunnel CSP"
+# Its own site file (security review of 4600c35), enabled at RUNBOOK section 1, so it is up from
+# PLAN section 18 step 1, before the public site switches; the runtime tests below start it next to a
+# stand-in for the live site (before the switch) and next to fluxgate-sub2api.conf (after).
+AT="$CUT/nginx/fluxgate-admin-tunnel.conf"
+[ "$(grep -cxF "        $csp2_tunnel" "$AT")" = 1 ] || bad "fluxgate-admin-tunnel.conf: admin tunnel CSP missing or changed"
+[ "$(grep -E '^[^#]*listen' "$AT")" = "    listen 127.0.0.1:18092;" ] || bad "fluxgate-admin-tunnel.conf: must listen on exactly 127.0.0.1:18092 and nothing else"
+for f in "$CUT"/nginx/*; do [ "$f" = "$AT" ] || ! grep -Eq '^[^#]*listen[^;]*18092' "$f" || bad "$f: only fluxgate-admin-tunnel.conf may listen on 18092"; done
+grep -q '^    include snippets/fluxgate-no-cred-query.conf;' "$AT" || bad "fluxgate-admin-tunnel.conf: server-level include of fluxgate-no-cred-query.conf missing"
+grep -Eq '^[^#]*connection_upgrade' "$AT" && bad "fluxgate-admin-tunnel.conf: must not use connection_upgrade (only the public site files define it)"
+# the written-out proxy settings equal the shared proxy snippet (with the tunnel's own upgrade map)
+sed '/^#/d; /^$/d; s/\$connection_upgrade/$fg_tunnel_connection/; s/^/        /' "$CUT/nginx/fluxgate-sub2api-proxy.conf" > "$WORK/tunnel-proxy.want"
+awk '/^        proxy_/' "$AT" | grep -v proxy_hide_header > "$WORK/tunnel-proxy.got"
+cmp -s "$WORK/tunnel-proxy.want" "$WORK/tunnel-proxy.got" || bad "fluxgate-admin-tunnel.conf: proxy settings differ from fluxgate-sub2api-proxy.conf"
+grep -q 'sites-enabled/fluxgate-admin-tunnel' "$ROOT/deploy/sub2api/RUNBOOK.md" || bad "RUNBOOK section 1 must enable fluxgate-admin-tunnel.conf"
+grep -q 'ssh -N -L 18092:127.0.0.1:18092 fluxgate' "$ROOT/deploy/sub2api/OWNER-GUIDE.md" || bad "OWNER-GUIDE A: the tunnel must target the CSP listener 18092"
+grep -q 'ssh -N -L 18090:' "$ROOT/deploy/sub2api/OWNER-GUIDE.md" "$ROOT/deploy/sub2api/RUNBOOK.md" && bad "OWNER-GUIDE/RUNBOOK: the admin tunnel still targets 18090 (no second CSP)"
+grep -Eqi '^[^#]*proxy_hide_header[[:space:]]+Content-Security-Policy' "$CUT/nginx/fluxgate-sub2api.conf" "$PH" && bad "nginx hides sub2api's own CSP"
 [ "$(grep -c 'hdr:^content-security-policy:.*nonce-' "$ROOT/tools/deploy-check/cutover-urls.tsv")" -ge 2 ] || bad "cutover-urls.tsv: CSP header rows missing for both hosts"
+# B1 (security review of PR #46): every location that returns a public-site HTML page includes
+# the shared snippet with the CSP and nosniff (nginx add_header in a location replaces the
+# inherited ones, so each location must include it); /site/ assets send nosniff. The sub2api
+# SPA sends its own nonce CSP (L6 above). The QA front reuses the same files.
+SH="$CUT/nginx/fluxgate-site-headers.conf"
+grep -q "^add_header Content-Security-Policy \"default-src 'none'; script-src 'self';.*frame-ancestors 'none'; base-uri 'none'\" always;" "$SH" || bad "fluxgate-site-headers.conf: site CSP missing or changed"
+grep -q '^add_header X-Content-Type-Options "nosniff" always;' "$SH" || bad "fluxgate-site-headers.conf: nosniff missing"
+for f in "$CUT/nginx/fluxgate-static.conf" "$CUT/nginx/fluxgate-sub2api.conf" "$CUT/nginx/fluxgate-maintenance.conf" "$ROOT/deploy/sub2api/qa/front-server.inc"; do
+  out=$(awk '
+    function flush() { if (html && !inc) print "location without the site headers snippet: " hdr; inloc=0 }
+    { line=$0; sub(/#.*/, "", line) }
+    !inloc && line ~ /^[ \t]*location[ \t]/ { inloc=1; depth=0; html=0; inc=0; hdr=line; if (line ~ /\.html/ && line !~ /return 30[12]/) html=1 }
+    inloc {
+      if (line ~ /try_files[^;]*\.html/ || line ~ /^[ \t]*index[ \t][^;]*\.html/) html=1
+      if (line ~ /include[ \t]+[^;]*fluxgate-site-headers\.conf;/) inc=1
+      n=gsub(/\{/, "{", line); m=gsub(/\}/, "}", line); depth+=n-m
+      if (depth<=0 && (n>0 || m>0)) flush()
+    }' "$f")
+  [ -z "$out" ] || bad "$f: $out (B1)"
+done
+grep -A4 'location \^~ /site/ {' "$CUT/nginx/fluxgate-static.conf" | grep -q 'include snippets/fluxgate-site-headers.conf;' || bad "fluxgate-static.conf: /site/ must include the site headers (nosniff, B1)"
+for m in sub2api maintenance; do
+  grep -A5 'location = / {' "$CUT/nginx/fluxgate-$m.conf" | grep -q 'include snippets/fluxgate-site-headers.conf;' || bad "fluxgate-$m.conf: location = / without the site headers (B1)"
+  # SITE-DEPLOY.md:69: a location with its own add_header loses the server-level X-Fluxgate-Mode.
+  grep -A5 'location = / {' "$CUT/nginx/fluxgate-$m.conf" | grep -q "add_header X-Fluxgate-Mode \"$m\" always;" || bad "fluxgate-$m.conf: location = / must repeat X-Fluxgate-Mode $m"
+done
+for p in / /home.html /models.html /docs.html /playground.html; do
+  grep -q "^GET	$p	200	-	hdr:^content-security-policy:.*default-src 'none'" "$ROOT/tools/deploy-check/cutover-urls.tsv" || bad "cutover-urls.tsv: no CSP row for $p (B1)"
+  grep -qF "GET	$p	200	-	hdr:^x-content-type-options: *nosniff	" "$ROOT/tools/deploy-check/cutover-urls.tsv" || bad "cutover-urls.tsv: no nosniff row for $p (B1)"
+done
+grep -q "^GET	/site/[^	]*	200	-	hdr:^x-content-type-options: \\*nosniff	" "$ROOT/tools/deploy-check/cutover-urls.tsv" || bad "cutover-urls.tsv: no nosniff row for a /site/ asset (B1)"
+# Keys responses are never cached (security, improvement to B1); the location keeps the mode header.
+grep -A3 'location \^~ /api/v1/keys {' "$CUT/nginx/fluxgate-sub2api.conf" | grep -q 'add_header Cache-Control "no-store" always;' || bad "fluxgate-sub2api.conf: /api/v1/keys without Cache-Control no-store"
+grep -A4 'location \^~ /api/v1/keys {' "$CUT/nginx/fluxgate-sub2api.conf" | grep -q 'add_header X-Fluxgate-Mode "sub2api" always;' || bad "fluxgate-sub2api.conf: /api/v1/keys must repeat X-Fluxgate-Mode"
+grep -qF "GET	/api/v1/keys	401	sub2api	hdr:^cache-control: *no-store	" "$ROOT/tools/deploy-check/cutover-urls.tsv" || bad "cutover-urls.tsv: no no-store row for /api/v1/keys"
+# The playground streams /v1/chat/completions: every /v1/ location proxies through the snippet,
+# which turns response buffering off.
+grep -q '^proxy_buffering off;' "$CUT/nginx/fluxgate-sub2api-proxy.conf" || bad "fluxgate-sub2api-proxy.conf: proxy_buffering off missing (playground streaming)"
+grep -A3 'location \^~ /v1/ {' "$CUT/nginx/fluxgate-sub2api.conf" | grep -q 'include snippets/fluxgate-sub2api-proxy.conf;' || bad "fluxgate-sub2api.conf: /v1/ must use the proxy snippet (unbuffered)"
+grep -q 'location ~ \^/(models|home|docs|playground)\\.html\$ {' "$CUT/nginx/fluxgate-static.conf" || bad "fluxgate-static.conf: playground.html must be a site page (PR #48)"
 # L9: the URL table covers the admin host.
 [ "$(grep -c '	admin:/' "$ROOT/tools/deploy-check/cutover-urls.tsv")" -ge 30 ] || bad "cutover-urls.tsv: admin host rows missing"
 # I1c: during the freeze the desktop API (/api/v1/) is a retryable 503, not 404.
@@ -165,27 +305,147 @@ for site in fluxgate-sub2api.conf fluxgate-maintenance.conf; do
       -v "$CUT/nginx/fluxgate-limits.conf:/etc/nginx/conf.d/00-fluxgate-limits.conf:ro" \
       -v "$CUT/nginx/$site:/etc/nginx/conf.d/fluxgate.conf:ro" \
       -v "$CUT/nginx/$pool:/etc/nginx/conf.d/pool.conf:ro" \
+      -v "$CUT/nginx/fluxgate-admin-tunnel.conf:/etc/nginx/conf.d/fluxgate-admin-tunnel.conf:ro" \
       -v "$CUT/nginx/fluxgate-static.conf:/etc/nginx/snippets/fluxgate-static.conf:ro" \
+      -v "$CUT/nginx/fluxgate-site-headers.conf:/etc/nginx/snippets/fluxgate-site-headers.conf:ro" \
       -v "$CUT/nginx/fluxgate-retired.conf:/etc/nginx/snippets/fluxgate-retired.conf:ro" \
       -v "$CUT/nginx/fluxgate-sub2api-proxy.conf:/etc/nginx/snippets/fluxgate-sub2api-proxy.conf:ro" \
       -v "$CUT/nginx/fluxgate-sub2api-rootapi.conf:/etc/nginx/snippets/fluxgate-sub2api-rootapi.conf:ro" \
+      -v "$CUT/nginx/fluxgate-no-cred-query.conf:/etc/nginx/snippets/fluxgate-no-cred-query.conf:ro" \
       -v "$le2:/etc/letsencrypt:ro" \
       "$NGINX_IMAGE" nginx -t -q
   done
 done
 echo "-- pool.hardened.conf with the operator allow-list enabled"
-sed 's|# include snippets/fluxgate-admin-allow.conf;|include snippets/fluxgate-admin-allow.conf;|' "$CUT/nginx/pool.hardened.conf" > "$WORK/pool.allow.conf"
+sed 's|^\(    \)return 403;|\1include snippets/fluxgate-admin-allow.conf;|' "$CUT/nginx/pool.hardened.conf" > "$WORK/pool.allow.conf"
 grep -q '^ *include snippets/fluxgate-admin-allow.conf;' "$WORK/pool.allow.conf" || { echo "allow-list include not found in pool.hardened.conf" >&2; exit 1; }
 docker run --rm \
   -v "$CUT/nginx/fluxgate-limits.conf:/etc/nginx/conf.d/00-fluxgate-limits.conf:ro" \
   -v "$WORK/pool.allow.conf:/etc/nginx/conf.d/pool.conf:ro" \
+  -v "$CUT/nginx/fluxgate-admin-tunnel.conf:/etc/nginx/conf.d/fluxgate-admin-tunnel.conf:ro" \
   -v "$CUT/nginx/fluxgate-sub2api.conf:/etc/nginx/conf.d/fluxgate.conf:ro" \
   -v "$CUT/nginx/fluxgate-static.conf:/etc/nginx/snippets/fluxgate-static.conf:ro" \
+  -v "$CUT/nginx/fluxgate-site-headers.conf:/etc/nginx/snippets/fluxgate-site-headers.conf:ro" \
   -v "$CUT/nginx/fluxgate-retired.conf:/etc/nginx/snippets/fluxgate-retired.conf:ro" \
   -v "$CUT/nginx/fluxgate-sub2api-proxy.conf:/etc/nginx/snippets/fluxgate-sub2api-proxy.conf:ro" \
   -v "$CUT/nginx/fluxgate-sub2api-rootapi.conf:/etc/nginx/snippets/fluxgate-sub2api-rootapi.conf:ro" \
+  -v "$CUT/nginx/fluxgate-no-cred-query.conf:/etc/nginx/snippets/fluxgate-no-cred-query.conf:ro" \
   -v "$CUT/nginx/fluxgate-admin-allow.conf.example:/etc/nginx/snippets/fluxgate-admin-allow.conf:ro" \
   -v "$le2:/etc/letsencrypt:ro" \
   "$NGINX_IMAGE" nginx -t -q
+
+echo "== downloads: static files, never the SPA (desktop PR #37), on real nginx with a fixture"
+grep -Eq '^location = /download/latest\.json|^    location = /download/latest\.json' "$CUT/nginx/fluxgate-static.conf" || { echo "fluxgate-static: no exact location for /download/latest.json" >&2; exit 1; }
+[ "$(grep -c 'try_files \$uri =404;' "$CUT/nginx/fluxgate-static.conf")" -ge 6 ] || { echo "fluxgate-static: download locations must use try_files \$uri =404" >&2; exit 1; }
+DL="$WORK/dl"; mkdir -p "$DL/www/download" "$DL/www/downloads/fluxgate-agent" "$DL/conf"
+printf '{"version":"0.0.0-fixture"}\n' > "$DL/www/download/latest.json"
+printf 'fixture installer\n' > "$DL/www/download/Fluxgate-Setup-fixture-x64.exe"
+(cd "$DL/www/download" && sha256sum Fluxgate-Setup-fixture-x64.exe > SHA256SUMS.txt)
+chmod -R a+rX "$DL"
+printf 'server {\n    listen 8080;\n    server_name _;\n    include snippets/fluxgate-static.conf;\n    location / { default_type text/html; return 200 "<html>spa</html>"; }\n}\n' > "$DL/conf/dl.conf"
+dlc=$(docker run -d -p 127.0.0.1::8080 -v "$DL/conf:/etc/nginx/conf.d:ro" -v "$DL/www:/var/www/fluxgate:ro" \
+  -v "$CUT/nginx/fluxgate-static.conf:/etc/nginx/snippets/fluxgate-static.conf:ro" \
+  -v "$CUT/nginx/fluxgate-site-headers.conf:/etc/nginx/snippets/fluxgate-site-headers.conf:ro" "$NGINX_IMAGE")
+sleep 2; dlport=$(docker port "$dlc" 8080/tcp | head -1 | sed 's/.*://')
+dlrc=0; sh "$ROOT/tools/deploy-check/download-check.sh" "http://127.0.0.1:$dlport" || dlrc=1
+# No tool manifest at launch (coco, 2026-12-22): tool-versions.json is a real 404 (nginx's own error page), never the site.
+tv=$(curl -s -o "$WORK/tv.body" -w '%{http_code}' "http://127.0.0.1:$dlport/downloads/fluxgate-agent/tools/tool-versions.json")
+[ "$tv" = 404 ] && ! grep -q spa "$WORK/tv.body" || { echo "tool-versions.json must be a 404 from nginx, got $tv" >&2; dlrc=1; }
+rm "$DL/www/download/latest.json"
+sh "$ROOT/tools/deploy-check/download-check.sh" "http://127.0.0.1:$dlport" >/dev/null 2>&1 || { echo "download-check must accept an unpublished latest.json (404)" >&2; dlrc=1; }
+printf '<html>not json</html>\n' > "$DL/www/download/latest.json"
+sh "$ROOT/tools/deploy-check/download-check.sh" "http://127.0.0.1:$dlport" >/dev/null 2>&1 && { echo "download-check passed with a non-JSON latest.json (negative case)" >&2; dlrc=1; }
+docker rm -f "$dlc" >/dev/null
+[ "$dlrc" = 0 ] || { echo "download checks failed" >&2; exit 1; }
+
+echo "== old desktop client, /pricing, relative redirects, credentials in the query: real nginx, production site config"
+grep -q 'absolute_redirect off;' "$CUT/nginx/fluxgate-sub2api.conf" || { echo "fluxgate-sub2api.conf: absolute_redirect off missing" >&2; exit 1; }
+for f in "$CUT"/nginx/*.conf "$ROOT/deploy/sub2api/qa/front.conf"; do
+  ns=$(grep -c '^server {' "$f" || true); na=$(grep -c '^    absolute_redirect off;' "$f" || true)
+  [ "$ns" = "$na" ] || { echo "$f: $ns server blocks but $na absolute_redirect off" >&2; exit 1; }
+  case "$f" in */front.conf) continue ;; esac
+  ne=$(grep -c '^    error_log /var/log/nginx/error.log crit;' "$f" || true)
+  [ "$ns" = "$ne" ] || { echo "$f: $ns server blocks but $ne 'error_log ... crit' (QA 7.5: no per-request error lines)" >&2; exit 1; }
+done
+grep -q '^error_log /var/log/nginx/error.log crit;' "$CUT/nginx/fluxgate-limits.conf" || { echo "fluxgate-limits.conf: http-level error_log crit missing" >&2; exit 1; }
+grep -q '^error_log /var/log/nginx/fg-error.log crit;' "$ROOT/deploy/sub2api/qa/front-server.inc" || { echo "QA front: error_log crit missing" >&2; exit 1; }
+# The QA front (18091) carries verbatim copies of the credential-query maps and snippet.
+cq_maps() { awk '/^map \$args \$fg_cred_in_query/{p=1} p{print} p&&/^map "\$fg_api_path/{q=1} q&&/^}$/{exit}' "$1"; }
+[ -n "$(cq_maps "$CUT/nginx/fluxgate-limits.conf")" ] || { echo "fluxgate-limits.conf: credential-query maps missing" >&2; exit 1; }
+[ "$(cq_maps "$CUT/nginx/fluxgate-limits.conf")" = "$(cq_maps "$ROOT/deploy/sub2api/qa/front.conf")" ] || { echo "QA front.conf: credential-query maps differ from fluxgate-limits.conf" >&2; exit 1; }
+cq_snip=$(grep -v '^#' "$CUT/nginx/fluxgate-no-cred-query.conf")
+CQ_SNIP="$cq_snip" awk 'BEGIN{n=split(ENVIRON["CQ_SNIP"],L,"\n")} {buf[NR]=$0} END{for(i=1;i<=NR-n+1;i++){ok=1; for(j=1;j<=n;j++) if(buf[i+j-1]!=L[j]){ok=0;break}; if(ok) exit 0}; exit 1}' "$ROOT/deploy/sub2api/qa/front-server.inc" || { echo "QA front-server.inc: credential-query snippet differs from fluxgate-no-cred-query.conf" >&2; exit 1; }
+grep -q '^proxy_set_header X-Request-ID \$request_id;' "$CUT/nginx/fluxgate-sub2api-proxy.conf" || { echo "proxy snippet: X-Request-ID \$request_id missing" >&2; exit 1; }
+for v in status upstream_status upstream_addr request_time upstream_response_time body_bytes_sent request_length request_id; do
+  echo "$fmt" | grep -q "\$$v" || { echo "fg_noquery: \$$v missing (diagnostics replace the error log)" >&2; exit 1; }
+done
+grep -q '^proxy_buffer_size 16k;' "$CUT/nginx/fluxgate-sub2api-proxy.conf" || { echo "proxy snippet: proxy_buffer_size 16k missing (logout headers are about 4.2 KB)" >&2; exit 1; }
+# Credentials in an API query string are refused at SERVER level (before location selection and
+# the 413 check) in both servers that proxy to sub2api; the SPA and email-unsubscribe stay exempt.
+for f in fluxgate-sub2api.conf pool.hardened.conf; do
+  grep -q '^    include snippets/fluxgate-no-cred-query.conf;' "$CUT/nginx/$f" || { echo "$f: server-level include of fluxgate-no-cred-query.conf missing" >&2; exit 1; }
+done
+grep -q '^    /api/v1/settings/email-unsubscribe 0;' "$CUT/nginx/fluxgate-limits.conf" || { echo "fluxgate-limits.conf: email-unsubscribe exemption missing" >&2; exit 1; }
+[ "$(sha256sum "$CUT/compat/desktop-upgrade.html" | cut -d' ' -f1)" = 9588dfa76bf423bdfea05a41e52027b87e66073b72cbde4eb05ae0757e77fb6e ] || { echo "compat/desktop-upgrade.html is not web's delivered file (sha256)" >&2; exit 1; }
+CW="$WORK/compat"; mkdir -p "$CW/www/compat" "$CW/www/download" "$CW/stub"; cp "$CUT/compat/desktop-upgrade.html" "$CW/www/compat/"; chmod -R a+rX "$CW"
+# stand-in for sub2api on 127.0.0.1:18090 inside the container, so proxied paths answer 200 (no 502
+# lines in error_log) and the log assertion sees only what nginx itself writes
+printf 'server {\n    listen 127.0.0.1:18090;\n    access_log off;\n    location / { default_type text/html; return 200 "<html>stub</html>"; }\n    location = /api/v1/fg-force-502 { return 444; }\n    location = /login { add_header Content-Security-Policy "default-src '"'"'self'"'"'; script-src '"'"'self'"'"' '"'"'nonce-stub'"'"' https://static.airwallex.com" always; default_type text/html; return 200 "<html>stub login</html>"; }\n}\n' > "$CW/stub/zz-stub-upstream.conf"
+mkfifo "$CW/www/download/fg-test-fifo"   # request-scoped crit message, the known residual
+cc=$(docker run -d -p 127.0.0.1::443 \
+  -v "$CW/stub/zz-stub-upstream.conf:/etc/nginx/conf.d/zz-stub-upstream.conf:ro" \
+  -v "$CUT/nginx/fluxgate-limits.conf:/etc/nginx/conf.d/00-fluxgate-limits.conf:ro" \
+  -v "$CUT/nginx/fluxgate-sub2api.conf:/etc/nginx/conf.d/fluxgate.conf:ro" \
+  -v "$CUT/nginx/fluxgate-admin-tunnel.conf:/etc/nginx/conf.d/fluxgate-admin-tunnel.conf:ro" \
+  -v "$CUT/nginx/fluxgate-static.conf:/etc/nginx/snippets/fluxgate-static.conf:ro" \
+  -v "$CUT/nginx/fluxgate-site-headers.conf:/etc/nginx/snippets/fluxgate-site-headers.conf:ro" \
+  -v "$CUT/nginx/fluxgate-retired.conf:/etc/nginx/snippets/fluxgate-retired.conf:ro" \
+  -v "$CUT/nginx/fluxgate-sub2api-proxy.conf:/etc/nginx/snippets/fluxgate-sub2api-proxy.conf:ro" \
+  -v "$CUT/nginx/fluxgate-sub2api-rootapi.conf:/etc/nginx/snippets/fluxgate-sub2api-rootapi.conf:ro" \
+  -v "$CUT/nginx/fluxgate-no-cred-query.conf:/etc/nginx/snippets/fluxgate-no-cred-query.conf:ro" \
+  -v "$le2:/etc/letsencrypt:ro" -v "$CW/www:/var/www/fluxgate:ro" "$NGINX_IMAGE")
+sleep 2; ccport=$(docker port "$cc" 443/tcp | head -1 | sed 's/.*://')
+ccrc=0; LOGIN_LIMIT_TEST=1 NGINX_LOGS_CMD="docker logs $cc" FORCE_502_PATH=/api/v1/fg-force-502 FIFO_PATH=/download/fg-test-fifo sh "$ROOT/tools/deploy-check/compat-check.sh" https://fluxgate.tech -k --connect-to "fluxgate.tech:443:127.0.0.1:$ccport" || ccrc=1
+docker logs "$cc" 2>&1 | grep -q 'QA4-CANARY' && { echo "error log recorded a refused credential query" >&2; ccrc=1; }
+# admin tunnel listener, from inside the container (it listens on the container's loopback only)
+tunnel_check() { # container label -> sets ccrc=1 on failure
+  for p in /login /admin/dashboard; do
+    th=$(docker exec "$1" curl -s -D - -o /dev/null "http://127.0.0.1:18092$p" | tr -d '\r')
+    tn=$(printf '%s\n' "$th" | grep -ci '^content-security-policy:' || true)
+    printf '%s\n' "$th" | grep -qi '^HTTP/1.1 200' && printf '%s\n' "$th" | grep -qxF "Content-Security-Policy: $(printf '%s' "$csp2_tunnel" | sed -E 's/^add_header Content-Security-Policy "(.*)" always;$/\1/')" \
+      || { echo "admin tunnel ($2) $p: 200 with the tunnel CSP expected" >&2; ccrc=1; }
+    printf '%s\n' "$th" | grep -i '^content-security-policy:' | grep -v nonce- | grep -qi airwallex && { echo "admin tunnel ($2) $p: airwallex in nginx's CSP" >&2; ccrc=1; }
+    [ "$p" != /login ] || [ "$tn" = 2 ] || { echo "admin tunnel ($2) /login: $tn CSP headers (want nginx's and sub2api's nonce CSP)" >&2; ccrc=1; }
+  done
+  s=$(docker exec "$1" curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:18092/api/v1/admin/users?token=QA4-CANARY-T")
+  [ "$s" = 400 ] || { echo "admin tunnel ($2): credential in the query string answered $s, want 400" >&2; ccrc=1; }
+  if [ "$ccrc" = 0 ]; then echo "ok   admin tunnel 127.0.0.1:18092 ($2): second CSP on /login and /admin/dashboard next to the nonce CSP; credential query 400"; fi
+}
+tunnel_check "$cc" "after the switch, next to fluxgate-sub2api.conf"
+docker rm -f "$cc" >/dev/null
+# Before the switch (PLAN section 18 steps 1-6): only conf.d/fluxgate-limits.conf, the credential snippet
+# and the tunnel site are new; the live site stays enabled. The stand-in has the live site's own
+# "map $http_upgrade $connection_upgrade" (read-only nginx -T, 2026-12-22), so a clash would fail here.
+cat > "$CW/stub/live-site.conf" <<'LIVE'
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    '' close;
+}
+server {
+    listen 80 default_server;
+    location / { proxy_set_header Connection $connection_upgrade; return 200 "live site stand-in"; }
+}
+LIVE
+pc=$(docker run -d \
+  -v "$CW/stub/zz-stub-upstream.conf:/etc/nginx/conf.d/zz-stub-upstream.conf:ro" \
+  -v "$CW/stub/live-site.conf:/etc/nginx/conf.d/default.conf:ro" \
+  -v "$CUT/nginx/fluxgate-limits.conf:/etc/nginx/conf.d/00-fluxgate-limits.conf:ro" \
+  -v "$CUT/nginx/fluxgate-admin-tunnel.conf:/etc/nginx/conf.d/fluxgate-admin-tunnel.conf:ro" \
+  -v "$CUT/nginx/fluxgate-no-cred-query.conf:/etc/nginx/snippets/fluxgate-no-cred-query.conf:ro" "$NGINX_IMAGE")
+sleep 2
+docker exec "$pc" nginx -t >/dev/null 2>&1 || { echo "admin tunnel before the switch: nginx -t failed" >&2; docker logs "$pc" 2>&1 | tail -5 >&2; ccrc=1; }
+tunnel_check "$pc" "before the switch, next to the live site"
+docker rm -f "$pc" >/dev/null
+[ "$ccrc" = 0 ] || { echo "compat checks failed" >&2; exit 1; }
 
 echo "deploy config OK"

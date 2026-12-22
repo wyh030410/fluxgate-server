@@ -61,6 +61,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Validate deploy configuration
         run: sh tools/deploy-check/check.sh
+      # Rollback guard (QA cf1f2ce): 6 stub cases, and the admin-change SQL on a
+      # throwaway postgres:17-alpine through the runner's docker.
+      - name: Rollback guard and upgrade tests
+        run: |
+          bash deploy/sub2api/ops/test/rollback-guard-test.sh
+          bash deploy/sub2api/ops/test/upgrade-test.sh
 
   actionlint:
     name: actionlint

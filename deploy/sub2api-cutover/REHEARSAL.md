@@ -71,7 +71,7 @@
 | F | 日志不带查询串（L7） | PASS：带 `CANARY` 的查询串在 access.log 和 error.log 中都是 0 次；其中 15 次带 `?key=` 的登录请求有 8 次被 `limit_req` 拒绝（429），error.log 也没有记录 |
 | G | fluxgate.tech 登录限流 | PASS：25 次全部 429（F 已经用掉了配额） |
 | G2 | 管理域名登录限流 | PASS：25 次全部 429 |
-| H | CSP | PASS：只有一个 CSP 头，基于 nonce，不带 nonce 的内联脚本为 0。第三方脚本域交所有者和安全决定（README §9-11） |
+| H | CSP | PASS：只有一个 CSP 头，基于 nonce，不带 nonce 的内联脚本为 0。第三方脚本域交所有者和安全决定（README §9-11）。**后来的变化（2026-12-22，PR 50）**：fluxgate.tech 的控制台现在有两个 CSP 头，sub2api 的 nonce CSP 加上 nginx 的第二条（强制，按来源放行，见 PLAN §15）；管理域名仍只有一个 |
 | M | 冻结期间的维护站点（I1c） | PASS：`/api/v1/desktop/me` 503（可重试，桌面端不会看到永久性的 404）；`/api/user/self` 404；支付回调 503；`/v1/messages` 503 |
 | E | T 有业务写入、**没有钉住反向追平工具**时，回滚必须拒绝（G6） | PASS：退出码 3，状态停在 `new_frozen`，站点保持维护，N-old 仍封存。守卫列出的变化：`usage_logs` +164、`usage_billing_dedup` +164、余额合计下降，以及 `users.fp`、`api_keys.fp`（开放后在 T 上停用了 1 个客户、改了 1 个 key 的到期） |
 | E2 | **回滚后半段**（M3）：在 E 的状态上钉住替身工具 `drill/fake-reverse.sh`，再运行 `rollback.sh` | PASS：<br>• 退出码 0，状态 `old_writable`，没有活动记录，交接文件移到 `archive.<id>/`<br>• 逐用户对账 3 个客户，`reverse-reconcile.diff` 为空（余额、状态、启用 key 和到期、密码、开放后扣费）<br>• T 开放后的扣费 164 次 = N-old 的追平消费日志 164 条<br>• 演练客户在 N-old 的 quota 合计 148,254,250 = T 余额折算 148,254,250<br>• 在 T 上停用的客户在 N-old 状态为 2（停用）；在 T 上设置的 key 到期已带回<br>• 回滚后经 fluxgate.tech 调用 200，由 N-old 应答；再次运行 `rollback.sh` 返回 0「没有可回滚的」<br>• T `exited restart=no`，N-old、S-old 恢复原重启策略 |

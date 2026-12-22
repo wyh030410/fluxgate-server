@@ -1,0 +1,12 @@
+# The 9 models sold at launch (PLAN section 11). Every one must be priced; nothing else may be
+# enabled in any channel or upstream account (gateway launch condition: an unpriced model
+# passes the eligibility check with no limit). Checked by ops/check-models.sh.
+claude-opus-4-8
+claude-opus-5-5
+claude-sonnet-5
+claude-sonnet-4-5-20250929
+claude-opus-4-5-20251101
+claude-opus-4-6
+claude-opus-4-7
+claude-haiku-4-5-20251001
+claude-haiku-5-5
