@@ -1,7 +1,9 @@
 package model
 
 import (
+	"errors"
 	"path/filepath"
+	"sync"
 	"testing"
 
 	"github.com/glebarez/sqlite"
@@ -48,4 +50,66 @@ func TestTaskRefundOutboxMigrationKeepsStoresIsolatedAndIdempotent(t *testing.T)
 	require.Equal(t, int64(1), receipts)
 	var mainReceipts int64
 	require.Error(t, mainDB.Model(&TaskRefundLogReceipt{}).Count(&mainReceipts).Error)
+}
+
+func TestCommitTerminalTaskWithRefundObligationRollsBackAndHasOneWinner(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "refund-cas.db")), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = sqlDB.Close() })
+	require.NoError(t, db.AutoMigrate(&Task{}, &TaskRefundObligation{}))
+	old := DB
+	DB = db
+	t.Cleanup(func() { DB = old; taskRefundObligationBeforeInsert = nil })
+	makeTask := func(id string) *Task {
+		task := &Task{TaskID: id, Status: TaskStatusInProgress, PrivateData: TaskPrivateData{TerminalUsagePending: true}}
+		require.NoError(t, db.Create(task).Error)
+		return task
+	}
+	failing := makeTask("rollback")
+	failing.Status = TaskStatusFailure
+	taskRefundObligationBeforeInsert = func() error { return errors.New("injected obligation failure") }
+	won, err := CommitTerminalTaskWithRefundObligation(failing, TaskStatusInProgress, &TaskRefundObligation{RefundID: "refund:rollback", Quota: 125000, Reason: "timeout", State: "pending"})
+	require.Error(t, err)
+	require.False(t, won)
+	var reloaded Task
+	require.NoError(t, db.First(&reloaded, failing.ID).Error)
+	require.Equal(t, TaskStatus(TaskStatusInProgress), reloaded.Status)
+	require.True(t, reloaded.PrivateData.TerminalUsagePending)
+	var count int64
+	require.NoError(t, db.Model(&TaskRefundObligation{}).Count(&count).Error)
+	require.Zero(t, count)
+	taskRefundObligationBeforeInsert = nil
+
+	racing := makeTask("race")
+	var wg sync.WaitGroup
+	twins := make(chan bool, 2)
+	errs := make(chan error, 2)
+	for i := 0; i < 2; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			candidate := *racing
+			candidate.Status = TaskStatusFailure
+			won, err := CommitTerminalTaskWithRefundObligation(&candidate, TaskStatusInProgress, &TaskRefundObligation{RefundID: "refund:race", Quota: 125000, Reason: "timeout", State: "pending"})
+			twins <- won
+			errs <- err
+		}()
+	}
+	wg.Wait()
+	close(twins)
+	close(errs)
+	winners := 0
+	for won := range twins {
+		if won {
+			winners++
+		}
+	}
+	for err := range errs {
+		require.NoError(t, err)
+	}
+	require.Equal(t, 1, winners)
+	require.NoError(t, db.Model(&TaskRefundObligation{}).Count(&count).Error)
+	require.Equal(t, int64(1), count)
 }

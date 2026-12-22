@@ -7,6 +7,9 @@ import (
 	"gorm.io/gorm/clause"
 )
 
+// taskRefundObligationBeforeInsert is test-only fault injection.
+var taskRefundObligationBeforeInsert func() error
+
 // TaskRefundObligation is the main-database durable record of a refund that
 // became due with a task terminal transition. RefundID is derived from the
 // local task and original pre-consume record by the caller and is never
@@ -58,6 +61,11 @@ func CommitTerminalTaskWithRefundObligation(task *Task, fromStatus TaskStatus, o
 			return err
 		}
 		obligation.TaskID = task.ID
+		if taskRefundObligationBeforeInsert != nil {
+			if err := taskRefundObligationBeforeInsert(); err != nil {
+				return err
+			}
+		}
 		result := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "refund_id"}}, DoNothing: true}).Create(obligation)
 		if result.Error != nil {
 			return result.Error
