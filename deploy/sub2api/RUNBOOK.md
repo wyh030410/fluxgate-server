@@ -29,7 +29,7 @@ sudo ss -lntp | grep 18092                     # 只在 127.0.0.1
 
 撤回第 0 步的 nginx 改动（`nginx -t` 失败，或者要撤回时；安全复核 58f99bf）。`nginx -t` 失败时不会 reload，现网不受影响，但文件留着的话，之后 nginx 或主机重启、证书续期的 reload 都会失败，所以必须撤掉：
 ```sh
-sudo rm /etc/nginx/sites-enabled/fluxgate-admin-tunnel /etc/nginx/conf.d/fluxgate-limits.conf && sudo nginx -t && sudo systemctl reload nginx
+sudo rm -f /etc/nginx/sites-enabled/fluxgate-admin-tunnel /etc/nginx/conf.d/fluxgate-limits.conf && sudo nginx -t && sudo systemctl reload nginx
 ```
 **切站之后不能这样做**：那时公网站点 `fluxgate-sub2api.conf` 用着 `fluxgate-limits.conf` 里的限流区、日志格式和 map，删掉它 nginx 就起不来。切站后要停用隧道，只删 `sites-enabled/fluxgate-admin-tunnel` 这一个链接。
 
@@ -184,7 +184,7 @@ sudo bash ops/rollback.sh --image-only # 只换镜像（升级没有跑迁移时
   for d in sub2api_pre_<UTC> sub2api; do sudo docker compose exec -T postgres psql -U postgres -d $d -At -f - < ops/table-counts.sql > /tmp/counts.$d; done
   diff /tmp/counts.sub2api_pre_<UTC> /tmp/counts.sub2api
   ```
-  **行数相同不代表没有变化**（安全复核 58f99bf）：改密码、停用 key、兑换码状态变化、余额变化都是原地修改，不改变行数。行数只能发现新增和删除；要确认没有原地修改，按时间查这些表的 `updated_at`（升级时间之后的行）。
+  **行数相同不代表没有变化**（安全复核 58f99bf）：改密码、停用 key、兑换码状态变化、余额变化都是原地修改，不改变行数。行数只能发现新增和删除；要确认没有原地修改，按时间查升级时间之后的行：users、api_keys、payment_orders 看 `updated_at`，redeem_codes 没有 `updated_at`，看 `used_at`（兑换时间）。
 - **不要用管理后台自带的 S3 恢复**（安全复核 4600c35）：它在同一个数据库里重建表（oid 不变），连 `audit_logs` 也被覆盖，回滚保护既看不出库被换过，也看不到之前的管理员操作；用过之后完整回滚就不再安全。恢复一律按第 4 节做。
 - 快照不存在时也在停应用之前退出，不做任何改动。
 - 快照和 failed 库确认不再需要后，由人工删除（需要业主确认）：
@@ -323,7 +323,7 @@ nginx 的 error_log 是 crit（QA 7.5），按请求的错误不再写进 error.
    ```
    如果桌面要求 `/downloads/fluxgate-agent/` 也有一份，按同样顺序放到那里。
 
-   **断言（安装包不签名，这是唯一的完整性检查）**：在服务器上对放好的文件计算 SHA256，和第 1 步发布记录里的 SHA256 比较；发布记录里的就是通过了两项不启动检查的那个文件。不一致就按第 8 步撤回，不继续：
+   **断言（安装包不签名，这是唯一的完整性检查）**：在服务器上对放好的文件计算 SHA256，和第 1 步发布记录里的 SHA256 比较；发布记录里的就是通过了三项不启动检查的那个文件。不一致就按第 8 步撤回，不继续：
    ```sh
    sha256sum /var/www/fluxgate/download/<安装包>.exe     # 必须等于发布记录里的 SHA256
    stat -c %s /var/www/fluxgate/download/<安装包>.exe     # 必须等于发布记录里的大小
