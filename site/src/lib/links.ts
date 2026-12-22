@@ -17,6 +17,7 @@ export const consolePaths = {
 } as const
 
 // PLACEHOLDERS: fill in all five values from the final installer before this is merged.
+// tools/site-check fails until then.
 export const windowsClient = {
   version: 'PLACEHOLDER-VERSION',
   href: '/download/PLACEHOLDER-INSTALLER.exe',

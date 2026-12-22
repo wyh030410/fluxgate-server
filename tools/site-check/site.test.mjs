@@ -44,6 +44,37 @@ test("files referenced by the pages exist", () => {
   }
 });
 
+/** What is wrong with the values of `windowsClient` in links.ts. */
+function installerProblems({ version, href, file, sha256, size }) {
+  const checks = {
+    "a placeholder is left": ![version, href, file, sha256, size].some((value) => /placeholder/i.test(value)),
+    "version is not like 1.2.3 or 1.2.3 r4": /^\d+\.\d+\.\d+(?: r\d+)?$/.test(version),
+    "file does not contain the version": file.includes(`-${version.replace(" ", "-")}-`),
+    "href is not /download/ and the file name": href === `/download/${file}`,
+    "sha256 is not 64 hexadecimal digits": /^[0-9a-f]{64}$/i.test(sha256),
+    "size does not start with whole bytes": /^(?:\d{1,3}(?:,\d{3})+|\d+) 字节/.test(size),
+  };
+  return Object.keys(checks).filter((problem) => !checks[problem]);
+}
+
+// Fails on purpose while the download is not ready: the page must not go live with placeholders.
+test("the Windows download has its final values", async () => {
+  const { windowsClient } = await import("../../site/src/lib/links.ts");
+  assert.deepEqual(installerProblems(windowsClient), []);
+});
+
+test("the download check accepts a real release and notices each wrong value", () => {
+  const file = "Fluxgate-Setup-0.6.3-r3-x64.exe";
+  const good = { version: "0.6.3 r3", href: `/download/${file}`, file, sha256: "E5".repeat(32), size: "258,413,809 字节，约 246.44 MiB" };
+  assert.deepEqual(installerProblems(good), []);
+  for (const bad of [
+    { version: "0.6.3 r4" }, { version: "" }, { file: "Fluxgate-Setup-x64.exe" }, { href: `https://other.example/download/${file}` }, { href: `/download/${file}?x` },
+    { sha256: "E5".repeat(31) }, { sha256: "G5".repeat(32) }, { size: "246.44 MiB" }, { size: "258.4 字节" }, { size: "258,413,809 字节，PLACEHOLDER" },
+  ]) {
+    assert.notDeepEqual(installerProblems({ ...good, ...bad }), [], JSON.stringify(bad));
+  }
+});
+
 test("the pages contain no inline script or style, which their CSP blocks", () => {
   for (const { name, text } of sources.filter(({ name }) => name.endsWith(".html"))) {
     assert.doesNotMatch(text, /<script(?![^>]*\bsrc=)|<style|\sstyle=|\son[a-z]+=/i, name);

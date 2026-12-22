@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { CONTACT, WECHAT } from '../components/TopUp.tsx'
+import { fill } from '../lib/fill.ts'
 import { mount } from '../mount.tsx'
 import chinese from '../docs/zh.html?raw'
 import english from '../docs/en.html?raw'
@@ -41,7 +42,7 @@ const TEXT = {
 
 function parse(html: string, copy: string): Section[] {
   const template = document.createElement('template')
-  template.innerHTML = html.replaceAll('{{contact}}', CONTACT).replaceAll('{{wechat}}', WECHAT)
+  template.innerHTML = fill(html, { contact: CONTACT, wechat: WECHAT })
   for (const title of template.content.querySelectorAll('.code > b')) {
     const button = document.createElement('button')
     button.type = 'button'
