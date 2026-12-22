@@ -356,6 +356,8 @@ func migrateDB() error {
 		&TopUp{},
 		&QuotaData{},
 		&TaskUsageDelivery{},
+		&TaskRefundObligation{},
+		&TaskRefundLogOutbox{},
 		&Task{},
 		&TaskPlugin{},
 		&Model{},
@@ -412,7 +414,7 @@ func migrateLOGDB() error {
 	if common.UsingLogDatabase(common.DatabaseTypeClickHouse) {
 		return migrateClickHouseLogDB()
 	}
-	return LOG_DB.AutoMigrate(&Log{})
+	return LOG_DB.AutoMigrate(&Log{}, &TaskRefundLogReceipt{})
 }
 
 func migrateClickHouseLogDB() error {
