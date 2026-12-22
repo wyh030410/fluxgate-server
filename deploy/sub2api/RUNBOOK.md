@@ -274,12 +274,15 @@ nginx 的 error_log 是 crit（QA 7.5），按请求的错误不再写进 error.
    ```
    目录属主 root，文件 0644，nginx（www-data）只读。`.staging-download` 不在任何 nginx location 里（以点开头，静态规则不匹配），外部访问不到。
 
-   **正式包发布前的两项检查**（在构建机上对打包出的 resources 目录做，不启动应用；步骤见 PR 37 的 `docs/RELEASE.md`）。两项都通过，安装包才能进入第 3 步发布：
+   **正式包发布前的三项检查**（在构建机上对打包出的 resources 目录做，不启动应用；前两项的步骤见 PR 37 的 `docs/RELEASE.md`）。三项都通过，安装包才能进入第 3 步发布：
    ```sh
    node tools/build-kind.mjs <resources>          # 必须输出 "build kind: release"
    cd apps/backend && FLUXGATE_RELEASE_PACKAGE=<resources> node --test test/site-origin.test.mjs
+   npx --yes @electron/asar extract-file <resources>/app.asar package.json && node -p "require('./package.json').version" && rm package.json   # 必须输出 0.6.6
    ```
    第二项把 `FLUXGATE_SITE_ORIGIN` 设成别的地址，用假 key 连接；只要有请求的目标不是 `https://fluxgate.tech` 就失败。请求在进程内拦截，什么都不会发出去。
+
+   第三项是版本核对（coco 决定发布版本为 **0.6.6**）：只读取包内 `resources/app.asar` 里的 `package.json`（在一个空的临时目录里执行，`extract-file` 把它写到当前目录），版本必须正好是 `0.6.6`；安装包文件名必须和它一致：正式包 `Fluxgate-Setup-0.6.6-x64.exe`，候选包 `Fluxgate-Setup-0.6.6-qa-<short>-x64.exe`。版本或文件名不一致就不发布。也可以用其他只读方式读取 asar 里的 `package.json`，结果必须相同。
 
    核对构建提交包含快速对话的修复 d1f0164（PLAN §17 G4 桌面那一条依赖它），在 fluxgate_agent 仓库里：
    ```sh
@@ -287,7 +290,7 @@ nginx 的 error_log 是 crit（QA 7.5），按请求的错误不再写进 error.
    ```
    没有输出 `contains-d1f0164`（退出码 1）时，把 PLAN §17 G4 桌面那一条删掉的最后一句加回给用户的说明里，并写进发布记录。
 
-   记录这次构建：合并后的提交、`package-win` 运行的 URL、安装包大小和 SHA256。结果连同上面 d1f0164 的核对结果一起写进发布记录。发布记录放在 `F:\fluxgate-build-tmp\sub2api-fresh\release\desktop-release-record.md`（草稿已在），并写进 PR 37 或发布说明；**不放在服务器的下载目录里**（放在那里，文件和记录可能一起被改，记录就失去了核对的意义）。
+   记录这次构建：合并后的提交、`package-win` 运行的 URL、安装包文件名、包内版本（第三项检查的输出）、大小和 SHA256。结果连同上面 d1f0164 的核对结果一起写进发布记录。发布记录放在 `F:\fluxgate-build-tmp\sub2api-fresh\release\desktop-release-record.md`（草稿已在），并写进 PR 37 或发布说明；**不放在服务器的下载目录里**（放在那里，文件和记录可能一起被改，记录就失去了核对的意义）。
 2. **切站**（PLAN §18 第 7 步）：确认官网和 `/v1` 正常（RUNBOOK §7 的站点和流式检查）。
 3. **发布**（紧接着做，一次移动）：
    ```sh
@@ -325,7 +328,7 @@ nginx 的 error_log 是 crit（QA 7.5），按请求的错误不再写进 error.
    | `curl -s https://fluxgate.tech/download/latest.json`（只有决定启用自动更新才需要） | 200，是 JSON；再按桌面的 `feed.mjs verify` 验证，预期 `sees: available` |
    | `curl -s -o /dev/null -w '%{http_code}' -X POST https://fluxgate.tech/api/v1/desktop/token` | 401 |
    | 用 0.6.3 r3 点“检查更新” | 显示“检查更新失败”，这是正常的 |
-   | 用 0.6.5 候选点“检查更新” | 提示未启用自动更新，并有“打开官网”按钮 |
+   | 用 0.6.6 正式包点“检查更新” | 提示未启用自动更新，并有“打开官网”按钮 |
    | 新版首次启动，粘贴 key | 连接成功，能看到模型列表和美元余额，能完成一次对话 |
    | 在装有旧版数据的测试机上覆盖安装 | 要求重新连接；旧工作台会话不显示，数据文件仍在 |
 
