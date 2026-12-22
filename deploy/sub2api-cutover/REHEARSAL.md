@@ -61,7 +61,7 @@
 |---|---|---|
 | N1 | QA N1 / coco：追平中途 `kill -9` 之后，只看数据库就能确认没有可写范围、没有 `frozen=true` | PASS。追平中：writer 看到 4 个 N-old 用户，`cutover.sh writer-check` 退出 1（`catchup_session=true\|frozen=true\|writer_can_write=true`）。kill 进程组后：<br>• 会话 0 秒内消失。<br>• writer-check 退出 0（`effective=new_frozen_inactive\|frozen=false\|scope_rows=4\|writer_can_write=false`）。<br>• writer 看到 0 行，改已映射用户是 UPDATE 0。<br>• 含 DSN 密码的文件 0 个，原始输出目录 0 个，残留替身进程 0 个。<br>4 行范围记录要等下一次回滚开始或 preflight 才清掉，但没有追平会话时它们不生效 |
 | WR | QA H1 / N1、安全 H1b：没有追平会话时 writer 什么都不能写；INHERIT 成员拿不到 writer 权限 | PASS。没有会话：状态 `new_frozen_inactive`，writer 看到 0 行，UPDATE 0。有会话：`new_frozen:true:true`，范围 4 个用户；root、管理员和范围外客户都是 UPDATE 0；给 root 插 key 被行级安全拒绝。临时成员角色（INHERIT writer）是 UPDATE 0，权限核对标出 HAS_MEMBERS，随后删除该角色 |
-| MAP | QA H2、安全 R1c：key 回执 | PASS。按用户的重复回执是 `receipts>1`；key 回执的几种情况都退出 3，范围 0 行，writer 0 行：<br>• 重复：`key_receipts>1`<br>• 跨账号：`key_owner`<br>• 缺失：`key_no_receipt`<br>• 同一 N-old token 被映射两次：`nt:1\|token_mapped_twice`<br>• 其他类型：`receipt_type`<br>回执和主键都已恢复 |
+| MAP | QA H2、安全 H2b：key 回执（同一 N-old token 映射两次） | PASS。按用户的重复回执是 `receipts>1`；key 回执的几种情况都退出 3，范围 0 行，writer 0 行：<br>• 重复：`key_receipts>1`<br>• 跨账号：`key_owner`<br>• 缺失：`key_no_receipt`<br>• 同一 N-old token 被映射两次：`nt:1\|token_mapped_twice`<br>• 其他类型：`receipt_type`<br>回执和主键都已恢复 |
 | E2c | QA M1 / N2：6 种畸形 DSN | PASS。6 种都在调用任何工具之前被拒：`rollback.sh` 退出 3，分类 `dsn_invalid`，没有启动工具，也没有建会话。`STATE_DIR`（含 `release.log`）、证据和 TMPDIR 里含密码的文件都是 0，没有原始输出目录。核对器的原始输出只经管道进分类器，不落盘 |
 | PRIV | 三边的权限目录断言；QA N5 | PASS：T 0/35、N-old 0/142、S-old 0/7 不符。NOLOGIN 组 `fg_group_extra` 和非托管的 `cutover_gw_extra` 都保留了 TEMPORARY，apply 输出列出了它们 |
 | RO | QA N4：导入角色没有 TEMP | PASS：关掉会话只读之后，`cutover_import_ro` 建临时表报 `permission denied to create temporary tables` |
