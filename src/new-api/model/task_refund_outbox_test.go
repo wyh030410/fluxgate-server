@@ -120,7 +120,7 @@ func TestExecuteWalletTaskRefundMissingUserRollsBack(t *testing.T) {
 	require.NoError(t, err)
 	primarySQL, err := db.DB()
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&Task{}, &TaskRefundObligation{}, &TaskRefundLogOutbox{}, &User{}, &Token{}, &Channel{}))
+	require.NoError(t, db.AutoMigrate(&Task{}, &TaskRefundObligation{}, &TaskRefundLogOutbox{}, &TaskAccountingReceipt{}, &User{}, &Token{}, &Channel{}))
 	old := DB
 	DB = db
 	t.Cleanup(func() { DB = old; _ = primarySQL.Close() })
@@ -143,6 +143,82 @@ func TestExecuteWalletTaskRefundMissingUserRollsBack(t *testing.T) {
 	require.Equal(t, 125000, persisted.Quota)
 	require.Equal(t, "pending", obligation.State)
 	require.Zero(t, outbox)
+}
+
+func TestExecuteWalletTaskRefundReversesOnlyPersistedTaskAccounting(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		withAccounting bool
+	}{
+		{name: "only-pre-consumed", withAccounting: false},
+		{name: "pre-consumed-and-accounted", withAccounting: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "wallet-refund.db")
+			db, err := gorm.Open(sqlite.Open(path), &gorm.Config{})
+			require.NoError(t, err)
+			primarySQL, err := db.DB()
+			require.NoError(t, err)
+			require.NoError(t, db.AutoMigrate(&Task{}, &TaskRefundObligation{}, &TaskRefundLogOutbox{}, &TaskAccountingReceipt{}, &User{}, &Token{}, &Channel{}))
+			old := DB
+			DB = db
+			t.Cleanup(func() { DB = old; _ = primarySQL.Close() })
+
+			// These are post-pre-consume balances. The nonzero statistics are a
+			// different request and must survive a refund without an accounting
+			// receipt for this task.
+			user := &User{Username: "refund-user-" + tc.name, Password: "password", AffCode: "refund-aff-" + tc.name, Quota: 1_875_000, UsedQuota: 5_000, RequestCount: 3}
+			channel := &Channel{Name: "refund-channel-" + tc.name, Key: "refund-key-" + tc.name, UsedQuota: 7_000}
+			require.NoError(t, db.Create(user).Error)
+			require.NoError(t, db.Create(channel).Error)
+			token := &Token{UserId: user.Id, Key: "refund-token-" + tc.name, Name: "refund-token", RemainQuota: 1_875_000, UsedQuota: 125_000}
+			require.NoError(t, db.Create(token).Error)
+			task := &Task{TaskID: "wallet-refund-" + tc.name, UserId: user.Id, ChannelId: channel.Id, Quota: 125_000, Status: TaskStatusFailure, PrivateData: TaskPrivateData{BillingSource: "wallet", TokenId: token.Id}}
+			require.NoError(t, db.Create(task).Error)
+			if tc.withAccounting {
+				require.NoError(t, ApplyTaskAccountingEvent(task.ID, "consume", user.Id, channel.Id, 125_000, 1))
+			}
+			refundID := "refund:" + tc.name
+			require.NoError(t, db.Create(&TaskRefundObligation{RefundID: refundID, TaskID: task.ID, Quota: 125_000, Reason: "timeout", State: "pending"}).Error)
+
+			other, err := gorm.Open(sqlite.Open(path), &gorm.Config{})
+			require.NoError(t, err)
+			otherSQL, err := other.DB()
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = otherSQL.Close() })
+			require.NoError(t, ExecuteWalletTaskRefund(refundID))
+			// A second execution models restart/retry and must be a no-op.
+			require.NoError(t, ExecuteWalletTaskRefund(refundID))
+
+			var gotUser User
+			var gotChannel Channel
+			var gotToken Token
+			var gotTask Task
+			var gotObligation TaskRefundObligation
+			var outbox int64
+			require.NoError(t, other.First(&gotUser, user.Id).Error)
+			require.NoError(t, other.First(&gotChannel, channel.Id).Error)
+			require.NoError(t, other.First(&gotToken, token.Id).Error)
+			require.NoError(t, other.First(&gotTask, task.ID).Error)
+			require.NoError(t, other.Where("refund_id = ?", refundID).First(&gotObligation).Error)
+			require.NoError(t, other.Model(&TaskRefundLogOutbox{}).Where("refund_id = ?", refundID).Count(&outbox).Error)
+			require.Equal(t, 2_000_000, gotUser.Quota)
+			require.Equal(t, 2_000_000, gotToken.RemainQuota)
+			require.Zero(t, gotToken.UsedQuota)
+			require.Zero(t, gotTask.Quota)
+			require.Equal(t, "completed", gotObligation.State)
+			require.Equal(t, int64(1), outbox)
+			if tc.withAccounting {
+				require.Equal(t, 5_000, gotUser.UsedQuota)
+				require.Equal(t, 3, gotUser.RequestCount)
+				require.Equal(t, int64(7_000), gotChannel.UsedQuota)
+			} else {
+				require.Equal(t, 5_000, gotUser.UsedQuota)
+				require.Equal(t, 3, gotUser.RequestCount)
+				require.Equal(t, int64(7_000), gotChannel.UsedQuota)
+			}
+		})
+	}
 }
 
 // TestApplyTaskAccountingEventFileDatabaseContracts exercises the receipt as a

@@ -152,6 +152,22 @@ func ExecuteWalletTaskRefund(refundID string) error {
 		if task.Quota != obligation.Quota {
 			return errors.New("refund quota no longer matches task")
 		}
+		// Pre-consume reserves wallet/token quota, but it does not necessarily
+		// write cumulative usage.  Only reverse the durable, task-attributed
+		// deltas that actually committed.  In particular, an obligation created
+		// before the consume event must not erase another request's statistics.
+		var receipts []TaskAccountingReceipt
+		if err := tx.Where("task_id = ?", task.ID).Find(&receipts).Error; err != nil {
+			return err
+		}
+		usedQuota, requestCount := 0, 0
+		for _, receipt := range receipts {
+			if receipt.UserID != task.UserId || receipt.ChannelID != task.ChannelId {
+				return errors.New("task accounting receipt ownership mismatch")
+			}
+			usedQuota += receipt.Quota
+			requestCount += receipt.RequestCount
+		}
 		result := tx.Model(&User{}).Where("id = ?", task.UserId).Update("quota", gorm.Expr("quota + ?", obligation.Quota))
 		if result.Error != nil {
 			return result.Error
@@ -164,10 +180,13 @@ func ExecuteWalletTaskRefund(refundID string) error {
 				return err
 			}
 		}
-		if err := tx.Model(&User{}).Where("id = ?", task.UserId).Update("used_quota", gorm.Expr("used_quota - ?", obligation.Quota)).Error; err != nil {
+		if err := tx.Model(&User{}).Where("id = ?", task.UserId).Updates(map[string]any{
+			"used_quota":    gorm.Expr("used_quota - ?", usedQuota),
+			"request_count": gorm.Expr("request_count - ?", requestCount),
+		}).Error; err != nil {
 			return err
 		}
-		if err := tx.Model(&Channel{}).Where("id = ?", task.ChannelId).Update("used_quota", gorm.Expr("used_quota - ?", obligation.Quota)).Error; err != nil {
+		if err := tx.Model(&Channel{}).Where("id = ?", task.ChannelId).Update("used_quota", gorm.Expr("used_quota - ?", usedQuota)).Error; err != nil {
 			return err
 		}
 		if err := tx.Model(&Task{}).Where("id = ?", task.ID).Update("quota", 0).Error; err != nil {
