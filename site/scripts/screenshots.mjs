@@ -165,7 +165,8 @@ async function playground() {
     ['cut', ['你好', '连接中断，回复可能不完整。', CHARGE], [], true],
     ['errorFirst', ['请求失败：Concurrency limit exceeded for <b>user</b>'], ['计费', '不完整', '没有返回文字'], true],
     ['errorAfterText', ['你好', '回复中断，内容不完整。', '请求失败：upstream stream disconnected', CHARGE], [], true],
-    ['noBalance', ['余额不足，充值请联系开发者 微信：'], ['计费', '不完整', '没有返回文字', '中断'], false],
+    ['reset', ['你好', '回复中断，内容不完整。', '请求失败：网络连接失败', CHARGE], [], true],
+    ['noBalance', ['余额不足或额度暂时不够，请稍后再试。仍不行时，充值请联系开发者 微信：'], ['计费', '不完整', '没有返回文字', '中断'], false],
   ]
   for (const [failure, shown, absent, retry] of failures) {
     server.state.failure = failure
@@ -183,6 +184,8 @@ async function playground() {
   await page.waitForTimeout(1500)
   assert.equal(sent(), before + failures.length, 'a failed message was sent again')
   server.state.failure = null
+  // Chrome logs the broken connection of the 'reset' case.
+  problems.splice(0, problems.length, ...problems.filter((problem) => !problem.includes('ERR_INCOMPLETE_CHUNKED_ENCODING')))
 
   await choose(second)
   const switched = await heap(page)

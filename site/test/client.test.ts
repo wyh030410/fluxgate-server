@@ -235,7 +235,7 @@ test('an error before any text is an error, not an empty reply', async () => {
   stream(PING, 'data: {"type":"error","error":{"type":"rate_limit_error","code":"gateway_concurrency_limit","message":"Concurrency limit exceeded for user, please retry later"}}\n\n')
   assert.deepEqual(await failedChat(), { text: '', message: 'Concurrency limit exceeded for user, please retry later', noBalance: false })
   // An upstream account without money and other billing refusals are not the user's balance.
-  for (const [type, message] of [['upstream_error', 'Upstream payment required: insufficient balance or billing issue'], ['billing_error', 'Billing error']]) {
+  for (const [type, message] of [['upstream_error', 'Upstream payment required: insufficient balance or billing issue'], ['upstream_error', 'insufficient balance'], ['billing_error', 'Billing error']]) {
     stream(PING, JSON.stringify({ error: { message, type } }))
     assert.deepEqual(await failedChat(), { text: '', message, noBalance: false })
   }
@@ -245,4 +245,34 @@ test('an error after some text keeps that text', async () => {
   // gateway_forward_compat_stream.go, writeAnthropicCompatCCStreamFailure
   stream(PING, delta('一半'), 'data: {"error":{"message":"upstream stream disconnected: unexpected EOF","type":"stream_read_error"}}\n\n')
   assert.deepEqual(await failedChat(), { text: '一半', message: 'upstream stream disconnected: unexpected EOF', noBalance: false })
+})
+
+test('data that is not an object is skipped', async () => {
+  stream('data: null\n\ndata: 1\n\ndata: "s"\n\ndata: []\n\n', delta('好', 'stop'), 'data: null\n\ndata: [DONE]\n\n')
+  assert.deepEqual(await chat(), { text: '好', end: 'done' })
+})
+
+test('a line that never ends is an error, and the download stops', async () => {
+  const part = new TextEncoder().encode('x'.repeat(64 * 1024))
+  let sent = 0
+  let cancelled = false
+  const endless = (start: string) =>
+    serve(() => new Response(new ReadableStream({
+      start: (controller) => controller.enqueue(new TextEncoder().encode(start)),
+      pull(controller) {
+        // Stops by itself, so a missing limit fails the test instead of hanging it.
+        if (++sent > 100) controller.close()
+        else controller.enqueue(part)
+      },
+      cancel: () => void (cancelled = true),
+    })))
+  endless(`${delta('一半')}data: `)
+  assert.deepEqual(await failedChat(), { text: '一半', message: '回复数据异常', noBalance: false })
+  assert.ok(sent < 30, `${sent} parts were read`)
+  await new Promise((resolve) => setTimeout(resolve))
+  assert.ok(cancelled)
+  // A long line that does end is still read.
+  const long = '好'.repeat(500_000)
+  stream(delta(long).slice(0, 1000), delta(long).slice(1000), delta('', 'stop'))
+  assert.deepEqual(await chat(), { text: long, end: 'done' })
 })
