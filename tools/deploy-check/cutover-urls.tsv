@@ -11,6 +11,9 @@ GET	/models.html	200	-	hdr:^content-security-policy:.*default-src 'none'	site CS
 GET	/models.html	200	-	hdr:^x-content-type-options: *nosniff	nosniff on every page (B1)
 GET	/docs.html	200	-	hdr:^content-security-policy:.*default-src 'none'	site CSP on every page (B1)
 GET	/docs.html	200	-	hdr:^x-content-type-options: *nosniff	nosniff on every page (B1)
+GET	/playground.html	200	-	hdr:^content-security-policy:.*default-src 'none'	site CSP on every page (B1)
+GET	/playground.html	200	-	hdr:^x-content-type-options: *nosniff	nosniff on every page (B1)
+GET	/playground.html	200	-	Fluxgate	playground page served statically (PR #48), not the SPA
 GET	/download/Fluxgate-Setup-latest-x64.exe	200	-	-	static download
 GET	/pricing	302	-	-	legacy redirect -> /models.html
 GET	/console	302	sub2api	-	legacy console -> /dashboard

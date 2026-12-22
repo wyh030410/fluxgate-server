@@ -1,4 +1,4 @@
-# Server body shared by the QA fronts (front.conf, front-playground.conf).
+# Server body of the QA front (front.conf).
 access_log /var/log/nginx/fg-access.log fg_noquery;   # real file (the image links access.log to stdout)
 error_log /var/log/nginx/fg-error.log warn;
 client_max_body_size 100m;

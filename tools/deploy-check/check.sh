@@ -30,7 +30,7 @@ fi
 
 echo "== compose: deploy/sub2api (fresh stack, PLAN.md)"
 NS="$ROOT/deploy/sub2api"
-nsimg=$(sed -n 's/^SUB2API_IMAGE=//p' "$NS/.env.example")
+nsimg=$(sed -n 's/^SUB2API_IMAGE=//p' "$NS/.env.example" | tr -d '\r')
 nsdummy="SUB2API_IMAGE=$nsimg PG_SUPERUSER_PASSWORD=x APP_DB_PASSWORD=x REDIS_PASSWORD=x JWT_SECRET=x TOTP_ENCRYPTION_KEY=x ADMIN_EMAIL=a@example.test ADMIN_PASSWORD=x UPSTREAM_HOSTS=api.anthropic.com"
 nsr=$(env $nsdummy docker compose --env-file /dev/null --project-directory "$NS" -f "$NS/compose.yml" config 2>&1) || { echo "fresh compose does not render: $nsr" >&2; exit 1; }
 for v in SUB2API_IMAGE PG_SUPERUSER_PASSWORD APP_DB_PASSWORD REDIS_PASSWORD JWT_SECRET TOTP_ENCRYPTION_KEY ADMIN_PASSWORD; do
@@ -145,7 +145,7 @@ grep -Eqi '^[^#]*add_header[[:space:]]+Content-Security-Policy' "$CUT/nginx/flux
 SH="$CUT/nginx/fluxgate-site-headers.conf"
 grep -q "^add_header Content-Security-Policy \"default-src 'none'; script-src 'self';.*frame-ancestors 'none'; base-uri 'none'\" always;" "$SH" || bad "fluxgate-site-headers.conf: site CSP missing or changed"
 grep -q '^add_header X-Content-Type-Options "nosniff" always;' "$SH" || bad "fluxgate-site-headers.conf: nosniff missing"
-for f in "$CUT/nginx/fluxgate-static.conf" "$CUT/nginx/fluxgate-sub2api.conf" "$CUT/nginx/fluxgate-maintenance.conf" "$ROOT/deploy/sub2api/qa/front-server.inc" "$ROOT/deploy/sub2api/qa/front-playground.conf"; do
+for f in "$CUT/nginx/fluxgate-static.conf" "$CUT/nginx/fluxgate-sub2api.conf" "$CUT/nginx/fluxgate-maintenance.conf" "$ROOT/deploy/sub2api/qa/front-server.inc"; do
   out=$(awk '
     function flush() { if (html && !inc) print "location without the site headers snippet: " hdr; inloc=0 }
     { line=$0; sub(/#.*/, "", line) }
@@ -164,7 +164,7 @@ for m in sub2api maintenance; do
   # SITE-DEPLOY.md:69: a location with its own add_header loses the server-level X-Fluxgate-Mode.
   grep -A5 'location = / {' "$CUT/nginx/fluxgate-$m.conf" | grep -q "add_header X-Fluxgate-Mode \"$m\" always;" || bad "fluxgate-$m.conf: location = / must repeat X-Fluxgate-Mode $m"
 done
-for p in / /home.html /models.html /docs.html; do
+for p in / /home.html /models.html /docs.html /playground.html; do
   grep -q "^GET	$p	200	-	hdr:^content-security-policy:.*default-src 'none'" "$ROOT/tools/deploy-check/cutover-urls.tsv" || bad "cutover-urls.tsv: no CSP row for $p (B1)"
   grep -qF "GET	$p	200	-	hdr:^x-content-type-options: *nosniff	" "$ROOT/tools/deploy-check/cutover-urls.tsv" || bad "cutover-urls.tsv: no nosniff row for $p (B1)"
 done
@@ -173,12 +173,11 @@ grep -q "^GET	/site/[^	]*	200	-	hdr:^x-content-type-options: \\*nosniff	" "$ROOT
 grep -A3 'location \^~ /api/v1/keys {' "$CUT/nginx/fluxgate-sub2api.conf" | grep -q 'add_header Cache-Control "no-store" always;' || bad "fluxgate-sub2api.conf: /api/v1/keys without Cache-Control no-store"
 grep -A4 'location \^~ /api/v1/keys {' "$CUT/nginx/fluxgate-sub2api.conf" | grep -q 'add_header X-Fluxgate-Mode "sub2api" always;' || bad "fluxgate-sub2api.conf: /api/v1/keys must repeat X-Fluxgate-Mode"
 grep -qF "GET	/api/v1/keys	401	sub2api	hdr:^cache-control: *no-store	" "$ROOT/tools/deploy-check/cutover-urls.tsv" || bad "cutover-urls.tsv: no no-store row for /api/v1/keys"
-# Playground (PR #48) is a separate optional step: its URL rows live in playground-urls.tsv and
-# are run only once that step is enabled; /playground.html must carry the site CSP and nosniff.
-PU="$ROOT/tools/deploy-check/playground-urls.tsv"
-grep -qF "GET	/playground.html	200	-	hdr:^content-security-policy:.*default-src 'none'	" "$PU" || bad "playground-urls.tsv: no CSP row for /playground.html (B1)"
-grep -qF "GET	/playground.html	200	-	hdr:^x-content-type-options: *nosniff	" "$PU" || bad "playground-urls.tsv: no nosniff row for /playground.html (B1)"
-awk -F'\t' '!/^#/ && NF && NF!=6 {e=1} END{exit e}' "$PU" || bad "playground-urls.tsv malformed"
+# The playground streams /v1/chat/completions: every /v1/ location proxies through the snippet,
+# which turns response buffering off.
+grep -q '^proxy_buffering off;' "$CUT/nginx/fluxgate-sub2api-proxy.conf" || bad "fluxgate-sub2api-proxy.conf: proxy_buffering off missing (playground streaming)"
+grep -A2 'location \^~ /v1/ {' "$CUT/nginx/fluxgate-sub2api.conf" | grep -q 'include snippets/fluxgate-sub2api-proxy.conf;' || bad "fluxgate-sub2api.conf: /v1/ must use the proxy snippet (unbuffered)"
+grep -q 'location ~ \^/(models|home|docs|playground)\\.html\$ {' "$CUT/nginx/fluxgate-static.conf" || bad "fluxgate-static.conf: playground.html must be a site page (PR #48)"
 # L9: the URL table covers the admin host.
 [ "$(grep -c '	admin:/' "$ROOT/tools/deploy-check/cutover-urls.tsv")" -ge 30 ] || bad "cutover-urls.tsv: admin host rows missing"
 # I1c: during the freeze the desktop API (/api/v1/) is a retryable 503, not 404.

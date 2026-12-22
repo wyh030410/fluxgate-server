@@ -1,6 +1,6 @@
 # sub2api 全新部署方案
 
-状态：2026-12-22，方案和隔离 QA 栈已就绪，生产未动。命令都在 [RUNBOOK.md](RUNBOOK.md)。
+状态：2026-12-22，方案和隔离 QA 栈已就绪，生产未动。官网和操练场从 main 560ff4b 构建。命令都在 [RUNBOOK.md](RUNBOOK.md)。
 
 **结论**：在生产机上新建一个 sub2api 栈，用上游官方镜像，不改代码。不把 S-old 提升为唯一网关（理由见 §7）。不做反向追平，也不导入老用户（可选，见 §10）。上线前有两个阻点：余额可能扣成负数，以及售价需要业主确认（§12）。所有管理后台操作都要等业主本人先在后台接受管理员合规承诺（§13）。
 
@@ -97,7 +97,7 @@ S-old 残留清理清单（恢复副本只读核对的结果）。原则是能�
 
 ## 9. 切换时会坏的东西
 
-- 官网：旧的 `/api/pricing`、`/api/status`、fg-auth、gate、fg-nav 都不存在了。新官网（PR #46）改用 sub2api 原生接口，要和新栈同时上线。
+- 官网：旧的 `/api/pricing`、`/api/status`、fg-auth、gate、fg-nav 都不存在了。新官网（main 上的 `site/`）改用 sub2api 原生接口，要和新栈同时上线。
 - 登录：new-api 的会话和 OAuth（`/oauth/*`、`/sign-in`）失效，用户需要在 sub2api 重新注册。Google 回调改为 `/api/v1/auth/oauth/google/callback`，需要在 Google 控制台登记。
 - 桌面客户端：14 个旧桌面接口不存在。旧客户端每 60 秒重试一次，会一直失败，新客户端必须在切换当天发布。
 - 客户的 key：不导入时，所有 new-api key 立即失效（9 位客户有启用中的 key）。余额也不会带过来（3 位客户有正余额，没有充值记录）。
@@ -168,16 +168,18 @@ S-old 残留清理清单（恢复副本只读核对的结果）。原则是能�
 
 ## 15. 官网与操练场
 
-- 官网为 PR #46，在 **69968f9** 构建（Node 24，15/15 测试通过）。它是唯一的公开站，产物上传到 `/var/www/fluxgate/`。合并要等业主同意。
+- 官网（PR #46）和操练场（PR #48）都已通过安全复核并合入 main。生产和隔离栈都从 **main 560ff4b** 构建（Node 24，21/21 测试通过），产物上传到 `/var/www/fluxgate/`。web 还有一个上线前的后续 PR，合入后改用它在 main 上的提交，重新构建并重跑下面的检查。
 - 安全响应头（安全复核 B1）：
   - CSP、Referrer-Policy 和 nosniff 放在共用 snippet `nginx/fluxgate-site-headers.conf` 里；
-  - `= /`、各个 `.html` 页面和 `/site/` 都 include 它，`= /` 还要另写一次 `X-Fluxgate-Mode`；
+  - `= /`、各页面（home、models、docs、playground）和 `/site/` 都 include 它，`= /` 还要另写一次 `X-Fluxgate-Mode`；
   - deploy-check 会静态检查所有返回 HTML 的 location，也检查路由表里每个页面的响应头。
 - **B1 修好并验证之前，`/` 不得切到新站。**
-- 隔离验证结果：
-  - 在 18091 上用 `curl -sI` 检查：`/`、`/home.html`、`/models.html`、`/docs.html` 和 `/site/` 资源都带完整 CSP 和 nosniff；
-  - headless Chrome 检查：CSP 违规 0、页面错误 0，也没有外部请求。控制台里唯一的报错是模型广场返回 404，因为广场还没开启。
-- 操练场为 PR #48，在 **c68320a** 构建（21/21 通过）。它是**单独、可选**的一步，不阻塞官网上线，安全复核 PR #48 通过后才上线。上线方法：把 `playground` 加进页面的正则。`/v1/` 已经在共用代理里关闭了 `proxy_buffering`。隔离栈上它单独在 18092，可以随时拿掉。
+- 隔离验证结果（main 560ff4b 的构建）：
+  - 本分支的生产 nginx 文件（`fluxgate-sub2api.conf` 和 `pool.hardened.conf`）在真实 nginx 上运行，前面是 0.2.31 的隔离栈，用自签证书。切换路由表 172 个 URL 全部通过。
+  - `curl -sI` 检查：`/`、`/home.html`、`/models.html`、`/docs.html`、`/playground.html` 和 `/site/` 资源都带完整 CSP 和 nosniff；`/` 带 `X-Fluxgate-Mode: sub2api`；`/api/v1/keys` 带 `Cache-Control: no-store`；http 返回 301。
+  - QA 前端 18091 使用同样的 snippet。headless Chrome 检查：CSP 违规 0、页面错误 0，也没有外部请求。控制台里唯一的报错是模型广场返回 404，因为广场还没开启。
+- 操练场是上线的一部分：`playground` 在页面正则里，带同样的响应头，deploy-check 断言它的 CSP。`/v1/chat/completions` 经过共用代理 snippet，响应缓冲已关闭（`proxy_buffering off`），deploy-check 也会检查这一点。
+- `/api/v1/keys` 的响应加了 `Cache-Control: no-store`（安全建议的改进项）。sub2api 在这里本来不发 Cache-Control，它自己的安全头照常透传。
 - **Airwallex（隐私和安全项）**：
   - 上游控制台把 `@airwallex/components-sdk` 打进了每个页面都会加载的 `vendor-misc` chunk，SDK 一加载就插入两个外部脚本：`static.airwallex.com/…/sdk-controller` 和 `checkout.airwallex.com/…/elements.bundle.min.js`。即使关闭支付也会加载，没有设置项能关掉。
   - 不改代码的拦截办法：nginx 在控制台响应上再加一条 CSP，`script-src 'self' 'unsafe-inline'; frame-src 'self'`。浏览器同时执行两条策略，nonce 脚本仍然能运行（第二条里的 `'unsafe-inline'` 放行它），外部脚本则被拦。
@@ -226,12 +228,11 @@ S-old 残留清理清单（恢复副本只读核对的结果）。原则是能�
 | 1 | 业主在新后台接受合规承诺，完成 §14 的配置 | 业主本人 |
 | 2 | 跑余额测试和计费核对（隔离栈），以及 §17 的切换前检查 | 1 |
 | 3 | **26 次真实上游调用检查**（§11），全部通过 | 1、2 |
-| 4 | 官网 PR #46：合并，构建，上传 | B1 已验证，业主同意 |
+| 4 | 官网和操练场：从 main 构建并上传（web 的后续 PR 合入后用它的提交） | B1 已在真实 nginx 上验证 |
 | 5 | 网关配置（nginx 站点文件和 snippet，`nginx -t`） | 4 |
 | 6 | 发布桌面新版本，并更新官网的下载信息 | 和步骤 4 同时上线 |
 | 7 | DNS/nginx 切流量 | 3 通过；**阶段 4，等通知** |
 | 8 | 停止 new-api 和 S-old，保留 14 天，之后按 §8 停用 | 业主确认 |
-| 可选 | 操练场 PR #48 | 安全复核通过 |
 
 ## 19. 业主选择项
 
@@ -252,5 +253,6 @@ S-old 残留清理清单（恢复副本只读核对的结果）。原则是能�
 ## 20. deploy/sub2api-cutover 目录
 
 - 这个目录里的 nginx 文件**继续使用**：新栈和旧方案的 T 一样在 127.0.0.1:18090。§15 和 §17 的要求就是在这些文件里实现的，由 deploy-check 检查。
+- `deploy/nginx/*` 记录的是当前线上的 new-api 站点，也是回退目标，切换前不改。它们和 `ROUTES.md`、`BASELINE.md`、`baseline/live-files.sha256` 中关于旧站的记录，都随 new-api 一起下线。
 - 旧切换方案的脚本（反向追平、handover、对账）和 `target/` 不再使用，作为历史保留；在本目录 README 加一条指向本文的说明。
 - 是否删除，要业主确认，在以后单独的 PR 里做。本次不删除任何内容。

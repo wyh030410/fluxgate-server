@@ -1,5 +1,7 @@
 # 旧网址路由归属表（new-api → sub2api T 单网关）
 
+> 2026-12-22：静态站一行（第 1–3 行）已被新官网取代，见 `docs/SITE-DEPLOY.md` 和 `deploy/sub2api/PLAN.md` §15。现在的路由以 `tools/deploy-check/cutover-urls.tsv` 为准。
+
 - 现网列取自阶段 1 的只读核对（2026-12-21，`/etc/nginx/sites-enabled/{fluxgate,pool}` 与 `src/new-api/router/*.go`；生产镜像 new-api `usage-costs-843cd08-no11`，sub2api `0.2.26 / 9494105`，仓库源码 `src/sub2api` 也是 0.2.26（提交 `9494105`；只有 VERSION 文件写 0.2.25），见 [BASELINE.md](BASELINE.md) 版本四元组）。
 - 「切流后」一列是候选配置 [`nginx/fluxgate-sub2api.conf`](nginx/fluxgate-sub2api.conf) 的行为，反代目标是新实例 T（`127.0.0.1:18090`，README §10）。**它记录的是候选，不是现网**。
 - **47/47 只是「路由演练通过（契约未验）」**：隔离演练里 `tools/deploy-check/cutover-urls.tsv` 逐条断言了状态码、模式头和关键字，证明 nginx 把每个旧网址送到了表里写的承接方；它**不证明**承接方的接口契约、字段和功能等价。契约是否成立看下面的「契约待验」「联调缺口」和 §5 复验矩阵，单独出证据。
