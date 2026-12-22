@@ -113,3 +113,34 @@ func TestCommitTerminalTaskWithRefundObligationRollsBackAndHasOneWinner(t *testi
 	require.NoError(t, db.Model(&TaskRefundObligation{}).Count(&count).Error)
 	require.Equal(t, int64(1), count)
 }
+
+func TestExecuteWalletTaskRefundMissingUserRollsBack(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "missing-user.db")
+	db, err := gorm.Open(sqlite.Open(path), &gorm.Config{})
+	require.NoError(t, err)
+	primarySQL, err := db.DB()
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&Task{}, &TaskRefundObligation{}, &TaskRefundLogOutbox{}, &User{}, &Token{}, &Channel{}))
+	old := DB
+	DB = db
+	t.Cleanup(func() { DB = old; _ = primarySQL.Close() })
+	task := &Task{TaskID: "missing-wallet-user", UserId: 404, Quota: 125000, Status: TaskStatusFailure}
+	require.NoError(t, db.Create(task).Error)
+	require.NoError(t, db.Create(&TaskRefundObligation{RefundID: "refund:missing-user", TaskID: task.ID, Quota: 125000, Reason: "timeout", State: "pending"}).Error)
+	err = ExecuteWalletTaskRefund("refund:missing-user")
+	require.EqualError(t, err, "refund wallet user not found")
+	other, err := gorm.Open(sqlite.Open(path), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, err := other.DB()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = sqlDB.Close() })
+	var persisted Task
+	var obligation TaskRefundObligation
+	var outbox int64
+	require.NoError(t, other.First(&persisted, task.ID).Error)
+	require.NoError(t, other.Where("refund_id = ?", "refund:missing-user").First(&obligation).Error)
+	require.NoError(t, other.Model(&TaskRefundLogOutbox{}).Count(&outbox).Error)
+	require.Equal(t, 125000, persisted.Quota)
+	require.Equal(t, "pending", obligation.State)
+	require.Zero(t, outbox)
+}
