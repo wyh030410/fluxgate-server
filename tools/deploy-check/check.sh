@@ -233,10 +233,11 @@ grep -q '倍率 1，' "$ROOT/deploy/sub2api/PLAN.md" && bad "PLAN: the productio
 # never accepts the commitment, never manages keys, never writes the database
 AC="$ROOT/deploy/sub2api/ops/admin-config.sh"
 grep -Eiq 'admin-api-key|psql|docker' "$AC" && bad "admin-config.sh: must not manage admin keys or touch the database"
-# no ops script may call the accept endpoint (case-insensitive; ops/test only names it as the
-# forbidden pattern it checks for)
-acc=$(grep -rliE 'compliance/+accept' "$ROOT/deploy/sub2api/ops" --exclude-dir=test || true)
-[ -z "$acc" ] || bad "ops scripts must never call the compliance accept endpoint: $acc"
+# no ops script may call the accept endpoint: outside admin-config.sh (whose only compliance call
+# is the GET below) and its test, no file under ops/ may even contain the word, case-insensitive.
+# That also catches a path built from variables or an encoded accept.
+acc=$(cd "$ROOT/deploy/sub2api/ops" && grep -rliE 'compliance' . | grep -vxE '\./admin-config\.sh|\./test/admin-config-test\.sh' || true)
+[ -z "$acc" ] || bad "ops: only admin-config.sh and its test may mention compliance (never the accept endpoint): $acc"
 [ "$(grep -o 'api [A-Z]* /api/v1/admin/compliance[^ "]*' "$AC")" = "api GET /api/v1/admin/compliance" ] || bad "admin-config.sh: the only compliance call is the GET status check"
 grep -Eq 'POST /api/v1/admin/accounts|DELETE ' "$AC" && bad "admin-config.sh: must not create or delete accounts or delete anything"
 grep -q 'x-api-key: %s.*head -1 "\$KEYF"' "$AC" && grep -q -- '-K -' "$AC" || bad "admin-config.sh: the key must go through a curl config on stdin"
