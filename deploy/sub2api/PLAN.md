@@ -270,7 +270,7 @@ S-old 残留清理清单（恢复副本只读核对的结果）。原则是能�
   - **控制台的第二条 CSP（强制）**：nginx 在控制台的 `location /` 上加第二条 CSP：`script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; frame-src 'self'; connect-src 'self' wss://fluxgate.tech; img-src 'self' data: blob:; font-src 'self' data: https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`。sub2api 自己的 nonce CSP 保留不动（它仍列着 Airwallex 等第三方域名），浏览器两条都执行，所以第三方脚本一律被拒。
     - 每次打开控制台页面，浏览器都会拒绝这两个 SDK 脚本。两条 CSP 都没有 `report-uri` 或 `report-to`（上游源码里也没有），拒绝只显示在浏览器自己的控制台里，不会发到 nginx 或应用，不会刷日志或告警。
     - 模拟测试（WSL 生产 nginx，用户登录，第三方请求一律中止）：拦下的只有这两个脚本，`/login`、`/dashboard`、`/keys`、`/usage`、`/model-plaza`、`/available-channels`、`/profile` 页面文字正常（`reports\csp2-enforce-user.json`；不加 CSP 的对照组 `csp2-none-user.json`）。`/dashboard` 文字数在对照组里也会变（数据加载时机），与 CSP 无关。QA 窗口结束后，在隔离栈上按支付关闭时用户能到的全部页面（含充值、订阅、订单和“联系开发者”提示）再测一遍：不白屏、导航不失效、没有一直加载的页面。
-    - 管理后台不经过公网主机（公网主机上 `/api/v1/admin/` 是 404，管理域名一律 403）。管理员走 SSH 隧道到主机上只听 `127.0.0.1:18092` 的 nginx 入口（安全复核 29dff0a 第 1 项），它加同一条第二 CSP，只有 `connect-src` 换成 `ws://127.0.0.1:18092`、`img-src` 加上 `https://fluxgate.tech`（站点 logo 设置是公网主机上的绝对地址），所以管理页面同样拦下第三方脚本。直连端口 18090 只给健康检查和运维脚本用。
+    - 管理后台不经过公网主机（公网主机上 `/api/v1/admin/` 是 404，管理域名一律 403）。管理员走 SSH 隧道到主机上只听 `127.0.0.1:18092` 的 nginx 入口（安全复核 29dff0a 第 1 项；单独的站点文件 `fluxgate-admin-tunnel.conf`，§18 第 0 步随 RUNBOOK §1 启用，所以第 1 步就能用，不等切站，安全复核 4600c35），它加同一条第二 CSP，只有 `connect-src` 换成 `ws://127.0.0.1:18092`、`img-src` 加上 `https://fluxgate.tech`（站点 logo 设置是公网主机上的绝对地址），所以管理页面同样拦下第三方脚本。直连端口 18090 只给健康检查和运维脚本用。
     - **开启在线支付或验证码之前，先改这条 CSP**（加上它们的域名，`connect-src` 目前只有本站）；每次升级 sub2api 之后重跑控制台 CSP 检查（RUNBOOK §5）。deploy-check 按整行断言这条 CSP，`compat-check.sh` 断言它里面没有 airwallex，管理域名上没有它，也不隐藏 sub2api 自己的 CSP。
 
 ## 16. 桌面客户端
@@ -395,7 +395,7 @@ S-old 残留清理清单（恢复副本只读核对的结果）。原则是能�
 | 桌面 | 只保存 key（粘贴） |
 | 每次请求的用量 | 在网页 `/usage` 查看 |
 | Airwallex | coco 先定为不拦截，后来 coco 改为拦截：nginx 第二条 CSP 拦下，不改上游前端（§15） |
-| 两步验证 | 首发关闭（`totp_enabled` 和 `step_up_enabled` 都是 false），原因见 §14 第 16 项 |
+| 两步验证 | 首发关闭（`totp_enabled` 和 `step_up_enabled` 都是 false），原因见 §14 第 16 项。经过：2026-12-22 coco 先决定两步验证作为用户可选项开启，前提是用户自助恢复和管理员被锁后的恢复都经过测试；同一天稍后 coco 撤回了这个决定，改为首发关闭，因为源码审查发现 sub2api 0.2.31 没有恢复码，也没有管理员重置。后一个决定取代前一个。已在群里告知业主，业主没有反对；这不是业主的决定 |
 | 应用内工具下载 | 首发不提供（§16） |
 | 安装包签名 | 不签名，和以前一样（§16，RUNBOOK §10） |
 

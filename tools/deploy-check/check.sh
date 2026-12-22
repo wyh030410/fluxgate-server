@@ -200,9 +200,20 @@ csp2_line='add_header Content-Security-Policy "script-src '\''self'\'' '\''unsaf
 # second CSP with connect-src for that origin and the public host in img-src (absolute logo URL). The runtime test below checks both CSPs through it.
 csp2_tunnel=$(printf '%s' "$csp2_line" | sed "s|connect-src 'self' wss://fluxgate.tech; img-src 'self' data: blob:;|connect-src 'self' ws://127.0.0.1:18092; img-src 'self' data: blob: https://fluxgate.tech;|")
 [ "$csp2_tunnel" != "$csp2_line" ] || bad "deploy-check: cannot derive the tunnel CSP"
-[ "$(grep -cxF "        $csp2_tunnel" "$CUT/nginx/fluxgate-sub2api.conf")" = 1 ] || bad "fluxgate-sub2api.conf: admin tunnel CSP missing or changed"
-[ "$(grep -E '^[^#]*listen[^;]*18092' "$CUT/nginx/fluxgate-sub2api.conf")" = "    listen 127.0.0.1:18092;" ] || bad "fluxgate-sub2api.conf: admin tunnel must listen on exactly 127.0.0.1:18092"
-for f in "$CUT"/nginx/*; do [ "${f##*/}" = fluxgate-sub2api.conf ] || ! grep -Eq '^[^#]*listen[^;]*18092' "$f" || bad "$f: only fluxgate-sub2api.conf may listen on 18092"; done
+# Its own site file (security review of 4600c35), enabled at RUNBOOK section 1, so it is up from
+# PLAN section 18 step 1, before the public site switches; the runtime tests below start it next to a
+# stand-in for the live site (before the switch) and next to fluxgate-sub2api.conf (after).
+AT="$CUT/nginx/fluxgate-admin-tunnel.conf"
+[ "$(grep -cxF "        $csp2_tunnel" "$AT")" = 1 ] || bad "fluxgate-admin-tunnel.conf: admin tunnel CSP missing or changed"
+[ "$(grep -E '^[^#]*listen' "$AT")" = "    listen 127.0.0.1:18092;" ] || bad "fluxgate-admin-tunnel.conf: must listen on exactly 127.0.0.1:18092 and nothing else"
+for f in "$CUT"/nginx/*; do [ "$f" = "$AT" ] || ! grep -Eq '^[^#]*listen[^;]*18092' "$f" || bad "$f: only fluxgate-admin-tunnel.conf may listen on 18092"; done
+grep -q '^    include snippets/fluxgate-no-cred-query.conf;' "$AT" || bad "fluxgate-admin-tunnel.conf: server-level include of fluxgate-no-cred-query.conf missing"
+grep -Eq '^[^#]*connection_upgrade' "$AT" && bad "fluxgate-admin-tunnel.conf: must not use connection_upgrade (only the public site files define it)"
+# the written-out proxy settings equal the shared proxy snippet (with the tunnel's own upgrade map)
+sed '/^#/d; /^$/d; s/\$connection_upgrade/$fg_tunnel_connection/; s/^/        /' "$CUT/nginx/fluxgate-sub2api-proxy.conf" > "$WORK/tunnel-proxy.want"
+awk '/^        proxy_/' "$AT" | grep -v proxy_hide_header > "$WORK/tunnel-proxy.got"
+cmp -s "$WORK/tunnel-proxy.want" "$WORK/tunnel-proxy.got" || bad "fluxgate-admin-tunnel.conf: proxy settings differ from fluxgate-sub2api-proxy.conf"
+grep -q 'sites-enabled/fluxgate-admin-tunnel' "$ROOT/deploy/sub2api/RUNBOOK.md" || bad "RUNBOOK section 1 must enable fluxgate-admin-tunnel.conf"
 grep -q 'ssh -N -L 18092:127.0.0.1:18092 fluxgate' "$ROOT/deploy/sub2api/OWNER-GUIDE.md" || bad "OWNER-GUIDE A: the tunnel must target the CSP listener 18092"
 grep -q 'ssh -N -L 18090:' "$ROOT/deploy/sub2api/OWNER-GUIDE.md" "$ROOT/deploy/sub2api/RUNBOOK.md" && bad "OWNER-GUIDE/RUNBOOK: the admin tunnel still targets 18090 (no second CSP)"
 grep -Eqi '^[^#]*proxy_hide_header[[:space:]]+Content-Security-Policy' "$CUT/nginx/fluxgate-sub2api.conf" "$PH" && bad "nginx hides sub2api's own CSP"
@@ -294,6 +305,7 @@ for site in fluxgate-sub2api.conf fluxgate-maintenance.conf; do
       -v "$CUT/nginx/fluxgate-limits.conf:/etc/nginx/conf.d/00-fluxgate-limits.conf:ro" \
       -v "$CUT/nginx/$site:/etc/nginx/conf.d/fluxgate.conf:ro" \
       -v "$CUT/nginx/$pool:/etc/nginx/conf.d/pool.conf:ro" \
+      -v "$CUT/nginx/fluxgate-admin-tunnel.conf:/etc/nginx/conf.d/fluxgate-admin-tunnel.conf:ro" \
       -v "$CUT/nginx/fluxgate-static.conf:/etc/nginx/snippets/fluxgate-static.conf:ro" \
       -v "$CUT/nginx/fluxgate-site-headers.conf:/etc/nginx/snippets/fluxgate-site-headers.conf:ro" \
       -v "$CUT/nginx/fluxgate-retired.conf:/etc/nginx/snippets/fluxgate-retired.conf:ro" \
@@ -310,6 +322,7 @@ grep -q '^ *include snippets/fluxgate-admin-allow.conf;' "$WORK/pool.allow.conf"
 docker run --rm \
   -v "$CUT/nginx/fluxgate-limits.conf:/etc/nginx/conf.d/00-fluxgate-limits.conf:ro" \
   -v "$WORK/pool.allow.conf:/etc/nginx/conf.d/pool.conf:ro" \
+  -v "$CUT/nginx/fluxgate-admin-tunnel.conf:/etc/nginx/conf.d/fluxgate-admin-tunnel.conf:ro" \
   -v "$CUT/nginx/fluxgate-sub2api.conf:/etc/nginx/conf.d/fluxgate.conf:ro" \
   -v "$CUT/nginx/fluxgate-static.conf:/etc/nginx/snippets/fluxgate-static.conf:ro" \
   -v "$CUT/nginx/fluxgate-site-headers.conf:/etc/nginx/snippets/fluxgate-site-headers.conf:ro" \
@@ -383,6 +396,7 @@ cc=$(docker run -d -p 127.0.0.1::443 \
   -v "$CW/stub/zz-stub-upstream.conf:/etc/nginx/conf.d/zz-stub-upstream.conf:ro" \
   -v "$CUT/nginx/fluxgate-limits.conf:/etc/nginx/conf.d/00-fluxgate-limits.conf:ro" \
   -v "$CUT/nginx/fluxgate-sub2api.conf:/etc/nginx/conf.d/fluxgate.conf:ro" \
+  -v "$CUT/nginx/fluxgate-admin-tunnel.conf:/etc/nginx/conf.d/fluxgate-admin-tunnel.conf:ro" \
   -v "$CUT/nginx/fluxgate-static.conf:/etc/nginx/snippets/fluxgate-static.conf:ro" \
   -v "$CUT/nginx/fluxgate-site-headers.conf:/etc/nginx/snippets/fluxgate-site-headers.conf:ro" \
   -v "$CUT/nginx/fluxgate-retired.conf:/etc/nginx/snippets/fluxgate-retired.conf:ro" \
@@ -394,16 +408,44 @@ sleep 2; ccport=$(docker port "$cc" 443/tcp | head -1 | sed 's/.*://')
 ccrc=0; LOGIN_LIMIT_TEST=1 NGINX_LOGS_CMD="docker logs $cc" FORCE_502_PATH=/api/v1/fg-force-502 FIFO_PATH=/download/fg-test-fifo sh "$ROOT/tools/deploy-check/compat-check.sh" https://fluxgate.tech -k --connect-to "fluxgate.tech:443:127.0.0.1:$ccport" || ccrc=1
 docker logs "$cc" 2>&1 | grep -q 'QA4-CANARY' && { echo "error log recorded a refused credential query" >&2; ccrc=1; }
 # admin tunnel listener, from inside the container (it listens on the container's loopback only)
-for p in /login /admin/dashboard; do
-  th=$(docker exec "$cc" curl -s -D - -o /dev/null "http://127.0.0.1:18092$p" | tr -d '\r')
-  tn=$(printf '%s\n' "$th" | grep -ci '^content-security-policy:')
-  printf '%s\n' "$th" | grep -qi '^HTTP/1.1 200' && printf '%s\n' "$th" | grep -qxF "Content-Security-Policy: $(printf '%s' "$csp2_tunnel" | sed -E 's/^add_header Content-Security-Policy "(.*)" always;$/\1/')" \
-    || { echo "admin tunnel $p: 200 with the tunnel CSP expected" >&2; ccrc=1; }
-  printf '%s\n' "$th" | grep -i '^content-security-policy:' | grep -v nonce- | grep -qi airwallex && { echo "admin tunnel $p: airwallex in nginx's CSP" >&2; ccrc=1; }
-  [ "$p" != /login ] || [ "$tn" = 2 ] || { echo "admin tunnel /login: $tn CSP headers (want nginx's and sub2api's nonce CSP)" >&2; ccrc=1; }
-done
-[ "$ccrc" = 0 ] && echo "ok   admin tunnel 127.0.0.1:18092: second CSP on /login and /admin/dashboard, next to the nonce CSP"
+tunnel_check() { # container label -> sets ccrc=1 on failure
+  for p in /login /admin/dashboard; do
+    th=$(docker exec "$1" curl -s -D - -o /dev/null "http://127.0.0.1:18092$p" | tr -d '\r')
+    tn=$(printf '%s\n' "$th" | grep -ci '^content-security-policy:' || true)
+    printf '%s\n' "$th" | grep -qi '^HTTP/1.1 200' && printf '%s\n' "$th" | grep -qxF "Content-Security-Policy: $(printf '%s' "$csp2_tunnel" | sed -E 's/^add_header Content-Security-Policy "(.*)" always;$/\1/')" \
+      || { echo "admin tunnel ($2) $p: 200 with the tunnel CSP expected" >&2; ccrc=1; }
+    printf '%s\n' "$th" | grep -i '^content-security-policy:' | grep -v nonce- | grep -qi airwallex && { echo "admin tunnel ($2) $p: airwallex in nginx's CSP" >&2; ccrc=1; }
+    [ "$p" != /login ] || [ "$tn" = 2 ] || { echo "admin tunnel ($2) /login: $tn CSP headers (want nginx's and sub2api's nonce CSP)" >&2; ccrc=1; }
+  done
+  s=$(docker exec "$1" curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:18092/api/v1/admin/users?token=QA4-CANARY-T")
+  [ "$s" = 400 ] || { echo "admin tunnel ($2): credential in the query string answered $s, want 400" >&2; ccrc=1; }
+  if [ "$ccrc" = 0 ]; then echo "ok   admin tunnel 127.0.0.1:18092 ($2): second CSP on /login and /admin/dashboard next to the nonce CSP; credential query 400"; fi
+}
+tunnel_check "$cc" "after the switch, next to fluxgate-sub2api.conf"
 docker rm -f "$cc" >/dev/null
+# Before the switch (PLAN section 18 steps 1-6): only conf.d/fluxgate-limits.conf, the credential snippet
+# and the tunnel site are new; the live site stays enabled. The stand-in has the live site's own
+# "map $http_upgrade $connection_upgrade" (read-only nginx -T, 2026-12-22), so a clash would fail here.
+cat > "$CW/stub/live-site.conf" <<'LIVE'
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    '' close;
+}
+server {
+    listen 80 default_server;
+    location / { proxy_set_header Connection $connection_upgrade; return 200 "live site stand-in"; }
+}
+LIVE
+pc=$(docker run -d \
+  -v "$CW/stub/zz-stub-upstream.conf:/etc/nginx/conf.d/zz-stub-upstream.conf:ro" \
+  -v "$CW/stub/live-site.conf:/etc/nginx/conf.d/default.conf:ro" \
+  -v "$CUT/nginx/fluxgate-limits.conf:/etc/nginx/conf.d/00-fluxgate-limits.conf:ro" \
+  -v "$CUT/nginx/fluxgate-admin-tunnel.conf:/etc/nginx/conf.d/fluxgate-admin-tunnel.conf:ro" \
+  -v "$CUT/nginx/fluxgate-no-cred-query.conf:/etc/nginx/snippets/fluxgate-no-cred-query.conf:ro" "$NGINX_IMAGE")
+sleep 2
+docker exec "$pc" nginx -t >/dev/null 2>&1 || { echo "admin tunnel before the switch: nginx -t failed" >&2; docker logs "$pc" 2>&1 | tail -5 >&2; ccrc=1; }
+tunnel_check "$pc" "before the switch, next to the live site"
+docker rm -f "$pc" >/dev/null
 [ "$ccrc" = 0 ] || { echo "compat checks failed" >&2; exit 1; }
 
 echo "deploy config OK"

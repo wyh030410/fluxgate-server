@@ -11,10 +11,13 @@
 -- (rate limits, overload, session windows). Those are not configuration an admin made.
 -- Failed requests (status >= 400) changed nothing and are ignored. Direct database writes
 -- by an operator are not in audit_logs (RUNBOOK section 6).
--- Read-only POSTs that the admin console sends just by opening a page are not changes either
+-- POSTs that the admin console sends just by opening a page are not admin changes either
 -- (QA console sweep 2026-12-22: the accounts page posts today-stats/batch, the settings page
 -- posts email-template-preview); without this list, looking at the admin console after an
--- upgrade would block the rollback. Only handlers that read (Get*/Preview*) are listed
+-- upgrade would block the rollback. Only handlers that change no admin configuration are listed
+-- (Get*/Preview*). accounts/usage/batch does write: it stores the upstream usage it fetched in the
+-- account's runtime cache fields; that is runtime state, like the rate-limit fields above, not a
+-- configuration change, so excluding it is still right (security review of 4600c35, item 4)
 -- (routes/admin.go: dashboard 296-297, accounts 411-412, settings 583, user-attributes 732).
 select coalesce((
   select extract(epoch from created_at)::bigint || '|' || method || ' ' || path

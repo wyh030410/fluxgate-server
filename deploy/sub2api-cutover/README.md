@@ -268,7 +268,7 @@ sub2api 0.2.26 除了 `/v1`、`/v1beta` 以外，还在根路径注册了一批�
 |---|---|---|
 | 0a | 复制 `PINS.env`；`sha256sum -c artifacts.sha256`；在 conf.d 安装 `fluxgate-limits.conf`；放好 snippets（含 `fluxgate-sub2api-rootapi.conf`）和 `sites-available/fluxgate.{maintenance,sub2api,pre-cutover}`、`pool.{maintenance,hardened,pre-cutover}`（pre-cutover 是当前文件的副本）；`nginx -t`。**不启用**任何指向 18090 的站点 | 通过 |
 | 0b | 起 T：`/home/ubuntu/sub2api-t/` 放 `docker-compose.yml` 和 `.env`（0600，键名见 `target/.env.example`，值在主机上现生成）；`docker compose -p fluxgate-sub2api-t up -d` | `docker port sub2api-t` 只有 `127.0.0.1:18090`；健康 |
-| 0c | 经 SSH 隧道（`ssh -N -L 18090:127.0.0.1:18090 fluxgate`）登录 T 的管理端：**所有者本人**完成管理员合规确认（release 不代为确认）；在 T 上重新授权上游账号（§4.6）；不开支付、不建优惠码 | 所有者确认；T 无业务数据 |
+| 0c | **（已停用：管理端改走 127.0.0.1:18092 的隧道入口，见 deploy/sub2api/OWNER-GUIDE.md A）** 经 SSH 隧道（`ssh -N -L 18090:127.0.0.1:18090 fluxgate`）登录 T 的管理端：**所有者本人**完成管理员合规确认（release 不代为确认）；在 T 上重新授权上游账号（§4.6）；不开支付、不建优惠码 | 所有者确认；T 无业务数据 |
 | 0d | 外部探测（§4.4） | 全部不通 |
 | 1 | `cutover.sh handover`（或按 preflight、freeze、drain、backup、import、verify、open 逐步执行） | 每一阶段的判定见 §4.2；任一失败就停在当前状态，修复后重跑同一命令 |
 | 2 | `cutover.sh status` | `state=new_writable`，一条交接记录 |

@@ -17,13 +17,23 @@ curl -s http://127.0.0.1:18090/health
 sudo install -d -m 0700 /var/backups/fluxgate-sub2api
 sudo bash ops/backup.sh manual                # 首次备份
 sudo install -m 0644 ops/cron.example /etc/cron.d/fluxgate-sub2api
+# 管理隧道入口 127.0.0.1:18092（第一步就要用，早于切站；安全复核 4600c35）。在仓库的 deploy/sub2api-cutover/ 里：
+sudo install -m 0644 nginx/fluxgate-limits.conf /etc/nginx/conf.d/fluxgate-limits.conf
+sudo install -m 0644 nginx/fluxgate-no-cred-query.conf /etc/nginx/snippets/fluxgate-no-cred-query.conf
+sudo install -m 0644 nginx/fluxgate-admin-tunnel.conf /etc/nginx/sites-available/fluxgate-admin-tunnel
+sudo ln -s /etc/nginx/sites-available/fluxgate-admin-tunnel /etc/nginx/sites-enabled/fluxgate-admin-tunnel
+sudo nginx -t && sudo systemctl reload nginx
+curl -sI http://127.0.0.1:18092/login | grep -ci '^content-security-policy:'   # 2（nginx 的一条和 sub2api 的 nonce 一条）
+sudo ss -lntp | grep 18092                     # 只在 127.0.0.1
 ```
+
+- 管理隧道入口是单独的站点文件 `fluxgate-admin-tunnel.conf`，在这里（PLAN §18 第 0 步）就启用，业主第 1 步登录新后台走它（OWNER-GUIDE A）；它不依赖公网站点文件，切站前后都一样（deploy-check 分别和现网站点的替身、和 `fluxgate-sub2api.conf` 一起启动它来测）。它需要的 `fluxgate-limits.conf` 这时就放进 `conf.d`：里面是限流区、`fg_noquery` 日志格式和凭据查询串的 map，现网站点不引用它们，不受影响；唯一对现网生效的是 http 层的 `error_log ... crit`（现网站点没有自己的 error_log，之后也只写 crit 级别，不再写带查询串的逐请求错误行）。
 
 - `gen-env.sh` 的参数是业主本人的邮箱，写进 `ADMIN_EMAIL`，就是后台管理员的登录名（第一次启动时由 `AUTO_SETUP` 建号）。用业主能收信的真实邮箱，不用 bot 或测试邮箱；以后改要在后台里改，改 `.env` 不会改已有账号。
 - 管理员初始密码写在 `.env` 的 `ADMIN_PASSWORD` 里（64 位十六进制），只有 root 可读。
 - `gen-env.sh` 同时生成固定的 `TOTP_ENCRYPTION_KEY`（64 位十六进制）。它必须一直不变：换了，所有用户的两步验证密钥都解不开。它随 `.env` 一起进加密备份（第 2 节），切换前按第 7 节检查。
 - compose 里固定了：访问令牌 15 分钟（`JWT_ACCESS_TOKEN_EXPIRE_MINUTES=15`，不能是 0，0 会退回 24 小时）、刷新令牌 7 天（`JWT_REFRESH_TOKEN_EXPIRE_DAYS=7`）、余额预留用上游默认值（不设 `BILLING_MINIMUM_BALANCE_RESERVE`）。deploy-check 会检查这几项。
-- nginx 文件（`deploy/sub2api-cutover/`）：`nginx/fluxgate-limits.conf` 放到 `/etc/nginx/conf.d/`；`fluxgate-static.conf`、`fluxgate-site-headers.conf`、`fluxgate-retired.conf`、`fluxgate-sub2api-proxy.conf`、`fluxgate-sub2api-rootapi.conf`、`fluxgate-no-cred-query.conf` 放到 `/etc/nginx/snippets/`；旧客户端提示页 `compat/desktop-upgrade.html` 放到 `/var/www/fluxgate/compat/desktop-upgrade.html`（0644，原样复制，nginx 的 CSP 固定了它里面样式的哈希）。生产用的是 443 的 `fluxgate-sub2api.conf`；18091 的 QA 前端只用于测试。
+- 其余 nginx 文件（`deploy/sub2api-cutover/`，切站时用，PLAN §18 第 5 步）：`nginx/fluxgate-limits.conf` 已在上面放到 `/etc/nginx/conf.d/`；`fluxgate-static.conf`、`fluxgate-site-headers.conf`、`fluxgate-retired.conf`、`fluxgate-sub2api-proxy.conf`、`fluxgate-sub2api-rootapi.conf`、`fluxgate-no-cred-query.conf` 放到 `/etc/nginx/snippets/`；旧客户端提示页 `compat/desktop-upgrade.html` 放到 `/var/www/fluxgate/compat/desktop-upgrade.html`（0644，原样复制，nginx 的 CSP 固定了它里面样式的哈希）。生产用的是 443 的 `fluxgate-sub2api.conf`；18091 的 QA 前端只用于测试。
 - 切换时停用 nginx 的默认站点：`sudo rm /etc/nginx/sites-enabled/default`（只删符号链接，`sites-available/default` 保留）。现网的默认站点（80 端口的 `default_server`）没有自己的 `access_log`，继承 `nginx.conf` http 层的 combined 格式（带查询串），error_log 也是 main 层的 `error` 级别；按 IP 或未知主机名来的请求会把查询串写进日志（2026-12-22 只读检查现网）。停用后 80 端口由 `fluxgate-sub2api.conf` 的 80 server 接（只做跳转），`nginx.conf` 不用改。
 - 登录后台之前，业主本人要先接受合规承诺（PLAN §13）。
 
@@ -163,6 +173,12 @@ sudo bash ops/rollback.sh --image-only # 只换镜像（升级没有跑迁移时
   - `sudo bash ops/rollback.sh --accept-older-snapshot`：确实要回到快照，快照之后的修改会丢失（仍保留在 `sub2api_failed_<UTC>` 里）。
   
   测试：`ops/test/rollback-guard-test.sh`（存根 6 个场景，加一个真 PostgreSQL 上的 SQL 检查）。
+- **用户自己写入的数据不会挡住回滚**（安全复核 4600c35）：升级之后的注册、新建的 key、兑换、扣费和用量都不是管理员操作，保护看不到它们，完整回滚会把它们丢掉（只留在 `sub2api_failed_<UTC>` 里）。回滚之前先比较快照和当前库的行数，变了的表（例如 users、api_keys、usage_logs、redeem_codes、payment_orders）就是会丢的数据；有的话优先 `--image-only`：
+  ```sh
+  for d in sub2api_pre_<UTC> sub2api; do sudo docker compose exec -T postgres psql -U postgres -d $d -At -f - < ops/table-counts.sql > /tmp/counts.$d; done
+  diff /tmp/counts.sub2api_pre_<UTC> /tmp/counts.sub2api
+  ```
+- **不要用管理后台自带的 S3 恢复**（安全复核 4600c35）：它在同一个数据库里重建表（oid 不变），连 `audit_logs` 也被覆盖，回滚保护既看不出库被换过，也看不到之前的管理员操作；用过之后完整回滚就不再安全。恢复一律按第 4 节做。
 - 快照不存在时也在停应用之前退出，不做任何改动。
 - 快照和 failed 库确认不再需要后，由人工删除（需要业主确认）：
   ```sh
@@ -187,7 +203,7 @@ sudo bash ops/rollback.sh --image-only # 只换镜像（升级没有跑迁移时
 | 8（拉取账号） | `sudo -l -U fluxgate-pull`；`ssh fluxgate-backup-pull true`；`echo 'put /etc/hostname /x' \| sftp -b - fluxgate-backup-pull`；`echo 'ls /etc' \| sftp -b - fluxgate-backup-pull` | 不能运行 sudo；没有 shell（只允许 SFTP）；上传被拒（Permission denied）；`/etc` 不存在（被 chroot 在备份目录里，S7） |
 | 8（备份角色和 .env） | `sudo docker compose exec -T postgres psql -U postgres -Atc "select rolname, rolsuper from pg_roles where rolname in ('sub2api','sub2api_backup')"`；`ls /var/backups/fluxgate-sub2api/*.env.gpg \| tail -1` | 两行都是 `f`；有最新一份 `.env.gpg`（第 3 节演练里用 `env-check.sh` 检查过） |
 | 并发上限 | `sudo docker compose exec -T postgres psql -U sub2api_backup -d sub2api -Atc "select key, value from settings where key = 'default_concurrency' or key like 'auth_source_default_%_concurrency' order by key"` | 正好 8 行，每一行都是 `3`：`default_concurrency` 加上 7 个注册来源（dingtalk、email、github、google、linuxdo、oidc、wechat，0.2.31 的全部来源）。上游默认是 5（PLAN §12，coco 定 3）。少行或不是 3 就在后台改（没启用的来源也要改），改完再查一次 |
-| 两步验证（首发关闭） | `sudo docker compose exec -T postgres psql -U sub2api_backup -d sub2api -Atc "select key, value from settings where key in ('totp_enabled','step_up_enabled') order by key"` | `step_up_enabled|false` 和 `totp_enabled|false`（没有这两行也算，上游默认都是关闭；PLAN §14 第 16 项）。`TOTP_ENCRYPTION_KEY` 仍按下一行检查 |
+| 两步验证（首发关闭） | `sudo docker compose exec -T postgres psql -U sub2api_backup -d sub2api -Atc "select key, value from settings where key in ('totp_enabled','step_up_enabled') order by key"` | `step_up_enabled\|false` 和 `totp_enabled\|false`（没有这两行也算，上游默认都是关闭；PLAN §14 第 16 项）。`TOTP_ENCRYPTION_KEY` 仍按下一行检查 |
 | 应用设置 | `sudo docker compose exec -T sub2api env \| grep -E '^(JWT_ACCESS_TOKEN_EXPIRE_MINUTES\|JWT_REFRESH_TOKEN_EXPIRE_DAYS\|BILLING_MINIMUM_BALANCE_RESERVE)='`；`sudo awk -F= '/^TOTP_ENCRYPTION_KEY=/{print length($2)}' .env` | `15`、`7`，没有 `BILLING_MINIMUM_BALANCE_RESERVE`；`64`（只打印长度）。TOTP 密钥是启动条件 |
 | 模型和价格 | `sudo bash ops/check-models.sh` | `check-models OK`：每个启用的上游账号和渠道的模型白名单正好是 `ops/priced-models.txt` 的 9 个；模型广场里这 9 个都有输入和输出价格，没有别的模型（不售的 4 个都不在）；分组 `fluxgate-anthropic` 的描述为空（gateway 启动条件） |
 | 日志不含凭据 | `sudo nginx -T 2>/dev/null \| grep -n error_log`；`sudo nginx -T 2>/dev/null \| grep -n access_log`；`ls /etc/nginx/sites-enabled/`；`sudo docker compose exec -T postgres psql -U postgres -Atc 'show log_statement' -c 'show log_parameter_max_length_on_error'` | `error_log` 只有两种行：每个 server 和 http 层的 `crit`，以及 `nginx.conf` main 层那一行（启动日志，可以是 `error`）。http 层如果多出一条不带 `crit` 的 `error_log`，默认 server 的请求仍会把查询串写进 error.log（安全复核实测），有就先删掉再切换。`access_log` 除了 `nginx.conf` http 层那一行（没有 server 继承它），其余都是 `fg_noquery`；`sites-enabled` 里没有 `default`（第 1 节）。`none` 和 `0`。应用日志用默认级别 info，不记录请求体和 Authorization（QA 7.5 两次导出没有发现） |
