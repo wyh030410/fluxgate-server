@@ -86,7 +86,7 @@
 </ul>
 
 <h2 id="sdk">用 SDK 调用</h2>
-<p>直接使用 OpenAI 官方 SDK，初始化时指定接口地址。</p>
+<p>Fluxgate 提供 OpenAI 兼容的 Chat Completions 接口，可调用 Claude 模型。下面用 <code>openai</code> 库调用这个接口，初始化时指定接口地址。</p>
 <div class="code"><b>Python</b><pre>from openai import OpenAI
 
 client = OpenAI(
@@ -111,7 +111,6 @@ const reply = await client.chat.completions.create({
   messages: [{ role: "user", content: "你好" }],
 });
 console.log(reply.choices[0].message.content);</pre></div>
-<p>其他支持自定义接口地址的客户端也一样：在设置里填 <code>https://fluxgate.tech/v1</code> 和你的密钥。</p>
 
 <h2 id="claude">Claude Code 与 CC Switch</h2>
 <p>Claude Code 使用 Anthropic 兼容接口。请使用你自己的 Fluxgate API Key，不要使用管理员账号或任何内部渠道密钥。CC Switch 不是必需的；它只是在多个供应商之间切换时更方便。</p>
@@ -170,19 +169,3 @@ claude</pre></div>
 for chunk in stream:
     if chunk.choices and chunk.choices[0].delta.content:
         print(chunk.choices[0].delta.content, end="")</pre></div>
-
-<h2 id="codex">Codex CLI</h2>
-<p>Codex CLI 可使用 OpenAI 兼容接口。请在自己的终端会话中设置地址和个人 API Key；不要把密钥写进仓库、截图或共享的 shell 配置。</p>
-<div class="code"><b>PowerShell</b><pre>$env:OPENAI_BASE_URL = "https://fluxgate.tech/v1"
-$env:OPENAI_API_KEY = "sk-xxxx"
-codex</pre></div>
-<p>启动后选择你的密钥可用的模型；不同版本的 Codex CLI 配置项可能略有不同，请以本机客户端提示为准。</p>
-
-<h2 id="gemini">Gemini CLI</h2>
-<p>仅当你正在使用的 Gemini CLI 版本支持自定义 OpenAI 兼容提供方时，才按下列方式配置。否则请使用该客户端原生支持的提供方配置。</p>
-<div class="code"><b>PowerShell</b><pre>$env:OPENAI_BASE_URL = "https://fluxgate.tech/v1"
-$env:OPENAI_API_KEY = "sk-xxxx"
-gemini</pre></div>
-
-<h2 id="cherry">Cherry Studio</h2>
-<ol><li>打开「设置」→「模型服务商」，新增 OpenAI 兼容服务商。</li><li>将 API Host 填为 <code>https://fluxgate.tech/v1</code>，API Key 填为 <code>sk-xxxx</code>。</li><li>拉取或填写该密钥可用的模型名，保存后发送一条简短消息测试。</li></ol>
