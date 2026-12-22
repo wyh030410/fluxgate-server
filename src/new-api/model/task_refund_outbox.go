@@ -9,6 +9,7 @@ import (
 
 // taskRefundObligationBeforeInsert is test-only fault injection.
 var taskRefundObligationBeforeInsert func() error
+var taskRefundExecutorBeforeCommit func() error
 
 // TaskRefundObligation is the main-database durable record of a refund that
 // became due with a task terminal transition. RefundID is derived from the
@@ -77,4 +78,56 @@ func CommitTerminalTaskWithRefundObligation(task *Task, fromStatus TaskStatus, o
 		return nil
 	})
 	return returnResult, err
+}
+
+// ExecuteWalletTaskRefund applies a persisted wallet refund exactly once. It
+// deliberately handles only wallet obligations; subscription execution is a
+// separate transaction-aware follow-up.
+func ExecuteWalletTaskRefund(refundID string) error {
+	return DB.Transaction(func(tx *gorm.DB) error {
+		var obligation TaskRefundObligation
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("refund_id = ?", refundID).First(&obligation).Error; err != nil {
+			return err
+		}
+		if obligation.State == "completed" {
+			return nil
+		}
+		var task Task
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&task, obligation.TaskID).Error; err != nil {
+			return err
+		}
+		if task.PrivateData.BillingSource == "subscription" {
+			return errors.New("subscription refund requires subscription executor")
+		}
+		if task.Quota != obligation.Quota {
+			return errors.New("refund quota no longer matches task")
+		}
+		if err := tx.Model(&User{}).Where("id = ?", task.UserId).Update("quota", gorm.Expr("quota + ?", obligation.Quota)).Error; err != nil {
+			return err
+		}
+		if task.PrivateData.TokenId > 0 {
+			if err := tx.Model(&Token{}).Where("id = ?", task.PrivateData.TokenId).Updates(map[string]any{"remain_quota": gorm.Expr("remain_quota + ?", obligation.Quota), "used_quota": gorm.Expr("used_quota - ?", obligation.Quota)}).Error; err != nil {
+				return err
+			}
+		}
+		if err := tx.Model(&User{}).Where("id = ?", task.UserId).Update("used_quota", gorm.Expr("used_quota - ?", obligation.Quota)).Error; err != nil {
+			return err
+		}
+		if err := tx.Model(&Channel{}).Where("id = ?", task.ChannelId).Update("used_quota", gorm.Expr("used_quota - ?", obligation.Quota)).Error; err != nil {
+			return err
+		}
+		if err := tx.Model(&Task{}).Where("id = ?", task.ID).Update("quota", 0).Error; err != nil {
+			return err
+		}
+		if err := tx.Model(&TaskRefundObligation{}).Where("id = ?", obligation.ID).Update("state", "completed").Error; err != nil {
+			return err
+		}
+		if err := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "refund_id"}}, DoNothing: true}).Create(&TaskRefundLogOutbox{RefundID: refundID, State: "pending"}).Error; err != nil {
+			return err
+		}
+		if taskRefundExecutorBeforeCommit != nil {
+			return taskRefundExecutorBeforeCommit()
+		}
+		return nil
+	})
 }
