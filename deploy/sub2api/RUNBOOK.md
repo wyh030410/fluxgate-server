@@ -43,6 +43,31 @@ sudo rm -f /etc/nginx/sites-enabled/fluxgate-admin-tunnel /etc/nginx/conf.d/flux
 - 切换时停用 nginx 的默认站点：`sudo rm /etc/nginx/sites-enabled/default`（只删符号链接，`sites-available/default` 保留）。现网的默认站点（80 端口的 `default_server`）没有自己的 `access_log`，继承 `nginx.conf` http 层的 combined 格式（带查询串），error_log 也是 main 层的 `error` 级别；按 IP 或未知主机名来的请求会把查询串写进日志（2026-12-22 只读检查现网）。停用后 80 端口由 `fluxgate-sub2api.conf` 的 80 server 接（只做跳转），`nginx.conf` 不用改。
 - 登录后台之前，业主本人要先接受合规承诺（PLAN §13）。
 
+### 第 1 步：管理后台配置（PLAN §18 第 1 步，§14）
+
+分工（coco 定，2026-12-22）：业主只做必须本人做的事，其余由 worker 通过管理 API 完成，结果由切换前检查（第 7 节）核对。任何一步都不直接写数据库。
+
+业主本人（经管理隧道，OWNER-GUIDE A）：
+1. 登录后台，接受合规承诺（PLAN §13）。worker 不代为接受；管理密钥技术上能调用接受接口，`ops/admin-config.sh` 从不调用它（deploy-check 检查）。
+2. 录入上游账号：平台 anthropic，按后台向导完成 OAuth 授权（业主自己的 Anthropic 登录），是否走代理由 coco 定。分组和模型白名单不用填，下面第 5 步由 worker 设置。
+3. 在 `设置` → `安全与认证` → `管理员访问密钥` 创建一把密钥给 worker：名称 `step1-worker`，有效期为当前时间加 1 天，允许的 IP 留空（应用只听本机地址），勾选全权访问并确认。完整密钥只显示这一次。
+4. 把密钥放到服务器上一个只有 root 可读的文件里，不经过聊天、邮件或别的文件。在自己的 SSH 会话里运行下面的命令，粘贴密钥后回车（输入不回显，不进 shell 历史）：
+   ```sh
+   sudo bash -c 'umask 077; IFS= read -rs k; printf "%s\n" "$k" > /root/fluxgate-step1.key'
+   ```
+   然后告诉 coco 已放好。
+
+worker（在主机上，只用 curl 和 jq，不编译）：
+5. 填好业主定的倍率：`ops/owner-decisions.env` 的 `GROUP_RATE_MULTIPLIER` 由业主的决定经评审提交，部署目录里是这个提交的版本。
+6. `sudo bash ops/admin-config.sh plan`：只读，列出将要改的项。核对后运行 `sudo bash ops/admin-config.sh apply`，它会设置 PLAN §14 的全部设置项（第 1–5、9、11、13、14、16 项；第 12 项在业主给了文字时用 `CONTACT_INFO='...'` 传入）、过载冷却（第 17 项）、分组（第 6 项，倍率取自 `owner-decisions.env`）、渠道和价卡（第 8 项），并把业主录入的上游账号挂到这个分组、设好 9 个模型的白名单（第 7 项；响应里的凭据已脱敏，送回时 sub2api 保留原有密钥，凭据不经过脚本）。分组 `default` 和「内测」不动。脚本每次请求都写进 `audit_logs`（`admin.api_key.request`），回滚保护能看到。
+7. `sudo bash ops/check-models.sh`。除了“已撤销密钥”一项，其余都应是 ok。
+
+收尾：
+8. 业主在同一页面把 `step1-worker` 永久撤销；worker 删除密钥文件：`sudo rm -f /root/fluxgate-step1.key`。
+9. 再跑一次 `sudo bash ops/check-models.sh`，应输出 `check-models OK`（第 7 项检查没有仍可用的管理密钥）。之后按第 7 节做其余切换前检查。
+
+第 10 项 Google 登录是可选的：要开的话，业主在 Google 控制台登记回调，在后台自己填 client secret（凭据由业主本人录入）。
+
 ## 2. 备份与异机副本
 
 - 服务器上每天由 cron 执行，也可以手动执行：`sudo bash ops/backup.sh manual`。
@@ -212,7 +237,7 @@ sudo bash ops/rollback.sh --image-only # 只换镜像（升级没有跑迁移时
 | 并发上限 | `sudo docker compose exec -T postgres psql -U sub2api_backup -d sub2api -Atc "select key, value from settings where key = 'default_concurrency' or key like 'auth_source_default_%_concurrency' order by key"` | 正好 8 行，每一行都是 `3`：`default_concurrency` 加上 7 个注册来源（dingtalk、email、github、google、linuxdo、oidc、wechat，0.2.31 的全部来源）。上游默认是 5（PLAN §12，coco 定 3）。少行或不是 3 就在后台改（没启用的来源也要改），改完再查一次 |
 | 两步验证（首发关闭） | `sudo docker compose exec -T postgres psql -U sub2api_backup -d sub2api -Atc "select key, value from settings where key in ('totp_enabled','step_up_enabled') order by key"` | `step_up_enabled\|false` 和 `totp_enabled\|false`（没有这两行也算，上游默认都是关闭；PLAN §14 第 16 项）。`TOTP_ENCRYPTION_KEY` 仍按下一行检查 |
 | 应用设置 | `sudo docker compose exec -T sub2api env \| grep -E '^(JWT_ACCESS_TOKEN_EXPIRE_MINUTES\|JWT_REFRESH_TOKEN_EXPIRE_DAYS\|BILLING_MINIMUM_BALANCE_RESERVE)='`；`sudo awk -F= '/^TOTP_ENCRYPTION_KEY=/{print length($2)}' .env` | `15`、`7`，没有 `BILLING_MINIMUM_BALANCE_RESERVE`；`64`（只打印长度）。TOTP 密钥是启动条件 |
-| 模型和价格 | `sudo bash ops/check-models.sh` | `check-models OK`：每个启用的上游账号和渠道的模型白名单正好是 `ops/priced-models.txt` 的 9 个；模型广场里这 9 个都有输入和输出价格，没有别的模型（不售的 4 个都不在）；分组 `fluxgate-anthropic` 的描述为空（gateway 启动条件） |
+| 模型和价格 | `sudo bash ops/check-models.sh` | `check-models OK`：每个启用的上游账号和渠道的模型白名单正好是 `ops/priced-models.txt` 的 9 个；模型广场里这 9 个都有输入和输出价格，没有别的模型（不售的 4 个都不在）；分组 `fluxgate-anthropic` 的描述为空（gateway 启动条件）；分组倍率等于 `ops/owner-decisions.env` 里业主定的 `GROUP_RATE_MULTIPLIER`（还是 `PENDING_OWNER` 就失败，PLAN §14 第 6 项）；过载冷却是开启、1 分钟（PLAN §14 第 17 项）；没有仍可用的管理密钥（第 1 节第 1 步的密钥已撤销或过期，也没有旧式 `admin_api_key`） |
 | 日志不含凭据 | `sudo nginx -T 2>/dev/null \| grep -n error_log`；`sudo nginx -T 2>/dev/null \| grep -n access_log`；`ls /etc/nginx/sites-enabled/`；`sudo docker compose exec -T postgres psql -U postgres -Atc 'show log_statement' -c 'show log_parameter_max_length_on_error'` | `error_log` 只有两种行：每个 server 和 http 层的 `crit`，以及 `nginx.conf` main 层那一行（启动日志，可以是 `error`）。http 层如果多出一条不带 `crit` 的 `error_log`，默认 server 的请求仍会把查询串写进 error.log（安全复核实测），有就先删掉再切换。`access_log` 除了 `nginx.conf` http 层那一行（没有 server 继承它），其余都是 `fg_noquery`；`sites-enabled` 里没有 `default`（第 1 节）。`none` 和 `0`。应用日志用默认级别 info，不记录请求体和 Authorization（QA 7.5 两次导出没有发现） |
 | 云盘加密（只读） | 云控制台查看系统盘和数据盘的“加密”属性，以及自动快照的加密属性 | 都已加密。没加密时记到 PLAN §19 由 coco 决定，不在切换前自己改 |
 | 旧客户端和 URL | 在主机上：`NGINX_LOGS_CMD='sudo cat /var/log/nginx/access.log /var/log/nginx/error.log' sh tools/deploy-check/compat-check.sh https://fluxgate.tech`（必须设 `NGINX_LOGS_CMD`，否则日志检查会被跳过，输出里不能有 `skip log check`） | `compat-check OK`：`/oauth/desktop/authorize` 是静态升级页（一个 CSP、no-store、无跳转、哈希一致），`/api/v1/desktop/token` 401，`/pricing` 404，跳转是相对地址，凭据放在 API 查询串里返回 400，所有金丝雀不进日志 |
