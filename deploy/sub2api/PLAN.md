@@ -279,7 +279,7 @@ S-old 残留清理清单（恢复副本只读核对的结果）。原则是能�
 - 每次请求的用量明细在网页 `/usage` 上看，不在客户端里显示（coco 决定）。
 - 保留：同一域名下的 `/api/v1` 和 `/v1`、静态的 `/download/` 和 `/downloads/`、分组 `fluxgate-anthropic`。
 - 隐藏语音输入：sub2api 没有 `/v1/audio/transcriptions`。
-- PR 37（coco 决定，2026-12-22）：安全复核通过增量（冻结在 19ad676）后合并；**合并不等于发布**。release 从合并后的同一个提交用 `package-win` 构建两个包：候选包（`FLUXGATE_BUILD_KIND=qa`，能用 `FLUXGATE_SITE_ORIGIN` 指向隔离栈，切换前在隔离栈上验证）和正式包（`release`，站点写死为 `https://fluxgate.tech`，发布前只做两项不启动的检查，切换后在生产上对话一次）。两个包第一次运行前都要满足门槛：事故报告第 8 节第 1–6 项、安全复核证据、经 coco 取得的业主同意。安装包不签名，和以前一样（coco 决定）：SmartScreen 会警告，列在上线确认单上；放到服务器后在服务器上算 SHA256，必须等于发布记录（通过两项不启动检查的同一个文件），`latest.json` 如果发布，其中的大小和 sha256 也要一致。表格和步骤在 RUNBOOK §10 第 0、1、6 步。
+- PR 37（coco 决定，2026-12-22）：安全复核通过增量（冻结在 19ad676）后合并；**合并不等于发布**。release 从合并后的同一个提交用 `package-win` 构建两个包：候选包（`FLUXGATE_BUILD_KIND=qa`，能用 `FLUXGATE_SITE_ORIGIN` 指向隔离栈，切换前在隔离栈上验证）和正式包（`release`，站点写死为 `https://fluxgate.tech`，发布前只做三项不启动的检查，切换后在生产上对话一次）。两个包第一次运行前都要满足门槛：事故报告第 8 节第 1–6 项、安全复核证据、经 coco 取得的业主同意。安装包不签名，和以前一样（coco 决定）：SmartScreen 会警告，列在上线确认单上；放到服务器后在服务器上算 SHA256，必须等于发布记录（通过三项不启动检查的同一个文件），`latest.json` 如果发布，其中的大小和 sha256 也要一致。表格和步骤在 RUNBOOK §10 第 0、1、6 步。
 - macOS 包不在这次上线范围内：`dist:mac` 仍然用旧的 better-sqlite3 路径，没有测试过。
 - 新客户端在切换当天发布。官网需要安装包的版本号、下载地址、大小和 SHA256，写进 `site/src/lib/links.ts`，然后重新构建。
 - 下载（desktop PR #37，coco 确认）：`/download/` 和 `/downloads/fluxgate-agent/` 是主机目录 `/var/www/fluxgate/download/`、`/var/www/fluxgate/downloads/fluxgate-agent/` 里的普通静态文件（`try_files $uri =404`），缺文件返回 404，绝不返回官网页面；`latest.json` 如果发布，是 `application/json`、`Cache-Control: no-cache`。
