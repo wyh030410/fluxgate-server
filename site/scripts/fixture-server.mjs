@@ -25,7 +25,7 @@ export const keys = [key(11, '示例密钥'), key(12, '另一个密钥')]
 
 /** `state` can be changed between page loads; `requests` lists the calls made with a login token or a key. */
 export async function startServer() {
-  const state = { plazaStatus: 200, keys }
+  const state = { plazaStatus: 200, keys, cutReply: false }
   const requests = []
   const server = http.createServer((request, response) => {
     const url = new URL(request.url, 'http://fixture')
@@ -55,6 +55,7 @@ export async function startServer() {
       if (pathname === '/v1/models') return json(200, { object: 'list', data: [{ id: 'claude-opus-5-5' }, { id: 'claude-sonnet-5-5' }] })
       response.writeHead(200, { 'content-type': 'text/event-stream' })
       const parts = [...REPLY.match(/[\s\S]{1,12}/g).map((content) => ({ delta: { content }, finish_reason: null })), { delta: {}, finish_reason: 'stop' }]
+      if (state.cutReply) return response.end(`data: ${JSON.stringify({ choices: [parts[0]] })}\n\n`)
       response.end(`${parts.map((part) => `data: ${JSON.stringify({ choices: [part] })}\n\n`).join('')}data: [DONE]\n\n`)
       return
     }

@@ -1,4 +1,4 @@
-// Drives the built site in installed Chrome, headless, against fixture data:
+// Drives the built site in headless Chrome (Playwright's Chromium in CI) against fixture data:
 // checks each page's main path and saves screenshots.
 //
 //   npm run build && npm run screenshots -- <output directory>
@@ -21,7 +21,7 @@ const PAGES = {
 }
 
 const server = await startServer()
-const browser = await chromium.launch({ channel: 'chrome', headless: true })
+const browser = await chromium.launch({ channel: process.env.CI ? undefined : 'chrome', headless: true })
 const problems = []
 
 async function open(size, signedIn, theme = 'dark') {
@@ -91,7 +91,11 @@ async function interactions() {
   await light.context().close()
 }
 
-/** Every string in the page's JavaScript heap, after garbage collection. */
+/**
+ * The strings in the page's JavaScript heap after garbage collection.
+ * `holders(text)` lists every reference to a string containing `text`. Copying a
+ * string in JavaScript only adds a reference, so counting strings would miss it.
+ */
 async function heap(page) {
   const session = await page.context().newCDPSession(page)
   const chunks = []
@@ -99,7 +103,30 @@ async function heap(page) {
   await session.send('HeapProfiler.collectGarbage')
   await session.send('HeapProfiler.takeHeapSnapshot')
   await session.detach()
-  return JSON.parse(chunks.join('')).strings.join('\n')
+  const { snapshot, nodes, edges, strings } = JSON.parse(chunks.join(''))
+  const { node_fields, node_types, edge_fields, edge_types } = snapshot.meta
+  const holders = (text) => {
+    const found = []
+    let edge = 0
+    for (let node = 0; node < nodes.length; node += node_fields.length) {
+      const field = (name) => nodes[node + node_fields.indexOf(name)]
+      for (let left = field('edge_count'); left > 0; left--, edge += edge_fields.length) {
+        const target = edges[edge + edge_fields.indexOf('to_node')]
+        if (!strings[nodes[target + node_fields.indexOf('name')]].includes(text)) continue
+        const type = edge_types[0][edges[edge + edge_fields.indexOf('type')]]
+        const name = edges[edge + edge_fields.indexOf('name_or_index')]
+        found.push(`${node_types[0][field('type')]} ${strings[field('name')].slice(0, 40)} -${type}-> ${['element', 'hidden'].includes(type) ? name : strings[name]}`)
+      }
+    }
+    return found
+  }
+  return { includes: (text) => strings.some((string) => string.includes(text)), holders }
+}
+
+/** The selected key is referenced once, by the ref in playground.tsx: not by React state or anything else. */
+const onlySelected = (holders) => {
+  assert.equal(holders.length, 1, `the selected key is held by: ${holders.join('; ') || 'nothing'}`)
+  assert.match(holders[0], /-> current$/)
 }
 
 async function playground() {
@@ -127,9 +154,23 @@ async function playground() {
   assert.ok(!visible.includes('sk-fixture'), 'a key is on the page or in storage')
   await page.screenshot({ path: path.join(out, 'playground-chat-desktop.png') })
 
+  onlySelected((await heap(page)).holders(first.key))
+
+  // A reply that was cut off warns about the second charge, and is not sent again by itself.
+  server.state.cutReply = true
+  const sent = () => server.requests.filter((url) => url === '/v1/chat/completions').length
+  const before = sent()
+  await page.getByRole('textbox', { name: '消息' }).fill('再说一次')
+  await page.keyboard.press('Enter')
+  await page.getByText('重试会重新发送这条消息，并重新计费。').waitFor()
+  await page.getByRole('button', { name: '重试' }).waitFor()
+  assert.equal(sent(), before + 1, 'an interrupted message was sent again')
+  await page.screenshot({ path: path.join(out, 'playground-interrupted-desktop.png') })
+  server.state.cutReply = false
+
   await choose(second)
   const switched = await heap(page)
-  assert.ok(switched.includes(second.key), 'the selected key should be in memory')
+  onlySelected(switched.holders(second.key))
   assert.ok(!switched.includes(first.key), 'the previous key stayed in memory')
   await page.context().close()
 }
