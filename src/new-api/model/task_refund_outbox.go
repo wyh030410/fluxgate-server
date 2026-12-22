@@ -102,8 +102,12 @@ func ExecuteWalletTaskRefund(refundID string) error {
 		if task.Quota != obligation.Quota {
 			return errors.New("refund quota no longer matches task")
 		}
-		if err := tx.Model(&User{}).Where("id = ?", task.UserId).Update("quota", gorm.Expr("quota + ?", obligation.Quota)).Error; err != nil {
-			return err
+		result := tx.Model(&User{}).Where("id = ?", task.UserId).Update("quota", gorm.Expr("quota + ?", obligation.Quota))
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 1 {
+			return errors.New("refund wallet user not found")
 		}
 		if task.PrivateData.TokenId > 0 {
 			if err := tx.Model(&Token{}).Where("id = ?", task.PrivateData.TokenId).Updates(map[string]any{"remain_quota": gorm.Expr("remain_quota + ?", obligation.Quota), "used_quota": gorm.Expr("used_quota - ?", obligation.Quota)}).Error; err != nil {
