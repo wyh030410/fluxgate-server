@@ -47,12 +47,17 @@ services:
       - ADMIN_PASSWORD=${ADMIN_PASSWORD:?}
       - JWT_SECRET=${JWT_SECRET:?}
       - JWT_EXPIRE_HOUR=24
+      # Access tokens live 15 minutes and refresh tokens 7 days (PLAN section 12). Never 0: 0 falls back
+      # to 24 hours. Logout and revoke-all do not invalidate access tokens already issued (RUNBOOK section 9).
+      - JWT_ACCESS_TOKEN_EXPIRE_MINUTES=15
+      - JWT_REFRESH_TOKEN_EXPIRE_DAYS=7
+      # Fixed TOTP key: without it, 2FA secrets cannot be decrypted after a restart. It is in .env and
+      # in the encrypted .env backup (launch condition, RUNBOOK section 7).
       - TOTP_ENCRYPTION_KEY=${TOTP_ENCRYPTION_KEY:?}
       - SECURITY_CSP_ENABLED=true
-      # Negative balance (PLAN section 12): upstream semantics accepted, chance reduced. Reject requests
-      # when the balance is below 0.50 USD, keep the in-flight reservation on, and refuse
-      # requests that cannot be priced instead of letting them through unbilled.
-      - BILLING_MINIMUM_BALANCE_RESERVE=0.5
+      # Negative balance (PLAN section 12): upstream semantics accepted. The minimum balance reserve stays
+      # at the upstream default (do not set BILLING_MINIMUM_BALANCE_RESERVE; deploy-check asserts it). Keep the
+      # in-flight reservation on and refuse requests that cannot be priced instead of letting them through unbilled.
       - BILLING_INFLIGHT_RESERVATION_ENABLED=true
       - BILLING_INFLIGHT_RESERVATION_FAIL_CLOSED_ON_UNPRICED=true
       - SECURITY_URL_ALLOWLIST_ENABLED=true

@@ -14,6 +14,10 @@
 #                         exits 2 ("already done") once new_writable
 #   cutover.sh status     handover state, record and completed phases
 set -Eeuo pipefail
+# RETIRED (2026-12-22, security review of PR 50): the old cutover plan is not used any more and
+# backup-pubkey.asc no longer holds a key. The fresh sub2api stack is deploy/sub2api (PLAN.md).
+echo "cutover.sh is retired and must not be run; see deploy/sub2api/PLAN.md" >&2
+exit 1
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
 phase=${1:?phase}

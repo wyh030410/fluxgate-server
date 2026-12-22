@@ -28,6 +28,7 @@
   ssh -N -L 18090:127.0.0.1:18090 fluxgate
   ```
   用完后在这个窗口按 Ctrl+C 关闭隧道。
+- 管理员邮箱：部署时请告诉我们你要用哪个邮箱做后台管理员登录名（用你自己能收信的邮箱，不用 bot 或测试邮箱）。安装命令 `ops/gen-env.sh <邮箱>` 把它写进 `.env` 的 `ADMIN_EMAIL`，第一次启动时用它建管理员账号（RUNBOOK §1）。以后要换，请在后台里改。
 - 账号：服务器上 `/opt/fluxgate-sub2api/.env` 里的 `ADMIN_EMAIL` 和 `ADMIN_PASSWORD` 两行，只有 root 可读。请通过 SSH 查看，不要复制到别处。
 - 之后按上面第 3 到第 6 步操作。
 

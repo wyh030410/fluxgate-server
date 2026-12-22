@@ -8,8 +8,8 @@
 sudo install -d -m 0750 /opt/fluxgate-sub2api
 # 从仓库复制 compose.yml .env.example initdb/ ops/ 到 /opt/fluxgate-sub2api/
 cd /opt/fluxgate-sub2api
-sudo bash ops/gen-env.sh                      # 写 .env（0600，随机密钥，不打印）
-sudo vi .env                                  # 填 ADMIN_EMAIL、BACKUP_GPG_FPR、ALERT_WEBHOOK_URL
+sudo sh ops/gen-env.sh <业主的管理员邮箱>      # 写 .env（0600，随机密钥，不打印）；邮箱写进 ADMIN_EMAIL
+sudo vi .env                                  # 填 BACKUP_GPG_FPR、ALERT_WEBHOOK_URL、UPSTREAM_HOSTS
 sudo docker compose config --images           # 三个镜像都应带 @sha256
 sudo docker compose up -d
 sudo docker compose ps                        # 三个服务都是 healthy
@@ -19,15 +19,20 @@ sudo bash ops/backup.sh manual                # 首次备份
 sudo install -m 0644 ops/cron.example /etc/cron.d/fluxgate-sub2api
 ```
 
-- 管理员初始密码写在 `.env` 的 `ADMIN_PASSWORD` 里，只有 root 可读。
+- `gen-env.sh` 的参数是业主本人的邮箱，写进 `ADMIN_EMAIL`，就是后台管理员的登录名（第一次启动时由 `AUTO_SETUP` 建号）。用业主能收信的真实邮箱，不用 bot 或测试邮箱；以后改要在后台里改，改 `.env` 不会改已有账号。
+- 管理员初始密码写在 `.env` 的 `ADMIN_PASSWORD` 里（64 位十六进制），只有 root 可读。
+- `gen-env.sh` 同时生成固定的 `TOTP_ENCRYPTION_KEY`（64 位十六进制）。它必须一直不变：换了，所有用户的两步验证密钥都解不开。它随 `.env` 一起进加密备份（第 2 节），切换前按第 7 节检查。
+- compose 里固定了：访问令牌 15 分钟（`JWT_ACCESS_TOKEN_EXPIRE_MINUTES=15`，不能是 0，0 会退回 24 小时）、刷新令牌 7 天（`JWT_REFRESH_TOKEN_EXPIRE_DAYS=7`）、余额预留用上游默认值（不设 `BILLING_MINIMUM_BALANCE_RESERVE`）。deploy-check 会检查这几项。
+- nginx 文件（`deploy/sub2api-cutover/`）：`nginx/fluxgate-limits.conf` 放到 `/etc/nginx/conf.d/`；`fluxgate-static.conf`、`fluxgate-site-headers.conf`、`fluxgate-retired.conf`、`fluxgate-sub2api-proxy.conf`、`fluxgate-sub2api-rootapi.conf`、`fluxgate-no-cred-query.conf` 放到 `/etc/nginx/snippets/`；旧客户端提示页 `compat/desktop-upgrade.html` 放到 `/var/www/fluxgate/compat/desktop-upgrade.html`（0644，原样复制，nginx 的 CSP 固定了它里面样式的哈希）。生产用的是 443 的 `fluxgate-sub2api.conf`；18091 的 QA 前端只用于测试。
 - 登录后台之前，业主本人要先接受合规承诺（PLAN §13）。
 
 ## 2. 备份与异机副本
 
 - 服务器上每天由 cron 执行，也可以手动执行：`sudo bash ops/backup.sh manual`。
 - 产物在 `BACKUP_DIR`（默认 `/var/backups/fluxgate-sub2api`），都已用公钥加密：
-  - `sub2api-<UTC>-<label>.db.dump.gpg`
+  - `sub2api-<UTC>-<label>.db.dump.gpg`（用只读角色 `sub2api_backup` 导出，不用超级用户）
   - `.appdata.tgz.gpg`
+  - `.env.gpg`：整个 `.env`，包括 `TOTP_ENCRYPTION_KEY` 和 `JWT_SECRET`；没有它，恢复后两步验证无法解密
   - `.counts`
   - `MANIFEST`
 
@@ -38,9 +43,14 @@ sudo install -m 0644 ops/cron.example /etc/cron.d/fluxgate-sub2api
   sudo useradd -m -s /usr/sbin/nologin -G fluxgate-backup fluxgate-pull     # 不加进 sudo 组
   sudo install -d -m 0700 -o fluxgate-pull -g fluxgate-pull /home/fluxgate-pull/.ssh
   # 把工作站新生成的公钥（见下）写进 /home/fluxgate-pull/.ssh/authorized_keys（0600，属主 fluxgate-pull）
+  # chroot 目录本身属主 root、组和其他人不可写（sshd 的要求）；备份文件在里面对组可读
+  sudo install -d -m 0755 -o root -g root /var/backups
+  sudo install -d -m 0750 -o root -g fluxgate-backup /var/backups/fluxgate-sub2api
   sudo tee /etc/ssh/sshd_config.d/60-fluxgate-pull.conf >/dev/null <<'CONF'
   Match User fluxgate-pull
+      ChrootDirectory /var/backups/fluxgate-sub2api
       ForceCommand internal-sftp -R
+      DisableForwarding yes
       AllowTcpForwarding no
       X11Forwarding no
       PermitTTY no
@@ -48,7 +58,8 @@ sudo install -m 0644 ops/cron.example /etc/cron.d/fluxgate-sub2api
   sudo sshd -t && sudo systemctl reload ssh
   # 在 .env 里设 BACKUP_PULL_GROUP=fluxgate-backup
   ```
-  之后的加密文件、`.counts` 和 MANIFEST 权限为 0640，属组是这个组。检查：`sudo -l -U fluxgate-pull` 显示不能运行 sudo；用这个账号 `ssh` 登录得不到 shell。
+  之后的加密文件、`.counts` 和 MANIFEST 权限为 0640，属组是这个组。账号被关在 `/var/backups/fluxgate-sub2api` 里，只读 SFTP，所以在它看来备份目录就是 `/`，拉取时要设 `PULL_SRC=/`（安全复核 S7）。检查：`sudo -l -U fluxgate-pull` 显示不能运行 sudo；用这个账号 `ssh` 登录得不到 shell；SFTP 里上传、建目录、删除都被拒绝，看不到 `/etc`。
+  - **启用前必须先通过**：隔离栈上用同一个 Match 块的测试（`F:\fluxgate-build-tmp\sub2api-fresh\bin\qa-s7-chroot.sh`，记录在 `reports\s7-chroot.txt`）：chroot 内 `internal-sftp -R` 能拉取并且哈希一致，写入全部被拒。
 - 工作站上为拉取单独生成一把 key，不用运维账号和 `~/.ssh/fluxgate`：
   ```sh
   ssh-keygen -t ed25519 -N '' -C fluxgate-backup-pull -f ~/.ssh/fluxgate-backup-pull
@@ -62,13 +73,13 @@ sudo install -m 0644 ops/cron.example /etc/cron.d/fluxgate-sub2api
   ```
 - 工作站（这台 Windows）每天拉取一次，用 Git Bash 运行，存到 `F:\fluxgate-backups\sub2api\`：
   ```sh
-  bash /f/workbench/<仓库>/deploy/sub2api/ops/pull-backups.sh fluxgate-backup-pull /f/fluxgate-backups/sub2api
+  PULL_SRC=/ bash /f/workbench/<仓库>/deploy/sub2api/ops/pull-backups.sh fluxgate-backup-pull /f/fluxgate-backups/sub2api
   ```
   - 只拉 MANIFEST 里列出、且名字符合固定格式的文件（不接受 `/` 和 `..`），每个文件（包括 `.counts`）都按 MANIFEST 核对 sha256（安全复核 S7）。读不到 MANIFEST 或文件列表、有被拒或校验失败的文件时，退出码非零。脚本只处理密文，不碰私钥，也从不删除本地文件。日志写在 `pull.log`。
   - 负面测试（不连网，替身服务器）：`bash ops/test/pull-backups-test.sh`，应显示 `pass=10 fail=0`。启用定时任务之前先跑一次。
   - 用 Windows 计划任务每天运行一次（不弹窗）：
     ```bat
-    schtasks /Create /TN fluxgate-sub2api-pull /SC DAILY /ST 13:00 /TR "\"C:\Program Files\Git\bin\bash.exe\" -lc 'bash /f/workbench/<仓库>/deploy/sub2api/ops/pull-backups.sh'"
+    schtasks /Create /TN fluxgate-sub2api-pull /SC DAILY /ST 13:00 /TR "\"C:\Program Files\Git\bin\bash.exe\" -lc 'PULL_SRC=/ bash /f/workbench/<仓库>/deploy/sub2api/ops/pull-backups.sh'"
     ```
   - 工作站关机时，服务器照常保留本地副本，下次拉取会补齐。
   - `F:\fluxgate-backups\` 只给当前用户访问：
@@ -87,6 +98,11 @@ sudo install -m 0644 ops/cron.example /etc/cron.d/fluxgate-sub2api
   gpg --homedir /f/owner-keys/fluxgate-backup/gnupg --pinentry-mode loopback -d $B/$X.db.dump.gpg \
     | wsl -d fg-cutover95 -- bash /mnt/f/workbench/<仓库>/deploy/sub2api/ops/restore-drill.sh /mnt/f/fluxgate-backups/sub2api/$X.counts
   ```
+- 同一次演练里检查 `.env` 备份能解开、里面的变量齐全（只打印变量名和个数，不打印值）：
+  ```sh
+  gpg --homedir /f/owner-keys/fluxgate-backup/gnupg --pinentry-mode loopback -d $B/$X.env.gpg | bash /f/workbench/<仓库>/deploy/sub2api/ops/env-check.sh
+  ```
+  应显示 `env backup OK`；缺少某个密钥或 `TOTP_ENCRYPTION_KEY` 不是 64 位十六进制时为 `FAILED`。
 - 演练结束后马上运行 `gpgconf --homedir /f/owner-keys/fluxgate-backup/gnupg --kill gpg-agent`，不论成功与否。
 - 解密后的数据流直接进入临时容器，不落成明文文件。恢复用 `--no-owner --no-privileges`，所以备份里指向其他角色（例如 QA 只读账号）的授权不会让演练失败。脚本会输出镜像名、恢复耗时、每张表在源和恢复后的行数以及比较结果；全部一致时退出码为 0，有任何不一致时为 1（安全复核 S3，`ops/test/restore-drill-test.sh` 验证）。临时容器、卷和网络都会自动删除。
 - 把输出存档作为演练记录，内容包括日期、文件名、耗时、表数和是否一致。
@@ -109,7 +125,8 @@ sudo install -m 0644 ops/cron.example /etc/cron.d/fluxgate-sub2api
    gpgconf --homedir /f/owner-keys/fluxgate-backup/gnupg --kill gpg-agent
    ```
    如果 `pg_restore` 因为缺少某个角色而报错，加上 `--no-privileges`，恢复后再按需授权。
-5. `sudo docker compose start sub2api`，再核对行数：`sudo docker compose exec -T postgres psql -U postgres -d sub2api -At -f - < ops/table-counts.sql`。
+5. 如果主机本身也丢了（`.env` 不在了）：先在新主机上按第 1 节放好文件，然后在工作站解密 `.env.gpg`，经 SSH 管道直接写成 `/opt/fluxgate-sub2api/.env`（`sudo install -m 0600 /dev/stdin .env`），不在工作站落明文；必须用备份里的 `TOTP_ENCRYPTION_KEY` 和 `JWT_SECRET`，不能重新生成。
+6. `sudo docker compose start sub2api`，再核对行数：`sudo docker compose exec -T postgres psql -U postgres -d sub2api -At -f - < ops/table-counts.sql`。
 
 ## 5. 升级（一条命令）
 
@@ -118,7 +135,9 @@ sudo bash ops/upgrade.sh weishaw/sub2api:<版本>@sha256:<index digest>
 ```
 
 - 第一步必定是加密备份；然后在本机生成快照 `sub2api_pre_<UTC>`，换镜像，等待健康。
-- 180 秒内不健康就自动回滚。
+- 停应用之后任何一步失败都会告警，并停在确定的状态（QA 第 3 轮第 2 项，`ops/test/upgrade-test.sh` 4 个场景）：
+  - 换镜像之前失败（停应用、快照、写记录）：新版本从没运行过，数据库没动，旧版本重新启动；
+  - 换镜像之后失败（改 `.env`、启动、180 秒内不健康）：自动执行 `rollback.sh --accept-older-snapshot`，镜像和数据库一起回去。快照是几秒前停着应用时拍的，比它新的内容只可能来自失败的新版本，所以这里不需要“快照比配置旧”的保护。
 - 记录写在 `upgrade-history.log`。
 - 升级前要先在隔离栈用恢复出的库跑一遍同一条命令（PLAN §2）。
 
@@ -144,7 +163,7 @@ sudo bash ops/rollback.sh --image-only # 只换镜像（升级没有跑迁移时
 
 | 底线 | 命令 | 期望 |
 | --- | --- | --- |
-| 1 | 外部：`nmap -Pn -p- <公网IP>`；主机：`sudo ss -lntp`；云控制台导出安全组规则 | 只开放 22（限源）、80、443；18090 只在 127.0.0.1；没有 5432 和 6379 |
+| 1 | 外部，**必须从不在 22 端口 allow-list 里的来源**运行（例如手机热点；从 allow-list 来源扫会看到 22 开着，证明不了限源）：`nmap -Pn -p- <公网IPv4>`；主机有 IPv6 时再扫一次：`nmap -6 -Pn -p- <公网IPv6>`；主机：`sudo ss -lntp`；云控制台导出安全组规则（IPv4 和 IPv6 两套） | IPv4 和 IPv6 都只开放 80、443（22 对这个来源不通）；18090 只在 127.0.0.1；没有 5432 和 6379（安全复核 S6） |
 | 1（22 限源） | 从**不在** allow-list 的来源（例如手机热点）：`nc -vz -w 5 <公网IPv4> 22`；主机有 IPv6 时再测 `nc -6 -vz -w 5 <公网IPv6> 22` | 超时或拒绝；从 allow-list 来源能连上（安全复核 S6） |
 | 2 | `curl -sI http://fluxgate.tech/`；`echo \| openssl s_client -connect fluxgate.tech:443 -servername fluxgate.tech 2>/dev/null \| openssl x509 -noout -dates -subject` | 301 到 https；证书在有效期内 |
 | 2（证书校验） | 不加 `-k`：`curl -sS -o /dev/null -w '%{http_code} %{ssl_verify_result}\n' https://fluxgate.tech/`，对 `https://sub2api.fluxgate.tech/` 再做一次 | `200 0` 和 `403 0`：证书链和主机名都校验通过（S6） |
@@ -154,10 +173,17 @@ sudo bash ops/rollback.sh --image-only # 只换镜像（升级没有跑迁移时
 | 4–7、10 | `sudo docker compose config --images`；`sudo stat -c '%a %U' .env`；`sudo docker compose exec -T postgres psql -U postgres -Atc "select rolsuper from pg_roles where rolname='sub2api'"` | 都带 digest；`600 root`；`f` |
 | 7（nginx canary） | `c=canary-$(date +%s)`；`curl -s -o /dev/null "https://fluxgate.tech/v1/models?key=$c"`；`curl -s -o /dev/null "http://fluxgate.tech/?key=$c"`；然后在主机上 `sudo grep -rc "$c" /var/log/nginx/` | 每个日志文件计数都是 0（查询串不进日志，80 端口也一样，S2/S6） |
 | 8 | 服务器 `.env` 里的 `BACKUP_GPG_FPR` 是业主密钥的指纹；工作站 `pull.log` 里有最新一份；按第 3 节演练一次 | 指纹一致；拉取成功；行数全部一致 |
-| 8（无私钥） | `sudo sh -c 'for h in /root $(getent passwd \| cut -d: -f6 \| sort -u); do g=$h/.gnupg; ls -A $g/private-keys-v1.d 2>/dev/null \| sed "s\|^\|$g: \|"; [ -s $g/secring.gpg ] && echo "$g/secring.gpg"; done'` | 没有输出（安全复核 S4；`ops/backup.sh` 每次也会检查，发现就失败并告警） |
-| 8（拉取账号） | `sudo -l -U fluxgate-pull`；`ssh fluxgate-backup-pull true` | 不能运行 sudo；没有 shell（只允许 SFTP） |
+| 8（无私钥） | 全盘查找，不只默认的 `~/.gnupg`（私钥可能放在别的 `GNUPGHOME` 下）：`sudo find / -xdev \( -path /proc -o -path /sys -o -path /var/lib/docker/overlay2 -o -path /var/lib/containerd \) -prune -o \( -path '*/private-keys-v1.d/*' -type f -print \) -o \( -name secring.gpg -size +0 -print \) 2>/dev/null`；有其他挂载的文件系统（`findmnt -t ext4,xfs,btrfs`）时对每个挂载点再跑一次 | 没有输出（安全复核 S4）。`ops/backup.sh` 每次的自动检查只覆盖各账号默认的 `~/.gnupg` |
+| 8（拉取账号） | `sudo -l -U fluxgate-pull`；`ssh fluxgate-backup-pull true`；`echo 'put /etc/hostname /x' \| sftp -b - fluxgate-backup-pull`；`echo 'ls /etc' \| sftp -b - fluxgate-backup-pull` | 不能运行 sudo；没有 shell（只允许 SFTP）；上传被拒（Permission denied）；`/etc` 不存在（被 chroot 在备份目录里，S7） |
+| 8（备份角色和 .env） | `sudo docker compose exec -T postgres psql -U postgres -Atc "select rolname, rolsuper from pg_roles where rolname in ('sub2api','sub2api_backup')"`；`ls /var/backups/fluxgate-sub2api/*.env.gpg \| tail -1` | 两行都是 `f`；有最新一份 `.env.gpg`（第 3 节演练里用 `env-check.sh` 检查过） |
+| 应用设置 | `sudo docker compose exec -T sub2api env \| grep -E '^(JWT_ACCESS_TOKEN_EXPIRE_MINUTES\|JWT_REFRESH_TOKEN_EXPIRE_DAYS\|BILLING_MINIMUM_BALANCE_RESERVE)='`；`sudo awk -F= '/^TOTP_ENCRYPTION_KEY=/{print length($2)}' .env` | `15`、`7`，没有 `BILLING_MINIMUM_BALANCE_RESERVE`；`64`（只打印长度）。TOTP 密钥是启动条件 |
+| 模型和价格 | `sudo bash ops/check-models.sh` | `check-models OK`：每个启用的上游账号和渠道的模型白名单正好是 `ops/priced-models.txt` 的 9 个；模型广场里这 9 个都有输入和输出价格，没有别的模型（不售的 4 个都不在）；分组 `fluxgate-anthropic` 的描述为空（gateway 启动条件） |
+| 日志不含凭据 | `sudo nginx -T 2>/dev/null \| grep -E '^\s*error_log'`；`sudo docker compose exec -T postgres psql -U postgres -Atc 'show log_statement' -c 'show log_parameter_max_length_on_error'` | nginx 每个 server 和 http 层都是 `crit`（main 层的启动日志可以是 `error`）；`none` 和 `0`。应用日志用默认级别 info，不记录请求体和 Authorization（QA 7.5 两次导出没有发现） |
+| 云盘加密（只读） | 云控制台查看系统盘和数据盘的“加密”属性，以及自动快照的加密属性 | 都已加密。没加密时记到 PLAN §19 由业主决定，不在切换前自己改 |
+| 旧客户端和 URL | `sh tools/deploy-check/compat-check.sh https://fluxgate.tech` | `compat-check OK`：`/oauth/desktop/authorize` 是静态升级页（一个 CSP、no-store、无跳转、哈希一致），`/api/v1/desktop/token` 401，`/pricing` 404，跳转是相对地址，凭据放在 API 查询串里返回 400，所有金丝雀不进日志 |
 | 下载（切换当天，桌面安装包放好后） | `curl -s -o /dev/null -w '%{http_code}\n' https://fluxgate.tech/download/<安装包文件名>`；`curl -s https://fluxgate.tech/download/SHA256SUMS.txt`；`curl -s https://fluxgate.tech/download/<安装包文件名> \| sha256sum` | 200；200；算出的哈希和 SHA256SUMS.txt 里这个文件的一行一致（web 测试 2026-12-22：隔离栈上还是 404，因为安装包在切换当天才放） |
 | 流式（切换当天，真实上游） | 用测试 key 请求一段长回复，经 nginx：`curl -N -sS -o /tmp/stream.txt -w 'ttfb=%{time_starttransfer} total=%{time_total}\n' https://fluxgate.tech/v1/messages -H "x-api-key: $KEY" -H 'anthropic-version: 2023-06-01' -H 'content-type: application/json' -d '{"model":"claude-haiku-4-5-20251001","max_tokens":1500,"stream":true,"messages":[{"role":"user","content":"Count from 1 to 300, one number per line."}]}'`；再用 `curl -N ... \| while IFS= read -r l; do date +%s.%N; done \| awk 'NR==1{a=$1} {b=$1} END{print "first",a,"last",b}'` 记录第一块和最后一块到达的时间 | 首字节时间远小于总时间，各块陆续到达，不是最后一次性到达（`proxy_buffering off`）；记录 ttfb 和 total |
+| 真实上游（切换当天，PLAN §18 第 3 步，阻塞上线） | 用专用测试用户的 key（PLAN §11，切换当天创建），经 nginx（`https://fluxgate.tech/v1`）：① 9 个模型各 1 次流式、1 次非流式 `/v1/messages`，共 18 次，每次 `max_tokens` 小于 20；② 1 次 Sonnet 4.5 超过 200k 输入的请求；③ claude-sonnet-5 在 `/v1/chat/completions` 上 1 次非流式、1 次长的流式（`curl -N` 记首字节和总时间）；在后台“使用记录”里逐行核对模型、usage、`total_cost`、`actual_cost` | ① 18 次都是 200，`total_cost` = 官方价 × 用量，`actual_cost` = `total_cost` × 分组倍率；② 被拒绝（预期，不算失败）；③ Chat Completions 格式（choices、message 或 delta、finish_reason、usage，流以 `data: [DONE]` 结束），各块陆续到达，计费用 Sonnet 5 价卡。用完把测试 key 停用（不删除）。**失败时**：不切流量（已切的按 PLAN §6 回维护页）；记录失败的调用、状态码和返回内容（不记 key）；先查渠道映射、账号白名单、上游额度和价卡。某个模型修不好，就从渠道和账号白名单里去掉它，重跑 `check-models.sh` 和这一行，经业主同意后再上线；不改价格，不跳过 ③（操练场依赖它） |
 | 站点 | `sh tools/deploy-check/cutover-urls.sh https://fluxgate.tech https://sub2api.fluxgate.tech` | 全部 ok（包括 `/`、各页面、`/site/` 的 CSP 和 nosniff；管理域名的行默认都期望 403） |
 
 ## 8. 监控和告警
@@ -165,11 +191,36 @@ sudo bash ops/rollback.sh --image-only # 只换镜像（升级没有跑迁移时
 - cron 每 5 分钟运行一次 `ops/monitor.sh`，状态变化时通过 `ops/alert.sh` 发 webhook。
   - webhook 是 release bot 的 Orca webhook，URL 只写在 `.env` 的 `ALERT_WEBHOOK_URL` 里。
   - 发送的 JSON 为 `{"host","check","state","time","text"}`，内容不含任何密钥。
+- `monitor.sh` 还检查 Redis（带密码 `PING`，失败告警 `redis=...`），以及 nginx 限流：error_log 是 crit 之后，limit_req 的拒绝不再写进 error.log，改为数访问日志里新增的 429 行，每次运行达到 `RATE_LIMIT_ALERT`（默认 100）就告警 `nginx-429>=...`。
+- 每天 01:05 UTC（北京时间 09:05）`ops/negative-balance.sh` 把余额为负的用户（只有用户 id、余额、并发数和状态，不含邮箱）发到 webhook；没有就不发。
 - 手动测试：`sudo bash ops/alert.sh manual TEST "test from fluxgate"`。
 - 查看日志：
   - `journalctl -t fluxgate-sub2api-monitor`
   - `journalctl -t fluxgate-sub2api-backup`
   - `sudo docker compose logs --since 1h sub2api`
+
+### 负余额告警的处理
+
+透支是设计允许的（PLAN §12）：最多约 3 个大请求同时在途（并发 3），加上最长 300 秒的鉴权缓存延迟。对告警里列出的每个用户：
+
+1. 在后台把这个用户停用，或把并发改成 1（`用户` → 编辑）。
+2. 通过 release bot 告诉业主（用户 id、余额），由业主和用户结算。
+3. 结算后重新启用，或把并发改回 3。
+
+不删除任何用户数据。
+
+### 强制用户下线（应急）
+
+访问令牌有效期 15 分钟。退出登录和“撤销全部会话”只作废刷新令牌，已经发出的访问令牌在到期前仍然有效。要立刻让某个用户下线：在后台停用这个用户，或改他的密码或邮箱；之后最多 15 分钟内旧访问令牌全部失效。
+
+### 没有 error.log 细节时怎么排查
+
+nginx 的 error_log 是 crit（QA 7.5），按请求的错误不再写进 error.log，因为那一行会带上完整的查询串。排查时看访问日志 `/var/log/nginx/access.log`（仍然不记录查询串）：
+
+- `$status`、`us=`（上游状态）、`ua=`（上游地址）、`rt=` 和 `urt=`（总耗时和上游耗时）、`rl=`（请求长度）、`rid=`（请求 id）。
+- 413 是请求体超过 100 MB（这时 `us=` 是 `-`，没有转给上游）；504 是上游超时；502 时用 `rid=` 去应用日志里找：找不到、`urt=` 接近 0，是 nginx 连不上 sub2api（看 `docker compose ps`）；找得到，是 sub2api 自己返回的 502（多半是上游模型服务出错）。
+- `rid=` 也作为 `X-Request-ID` 传给 sub2api，应用日志里的 `request_id` 是同一个值：`sudo docker compose exec -T sub2api grep <rid> /app/data/logs/sub2api.log`。
+- 还会进 error.log 的只有 crit 及以上的按请求消息（例如打开的文件太多、磁盘写满、静态目录里出现非普通文件），这些说明主机本身有问题，也会带上请求行（已知残留，PLAN §17）。
 
 ## 9. 隔离 QA 栈（WSL `fg-cutover95`，只用于测试）
 
@@ -182,6 +233,7 @@ sudo bash ops/rollback.sh --image-only # 只换镜像（升级没有跑迁移时
 | 生产 nginx 配置演练 | `fg-qa-prodnginx`（host 网络，自签证书，在 443/80 上跑本分支的 `fluxgate-sub2api.conf` 和 `pool.hardened.conf`）。用 `--resolve fluxgate.tech:443:127.0.0.1 -k` 访问 |
 | QA 账号和只读库 | `F:\fluxgate-build-tmp\sub2api-fresh\qa-access\qa-access.env`（只有当前用户可读） |
 
+- 重建生产 nginx 演练（`bin/qa-prod-nginx-<commit>.sh`）会先把旧日志复制到 `/root/qa-prodnginx-logs/<UTC>/` 再重建，不再丢日志；只换配置或站点时用 `bin/qa-prodnginx-reload-<commit>.sh`，原地复制后 `nginx -s reload`，不重启容器。
 - QA 栈不连接任何生产数据、凭据或上游。
 - 升级、回滚和恢复演练的命令与生产相同。
 
@@ -209,7 +261,45 @@ sudo bash ops/rollback.sh --image-only # 只换镜像（升级没有跑迁移时
 4. **检查**：
    ```sh
    sh tools/deploy-check/download-check.sh https://fluxgate.tech
+   sh tools/deploy-check/compat-check.sh https://fluxgate.tech
    ```
-   应全部 ok：`latest.json` 为 200、`application/json`、合法 JSON；`SHA256SUMS.txt` 为 200；列出的每个文件为 200 且哈希一致；缺文件返回 404。再用旧客户端确认它能发现新版本（步骤以桌面提供的为准）。
-5. **失败时**：把 `latest.json` 移回暂存目录（旧客户端就不会去下载），其余文件留着，修好后重新执行第 3、4 步。不删除任何文件。
-6. 切换日 + 30 天：删除 `fluxgate-sub2api.conf` 里 `/api/v1/desktop/token` 的临时 401 规则（PLAN §16），`nginx -t` 后 reload。
+   应全部 ok：
+   - `latest.json` 为 200、`application/json`、合法 JSON（没发布时是 404）；`SHA256SUMS.txt` 为 200；
+   - 列出的每个安装包：200，没有跳转，`Content-Length` 等于实际字节数，类型不是 `text/html`，哈希一致，Range 请求返回 206（桌面 switch-day-client.md 第 5 节）；
+   - `/downloads/fluxgate-agent/tools/tool-versions.json`：是 `{"schema":1,...}` 的 JSON，每个工具的 `url` 为 200、没有跳转、大小一致。桌面要求它可用，放好之后用 `REQUIRE_TOOLS=1 TOOLS_SHA=1 sh tools/deploy-check/download-check.sh https://fluxgate.tech` 检查。**现状（2026-12-22 只读检查）**：现网这个地址返回的是 new-api 的网页（200 `text/html`），并没有这份清单，旧站点上没有可以搬的文件；清单和工具压缩包要由桌面提供（见 PLAN §16）；
+   - 缺文件返回 404；`/oauth/desktop/authorize` 是升级页，`/api/v1/desktop/token` 返回 401。
+5. **桌面的切换当天检查**（桌面 switch-day-client.md 第 5 节）：
+
+   | 检查 | 预期结果 |
+   | --- | --- |
+   | 打开官网首页，看下载区 | 显示新版版本号，按钮指向新安装包 |
+   | `curl -sI <安装包地址>` | 200，不是重定向，`Content-Length` 等于发布记录里的大小，类型不是 `text/html` |
+   | 下载安装包后算 SHA256 | 与发布记录一致 |
+   | `curl -s https://fluxgate.tech/downloads/fluxgate-agent/tools/tool-versions.json` | 200，是 JSON，`schema` 为 1，不是网页；其中每个 `url` 用 `curl -sI` 为 200、无重定向、大小与清单一致 |
+   | `curl -s https://fluxgate.tech/download/latest.json`（只有决定启用自动更新才需要） | 200，是 JSON；再按桌面的 `feed.mjs verify` 验证，预期 `sees: available` |
+   | `curl -s -o /dev/null -w '%{http_code}' -X POST https://fluxgate.tech/api/v1/desktop/token` | 401 |
+   | 用 0.6.3 r3 点“检查更新” | 显示“检查更新失败”，这是正常的 |
+   | 用 0.6.5 候选点“检查更新” | 提示未启用自动更新，并有“打开官网”按钮 |
+   | 新版首次启动，粘贴 key | 连接成功，能看到模型列表和美元余额，能完成一次对话 |
+   | 在装有旧版数据的测试机上覆盖安装 | 要求重新连接；旧工作台会话不显示，数据文件仍在 |
+
+6. **正式安装包（发布构建）**，安装包发布之后、标记切换完成之前。正式包把站点写死在包里，只有测试包能指向隔离栈，所以要单独检查：
+
+   | 检查 | 预期结果 |
+   | --- | --- |
+   | 设置站点覆盖环境变量 `<变量名：等桌面在 PR 37 定稿后给出>` 后启动正式包（步骤：`<等桌面给出>`） | 仍然只连接生产站点 `https://fluxgate.tech`，从不连接变量里的地址 |
+   | 在已切换的生产栈上，用正式包粘贴 key 连接一次，再完成一次对话（步骤：`<等桌面给出>`） | 连接成功，对话完成 |
+
+7. **业主操作（切换当天，安装包发布之后）**——旧版登录页的样子和“打开下载页”的效果只有源码和原功能的证据，没有实测（PLAN §17 已知风险；QA 1.7 改为“业主切换当天本人验证”）：
+   1. 切换完成后，打开自己电脑上现有的 Fluxgate（旧版）。
+   2. 如果显示未登录或弹出「会话已失效」，点「Log in」或「重新登录」。如果仍显示已登录，先在账户菜单里退出登录，再点登录。说明：旧版要等原登录令牌到期、去刷新时才发现服务已切换，所以切换后一段时间内可能仍显示已登录；切换后在旧版里退出登录是否顺利未经实测。
+   3. 登录窗口里应出现「旧版已停止服务，请安装新版」页面。点「打开下载页」，系统浏览器应打开官网下载区。
+   4. 下载新版，覆盖安装，打开后按提示用 API 密钥连接一次。旧版的本机工作台会话在新版里不显示，数据仍保留在电脑上。
+
+   如果第 3 步没出现提示页，或链接点了没反应：直接在浏览器打开 https://fluxgate.tech 下载新版，并把当时看到的画面告诉 release。
+8. **失败时**：把 `latest.json` 移回暂存目录（旧客户端就不会去下载），其余文件留着，修好后重新执行第 3、4 步。不删除任何文件。
+9. 切换日 + 30 天（PLAN §16），两条临时规则一起删除，`nginx -t` 后 reload：
+   - `fluxgate-sub2api.conf` 里 `location = /api/v1/desktop/token` 的 401；
+   - `fluxgate-sub2api.conf` 里 `location = /oauth/desktop/authorize` 的静态升级页（`/var/www/fluxgate/compat/desktop-upgrade.html` 可以留着，不再被引用）。
+
+   删除之后，这两个地址回到 `^~ /api/v1/desktop/` 的 503 和 `^~ /oauth/` 的 302 → `/login`；同时把 `tools/deploy-check/cutover-urls.tsv` 和 `compat-check.sh` 里对应的行改掉。

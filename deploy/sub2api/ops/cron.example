@@ -5,3 +5,5 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 17 3 * * * root bash /opt/fluxgate-sub2api/ops/backup.sh daily 2>&1 | logger -t fluxgate-sub2api-backup
 # health monitor every 5 minutes; alerts only on a change
 */5 * * * * root bash /opt/fluxgate-sub2api/ops/monitor.sh 2>&1 | logger -t fluxgate-sub2api-monitor
+# daily negative-balance summary at 01:05 UTC (09:05 Shanghai) to the alert webhook; silent when none
+5 1 * * * root bash /opt/fluxgate-sub2api/ops/negative-balance.sh 2>&1 | logger -t fluxgate-sub2api-negative

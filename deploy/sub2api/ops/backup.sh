@@ -4,8 +4,12 @@
 # Writes, in $BACKUP_DIR (root 0700, outside every container volume):
 #   sub2api-<UTC>-<label>.db.dump.gpg    pg_dump -Fc of database sub2api
 #   sub2api-<UTC>-<label>.appdata.tgz.gpg  the app-data volume (config.yaml, pricing file)
+#   sub2api-<UTC>-<label>.env.gpg       the stack .env (secrets, including TOTP_ENCRYPTION_KEY and
+#                                        JWT_SECRET): without it a restore cannot decrypt 2FA secrets
 #   sub2api-<UTC>-<label>.counts        row count per table (no content), for restore-drill.sh
 #   MANIFEST                               one line per file: time, size, sha256, key id (none for .counts)
+# The database is read with the role sub2api_backup (member of pg_read_all_data only; initdb),
+# never the superuser (credential control 2).
 # Plaintext never touches the disk: pg_dump and tar stream through gpg, encrypted to
 # the public key BACKUP_GPG_FPR only. This host has no private key (checked each run).
 # Retention: files of this script older than BACKUP_KEEP_DAYS are removed, but the
@@ -38,9 +42,11 @@ gh=$(mktemp -d); trap 'rm -rf "$gh"' EXIT
 gpg --homedir "$gh" --batch -q --import "$pub" 2>/dev/null || fail "cannot import $pub"
 gpg --homedir "$gh" --batch --with-colons --list-keys "$fpr" 2>/dev/null | grep -q "^fpr:::::::::$fpr:" || fail "BACKUP_GPG_FPR does not match $pub"
 [ -z "$(gpg --homedir "$gh" --batch --list-secret-keys 2>/dev/null)" ] || fail "a private key is present"
-# no private key anywhere on this host (security S4): root's and every account's GnuPG home.
+# no private key in the default GnuPG homes (security S4): root's and every account's ~/.gnupg.
 # File checks only (GnuPG 2.1+ keeps secret keys in private-keys-v1.d, 1.x in secring.gpg),
-# so no other keyring is opened or modified.
+# so no other keyring is opened or modified. This automated check covers ONLY these default
+# locations: a key kept under another GNUPGHOME is not seen here. The whole-disk search is a
+# manual pre-switch item (RUNBOOK section 7, item 8).
 for home in $( { echo /root; getent passwd | cut -d: -f6; ls -d /home/* 2>/dev/null; } | sort -u); do
   g=$home/.gnupg; [ -d "$g" ] || continue
   if [ -n "$(ls -A "$g/private-keys-v1.d" 2>/dev/null)" ] || [ -s "$g/secring.gpg" ]; then
@@ -50,18 +56,21 @@ done
 enc() { gpg --homedir "$gh" --batch --yes --trust-model always --compress-algo none -e -r "$fpr" -o "$1"; }
 ts=$(date -u +%Y%m%dT%H%M%SZ); base="$dir/sub2api-$ts-$label"
 # 1. database (custom format, consistent snapshot, low priority)
-$DC exec -T postgres sh -c 'exec ionice -c3 nice -n19 pg_dump -U postgres -d sub2api -Fc --serializable-deferrable' \
+$DC exec -T postgres sh -c 'exec ionice -c3 nice -n19 pg_dump -U sub2api_backup -d sub2api -Fc --serializable-deferrable' \
   | enc "$base.db.dump.gpg.partial" || fail "pg_dump or gpg failed"
 # shellcheck disable=SC2015
 [ -s "$base.db.dump.gpg.partial" ] && mv "$base.db.dump.gpg.partial" "$base.db.dump.gpg" || fail "empty database backup"
 # row counts of the same moment (taken right after the dump; counts only), for the restore drill
-$DC exec -T postgres psql -U postgres -d sub2api -At -v ON_ERROR_STOP=1 < "$here/table-counts.sql" > "$base.counts" || fail "row counts failed"
+$DC exec -T postgres psql -U sub2api_backup -d sub2api -At -v ON_ERROR_STOP=1 < "$here/table-counts.sql" > "$base.counts" || fail "row counts failed"
 # 2. app data volume (no logs)
 $DC exec -T sub2api sh -c 'cd /app/data && tar -czf - --exclude=./logs .' \
   | enc "$base.appdata.tgz.gpg.partial" || fail "app data tar or gpg failed"
 mv "$base.appdata.tgz.gpg.partial" "$base.appdata.tgz.gpg"
+# 2b. the stack .env, encrypted like the rest (restore needs TOTP_ENCRYPTION_KEY and the other secrets)
+enc "$base.env.gpg.partial" < "$stack/.env" || fail ".env gpg failed"
+[ -s "$base.env.gpg.partial" ] && mv "$base.env.gpg.partial" "$base.env.gpg" || fail "empty .env backup"
 # 3. manifest: the OpenPGP header shows the recipient key id; no private key is needed for that
-for f in "$base.db.dump.gpg" "$base.appdata.tgz.gpg"; do
+for f in "$base.db.dump.gpg" "$base.appdata.tgz.gpg" "$base.env.gpg"; do
   # list-packets exits 2 here (no secret key to decrypt with, by design); only the header matters
   kid=$( { gpg --homedir "$gh" --batch --list-packets "$f" 2>/dev/null || true; } | sed -nE 's/.*pubkey enc packet: version [0-9]+, algo [0-9]+, keyid ([0-9A-F]+).*/\1/p' | head -1)
   [ -n "$kid" ] || fail "no public-key encryption header in $(basename "$f")"
@@ -73,8 +82,8 @@ chmod 0600 "$base".* "$dir/MANIFEST"
 if [ -n "$pullgrp" ]; then chgrp "$pullgrp" "$base".* "$dir/MANIFEST" && chmod 0640 "$base".* "$dir/MANIFEST" || fail "chgrp $pullgrp failed"; fi
 # 4. retention: only this script's files, never the newest 3 database backups
 newest=$(ls -1t "$dir"/sub2api-*.db.dump.gpg 2>/dev/null | head -3)
-find "$dir" -maxdepth 1 -type f \( -name 'sub2api-*.db.dump.gpg' -o -name 'sub2api-*.appdata.tgz.gpg' -o -name 'sub2api-*.counts' \) -mtime +"$keep" | while read -r f; do
-  stem=${f%.db.dump.gpg}; stem=${stem%.appdata.tgz.gpg}; stem=${stem%.counts}
+find "$dir" -maxdepth 1 -type f \( -name 'sub2api-*.db.dump.gpg' -o -name 'sub2api-*.appdata.tgz.gpg' -o -name 'sub2api-*.env.gpg' -o -name 'sub2api-*.counts' \) -mtime +"$keep" | while read -r f; do
+  stem=${f%.db.dump.gpg}; stem=${stem%.appdata.tgz.gpg}; stem=${stem%.env.gpg}; stem=${stem%.counts}
   case "$newest" in *"$stem.db.dump.gpg"*) continue ;; esac
   rm -f -- "$f" && echo "pruned $(basename "$f")"
 done

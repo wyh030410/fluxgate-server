@@ -1,6 +1,6 @@
 # sub2api 切流手册（new-api → 新建的独立 sub2api 实例 T）
 
-> **2026-12-22 起的新方案见 [`deploy/sub2api/PLAN.md`](../sub2api/PLAN.md)。** 本目录的 `nginx/` 继续使用，由 deploy-check 检查。反向追平、handover、对账脚本和 `target/` 属于旧切换方案，不再使用，作为历史保留；是否删除要业主确认，并在以后单独的 PR 里做。
+> **2026-12-22 起的新方案见 [`deploy/sub2api/PLAN.md`](../sub2api/PLAN.md)。** `backup-pubkey.asc` 已停用（内容是停用说明，不是密钥），旧切换脚本因此不能运行。 本目录的 `nginx/` 继续使用，由 deploy-check 检查。反向追平、handover、对账脚本和 `target/` 属于旧切换方案，不再使用，作为历史保留；是否删除要业主确认，并在以后单独的 PR 里做。
 
 范围：fluxgate.tech 网站和网关，以及管理域名 sub2api.fluxgate.tech。不含桌面端打包。
 - 本目录归 release：切流和回滚脚本、T 的 compose、nginx 候选配置、对账 SQL、演练。
@@ -28,7 +28,7 @@
 | `PINS.env.example` | 发布时钉死的提交号、镜像、导入工具 hash、阻塞闸门 |
 | `baseline/live-files.sha256` | 现网 nginx 和静态文件 hash，preflight 时复核 |
 | `artifacts.sha256` | 本目录候选文件的 hash，preflight 时复核；`tools/deploy-check/check.sh` 也会检查 |
-| `backup-pubkey.asc` | 备份加密**公钥**（私钥不在服务器上，也不和备份放在同一台机器或同一目录） |
+| `backup-pubkey.asc` | **已停用，不得使用**（2026-12-22，安全复核）：文件内容换成了停用说明，旧公钥只留在 git 历史里；`scripts/cutover.sh` 导入它会失败，所以旧脚本不能再运行。新栈的备份加密到业主的密钥（`deploy/sub2api/PLAN.md` §4） |
 
 ## §0 能否开工（go / no-go）与所有者停止点
 
@@ -167,7 +167,7 @@ T 只在 `127.0.0.1:18090` 发布一个端口；数据库和 Redis 不发布端�
 |---|---|---|---|---|
 | 6 个 new-api 支付回调（ROUTES #24） | new-api；支付配置 0，订单 0，14 天 0 次命中 | 503 可重试 | 503 可重试（`fluxgate-retired.conf`）；T 支付渠道保持 0，直到所有者启用 | 切回 new-api 配置即恢复 |
 | Google OIDC `/oauth/oidc` | new-api，`https://fluxgate.tech/oauth/oidc`，14 天 15 次成功回调 | 503 | `/oauth/*` 302 到 `/login`；T 的回调为 `/api/v1/auth/oauth/oidc/callback`（契约待验，`GATE_OAUTH_CALLBACK`） | 旧回调地址一直保留在控制台，切回即恢复 |
-| 桌面 `/oauth/desktop/authorize` | new-api | 503 | 503 `pending_contract`，直到 `GATE_DESKTOP` 关闭 | 切回即恢复 |
+| 桌面 `/oauth/desktop/authorize` | new-api | 200 静态升级页（临时，切换日 + 30 天删除） | 200 静态升级页 | 切回即恢复 |
 
 Google 回调**新增 → 并存 → 恢复**（控制台由所有者维护，release 不登录、不操作；先在隔离环境用测试 OAuth 客户端演练）：
 1. 新增：窗口前，所有者在 Google 控制台给同一 OAuth 客户端**加上** T 的回调 `https://fluxgate.tech/api/v1/auth/oauth/oidc/callback`，**不删**旧的 `https://fluxgate.tech/oauth/oidc`。

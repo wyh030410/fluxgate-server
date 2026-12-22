@@ -15,7 +15,7 @@ GET	/playground.html	200	-	hdr:^content-security-policy:.*default-src 'none'	sit
 GET	/playground.html	200	-	hdr:^x-content-type-options: *nosniff	nosniff on every page (B1)
 GET	/playground.html	200	-	Fluxgate	playground page served statically (PR #48), not the SPA
 GET	/download/Fluxgate-Setup-latest-x64.exe	200	-	-	static download
-GET	/pricing	302	-	-	legacy redirect -> /models.html
+GET	/pricing	404	-	-	old /pricing page gone: 404, no redirect (QA 2026-12-22)
 GET	/console	302	sub2api	-	legacy console -> /dashboard
 GET	/console/topup	302	sub2api	-	legacy -> /purchase
 GET	/console/token	302	sub2api	-	legacy -> /dashboard
@@ -23,7 +23,7 @@ GET	/sign-up	302	sub2api	-	-> /register
 GET	/wallet	302	sub2api	-	-> /purchase
 GET	/usage-logs	302	sub2api	-	-> /usage
 GET	/oauth/oidc	302	sub2api	-	old OIDC callback -> /login
-GET	/oauth/desktop/authorize	503	sub2api	pending_contract	PENDING desktop contract
+GET	/oauth/desktop/authorize?client_id=fluxgate-agent&state=x	200	sub2api	hdr:^content-type: *text/html; charset=utf-8	old desktop client sign-in: static upgrade page, no redirect (temporary, switch day + 30; compat-check.sh)
 GET	/login	200	sub2api	hdr:^content-security-policy:.*nonce-	sub2api SPA with its own nonce CSP (L6)
 GET	/register	200	sub2api	-	sub2api SPA (registration flag decides)
 GET	/dashboard	200	sub2api	-	sub2api SPA
@@ -95,7 +95,7 @@ GET	/api/uptime/status	404	sub2api	not_found	new-api public uptime (live: ACAO *
 GET	/api/perf-metrics/summary	404	sub2api	not_found	new-api public perf metrics (live: ACAO *) retired
 GET	/api/perf-metrics	404	sub2api	not_found	new-api public perf metrics retired
 # model API on fluxgate.tech: /v1 and /v1beta only (M1); keys in the query string are not logged (F)
-GET	/v1beta/models?key=sk-fgaudit-CANARYURL	401	sub2api	-	Gemini ?key= with an invalid key
+GET	/v1beta/models?key=sk-fgaudit-CANARYURL	400	-	credentials_in_query	Gemini ?key=: refused by nginx before proxying, never reaches error_log (credential control 4)
 GET	/v1/realtime	401	sub2api	-	sub2api realtime needs a key
 GET	/usage	200	sub2api	-	sub2api SPA route (root /usage is not an API)
 # M1: sub2api root-path model API closed on fluxgate.tech

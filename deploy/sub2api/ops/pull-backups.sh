@@ -19,7 +19,7 @@ mkdir -p "$dst"
 log() { printf '%s pull-backups: %s\n' "$(date -u +%FT%TZ)" "$*" | tee -a "$dst/pull.log"; }
 # sftp only: the pull account can be limited to internal-sftp (no shell, no commands)
 sftp_() { sftp -q -b - -o BatchMode=yes -o ConnectTimeout=20 "$host"; }
-name_re='^sub2api-[0-9]{8}T[0-9]{6}Z-(daily|pre-upgrade|manual)\.(db\.dump\.gpg|appdata\.tgz\.gpg|counts)$'
+name_re='^sub2api-[0-9]{8}T[0-9]{6}Z-(daily|pre-upgrade|manual)\.(db\.dump\.gpg|appdata\.tgz\.gpg|env\.gpg|counts)$'
 tmp=$(mktemp -d "$dst/.pull.XXXXXX"); trap 'rm -rf "$tmp"' EXIT   # on the target drive, not C:
 printf 'get %s/MANIFEST %s/MANIFEST\n' "$src" "$tmp" | sftp_ >/dev/null 2>&1 && [ -s "$tmp/MANIFEST" ] \
   || { log "FAILED: cannot read $src/MANIFEST on $host"; exit 1; }

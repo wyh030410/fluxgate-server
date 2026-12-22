@@ -1,0 +1,2 @@
+# Served byte-for-byte; the nginx CSP pins a hash of its inline style (web, 2026-12-22).
+deploy/sub2api-cutover/compat/*.html -text
