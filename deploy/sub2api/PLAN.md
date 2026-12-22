@@ -131,7 +131,7 @@ S-old 在 new-api 下线之前保持原样。下线后**停用**（不删除）�
   - 分组：改名为 `fluxgate-anthropic`，倍率**未定，由业主决定**（写进 `ops/owner-decisions.env`，见 §14 第 6 项），`claude_code_only=false`；
   - 上游账号：anthropic；
   - 必要的设置。
-- 上游凭据由业主本人在新后台录入，不经过文件或邮件。S-old 账号原来用的 socks5 代理，是否保留由 coco 决定。
+- 上游凭据由业主本人在新后台录入，不经过文件或邮件。S-old 账号原来用的 socks5 代理：**保留**（coco 2026-12-22 决定：上游账号在切换前后看到同一个出口地址）。新栈里的条目名为 `s-old-socks5`，它的地址、端口、用户名和密码不进仓库、聊天、邮件或报告；业主在后台自己录入，或在业主批准的上线确认单有那一行时由 worker 从 S-old 库复制（RUNBOOK §1“第 1 步”第 5、7 项）。账号绝不改成直连。
 - 合规承诺不能带过来，必须重新接受（§13）。
 
 S-old 残留清理清单（恢复副本只读核对的结果）。原则是能停用就不删除；每一次删除或重新初始化都是单独的一步，需要业主确认；加密备份一律保留：
@@ -230,7 +230,7 @@ S-old 残留清理清单（恢复副本只读核对的结果）。原则是能�
 | 4 | `payment_enabled` | worker（保持） | 保持 false（默认） |
 | 5 | `subscription_enabled` | worker | **改为 false**（默认是开启的，会留下一个点了没用的"续费"按钮） |
 | 6 | 分组 | worker（倍率取自业主的决定） | `fluxgate-anthropic`，**描述留空**（广场对所有人显示；切换前 `check-models.sh` 检查），anthropic，倍率**由业主定**（隔离栈 0.275 只用于测试）：业主的决定提交到 `ops/owner-decisions.env` 的 `GROUP_RATE_MULTIPLIER`，`ops/admin-config.sh` 按它设置；文件里还是 `PENDING_OWNER` 或分组倍率和它不同，切换前 `check-models.sh` 就失败，`claude_code_only=false`，长上下文计价开启，Sonnet 5 同名价卡（§11），不设用户专属倍率。业主建的分组「内测」保持原样，用途待业主说明 |
-| 7 | 上游账号 | **业主**录入凭据；worker 挂分组、设白名单 | 业主在后台录入（OAuth 授权）；worker 经管理 API 把它挂到这个分组、设好 9 个模型的白名单，凭据不经过 worker |
+| 7 | 上游账号 | **业主**录入凭据；worker 挂分组、设白名单 | 业主在后台录入（OAuth 授权），代理选 `s-old-socks5`（§8）；worker 经管理 API 对代理探测一次（失败就停，不改直连），再把账号挂到这个分组、设好 9 个模型的白名单，凭据不经过 worker；切换前检查每个启用账号都用 `s-old-socks5` |
 | 8 | 渠道和价卡 | worker | 渠道 `fluxgate-anthropic-standard` 关联这个分组，列出 9 个模型；只有 Sonnet 4.5 一张区间价卡（§11），其余用官方基础价，不加覆盖 |
 | 9 | `model_plaza_enabled` / `model_plaza_require_auth` | worker | true / false |
 | 10 | Google 登录 | **业主**（可选，含 client secret） | 回调 `https://fluxgate.tech/api/v1/auth/oauth/google/callback`（可选） |

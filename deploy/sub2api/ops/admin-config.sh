@@ -15,7 +15,15 @@
 # the owner's own act; PLAN section 13), touch admin keys, create or delete upstream
 # accounts or send credentials (the owner enters them; account updates send the redacted
 # credentials back and sub2api keeps the stored secrets), or touch any group other than
-# fluxgate-anthropic (the groups default and 内测 stay as they are).
+# fluxgate-anthropic (the groups default and 内测 stay as they are). It never prints the proxy's
+# address, port, username or password, or the egress address the proxy test reports, and it never
+# lets an account go direct: no proxy entry or a failed probe stops it (PLAN section 8).
+#
+# Upstream proxy s-old-socks5 (coco 2026-12-22): if an entry with that name exists (the owner typed
+# it in the console) it is used as it is; otherwise it is created from PROXY_FILE (default
+# /root/fluxgate-proxy.json, 0600, written only by the gated step in RUNBOOK section 1, step 1).
+# Run apply once before the owner adds the account (it stops with exit 3 after the proxy), then
+# again after; the second run probes the proxy once and binds the account(s) to it.
 set -euo pipefail   # an API error inside a pipeline or assignment stops the script too
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 mode=${1:-}
@@ -24,6 +32,8 @@ B=${SUB2API_URL:-http://127.0.0.1:18090}
 KEYF=${ADMIN_KEY_FILE:-/root/fluxgate-step1.key}
 GROUP=fluxgate-anthropic
 CHANNEL=fluxgate-anthropic-standard
+PROXY=s-old-socks5
+PROXYF=${PROXY_FILE:-/root/fluxgate-proxy.json}
 SOURCES="dingtalk email github google linuxdo oidc wechat"
 [ -f "$KEYF" ] || { echo "no key file $KEYF (RUNBOOK section 1, step 1)" >&2; exit 1; }
 [ "$(stat -c '%a %u' "$KEYF")" = "600 $(id -u)" ] || { echo "$KEYF must be mode 600 and owned by the user running this (root under sudo)" >&2; exit 1; }
@@ -57,7 +67,32 @@ api GET /api/v1/admin/compliance > "$work/c.json"
 jq -e '.data.required == false and .data.acknowledgement != null' "$work/c.json" > /dev/null || { echo "the owner has not accepted the compliance commitment; stopping (only the owner can)" >&2; exit 1; }
 echo "ok: compliance accepted by the key's creator"
 
-# 1. settings (PLAN section 14 rows 1-5, 9, 11, 13, 14, 16): GET, change only these, PUT back
+# 1. the upstream proxy s-old-socks5 (row 7, PLAN section 8): use the owner's entry, or create it
+# from the root-only file; fallback_mode none, so a proxy failure never falls back to direct.
+api GET /api/v1/admin/proxies/all > "$work/p.all"
+pid=$(jq -r --arg n "$PROXY" '[.data | (if type == "object" then .items else . end)[] | select(.name == $n)] | if length == 1 then .[0].id elif length == 0 then "" else "many" end' "$work/p.all")
+[ "$pid" = many ] && { echo "more than one proxy named $PROXY; stopping" >&2; exit 1; }
+if [ -n "$pid" ]; then
+  jq -e --argjson i "$pid" '.data | (if type == "object" then .items else . end)[] | select(.id == $i) | .status == "active" and ((.fallback_mode // "none") == "none")' "$work/p.all" > /dev/null ||
+    { echo "proxy $PROXY (id $pid) is not active with fallback none; fix it in the console; stopping" >&2; exit 1; }
+  echo "proxy $PROXY: exists (id $pid), used as it is"
+elif [ -f "$PROXYF" ]; then
+  [ "$(stat -c '%a %u' "$PROXYF")" = "600 $(id -u)" ] || { echo "$PROXYF must be mode 600 and owned by the user running this" >&2; exit 1; }
+  ( umask 077; jq --arg n "$PROXY" '{name: $n, protocol, host, port: (.port | tonumber), username, password, fallback_mode: "none"}' "$PROXYF" > "$work/p.put" ) ||
+    { echo "$PROXYF is not the expected JSON; stopping" >&2; exit 1; }
+  echo "proxy $PROXY: missing, will be created from $PROXYF"
+  write POST /api/v1/admin/proxies "$work/p.put" "create proxy $PROXY"
+  rm -f "$work/p.put"
+  if [ "$mode" = apply ]; then
+    api GET /api/v1/admin/proxies/all > "$work/p.all"
+    pid=$(jq -r --arg n "$PROXY" '.data | (if type == "object" then .items else . end)[] | select(.name == $n) | .id' "$work/p.all")
+    [ -n "$pid" ] || { echo "proxy $PROXY not found after creating it" >&2; exit 1; }
+  fi
+else
+  echo "no proxy entry $PROXY and no $PROXYF: the owner creates the entry in the console (OWNER-GUIDE A), or the gated copy runs (RUNBOOK section 1, step 1); stopping" >&2; exit 1
+fi
+
+# 2. settings (PLAN section 14 rows 1-5, 9, 11, 13, 14, 16): GET, change only these, PUT back
 api GET /api/v1/admin/settings | jq '.data' > "$work/s.before"
 jq --arg src "$SOURCES" --arg contact "${CONTACT_INFO-__keep__}" '
   .registration_enabled = true | .default_balance = 0 | .default_concurrency = 3
@@ -70,13 +105,13 @@ jq --arg src "$SOURCES" --arg contact "${CONTACT_INFO-__keep__}" '
   | (if $contact == "__keep__" then . else .contact_info = $contact end)' "$work/s.before" > "$work/s.put"
 changed "settings" "$(cat "$work/s.before")" "$(cat "$work/s.put")" && write PUT /api/v1/admin/settings "$work/s.put" "settings"
 
-# 2. overload cooldown G2 (row 17): enabled, 1 minute
+# 3. overload cooldown G2 (row 17): enabled, 1 minute
 api GET /api/v1/admin/settings/overload-cooldown | jq -c '.data' > "$work/oc.before"
 echo '{"enabled":true,"cooldown_minutes":1}' > "$work/oc.put"
 echo "overload cooldown: $(cat "$work/oc.before") -> enabled, 1 minute"
 jq -e '.enabled == true and .cooldown_minutes == 1' "$work/oc.before" > /dev/null || write PUT /api/v1/admin/settings/overload-cooldown "$work/oc.put" "overload cooldown"
 
-# 3. the sold group (row 6): rate from the owner's decision, empty description, Sonnet 5 card
+# 4. the sold group (row 6): rate from the owner's decision, empty description, Sonnet 5 card
 gfields=$(jq -nc --argjson r "$rate" '{description: "", platform: "anthropic", rate_multiplier: $r, claude_code_only: false,
   subscription_type: "standard", long_context_pricing_enabled: true,
   model_pricing: [{platform: "anthropic", models: ["claude-sonnet-5"], billing_mode: "token",
@@ -100,7 +135,7 @@ else
   write PUT "/api/v1/admin/groups/$gid" "$work/g.put" "group $GROUP"
 fi
 
-# 4. the channel (row 8): the 9 models, linked to the group, Sonnet 4.5 interval card (section 11)
+# 5. the channel (row 8): the 9 models, linked to the group, Sonnet 4.5 interval card (section 11)
 cfields() { jq -nc --argjson g "${1:-0}" --argjson m "$models" '{description: "", status: "active", group_ids: [$g],
   model_mapping: {anthropic: $m}, billing_model_source: "requested", restrict_models: false,
   model_pricing: [{platform: "anthropic", models: ["claude-sonnet-4-5-20250929"], billing_mode: "token",
@@ -122,16 +157,26 @@ else
   write PUT "/api/v1/admin/channels/$cid" "$work/ch.put" "channel $CHANNEL"
 fi
 
-# 5. the upstream account(s) the owner entered (row 7): only this group, the 9-model allow-list.
+# 6. the upstream account(s) the owner entered (row 7): only this group, the 9-model allow-list,
+# proxy s-old-socks5.
 # The response has the secrets removed; sending the rest back keeps the stored secrets
 # (service.MergePreservingSensitiveCreds), so no credential passes through this script.
 api GET '/api/v1/admin/accounts?page=1&page_size=100&platform=anthropic' > "$work/a.all"
 accts=$(jq -r '.data | (if type == "object" then .items else . end)[] | select(.platform == "anthropic" and .status == "active") | .id' "$work/a.all")
-[ -n "$accts" ] || { echo "no active anthropic upstream account yet: the owner enters it first (step 1)" >&2; exit 1; }
+if [ -z "$accts" ]; then
+  echo "no active anthropic upstream account yet: the owner adds it now with proxy $PROXY, then run apply again" >&2; exit 3
+fi
+# one probe through the proxy before any account is bound to it; on failure stop, never go direct
+if [ "$mode" = apply ]; then
+  echo '{}' > "$work/empty"
+  api POST "/api/v1/admin/proxies/$pid/test" "$work/empty" > "$work/p.test"
+  if jq -e '.data.success == true' "$work/p.test" > /dev/null; then echo "proxy $PROXY probe: ok ($(jq -r '.data.latency_ms // "?"' "$work/p.test") ms)"
+  else echo "proxy $PROXY probe FAILED: stopping; report it, do not switch the account to direct egress" >&2; exit 1; fi
+else echo "plan: would probe proxy $PROXY once (apply only)"; fi
 for a in $accts; do
   api GET "/api/v1/admin/accounts/$a" | jq '.data' > "$work/a.before"
-  jq --argjson g "${gid:-0}" --argjson m "$models" '{credentials: (.credentials + {model_mapping: $m}), group_ids: [$g]}' "$work/a.before" > "$work/a.put"
-  changed "account $a" "$(jq -c '{model_mapping: .credentials.model_mapping, group_ids}' "$work/a.before")" "$(jq -c '{model_mapping: .credentials.model_mapping, group_ids}' "$work/a.put")" &&
+  jq --argjson g "${gid:-0}" --argjson m "$models" --argjson p "${pid:-0}" '{credentials: (.credentials + {model_mapping: $m}), group_ids: [$g], proxy_id: $p}' "$work/a.before" > "$work/a.put"
+  changed "account $a" "$(jq -c '{model_mapping: .credentials.model_mapping, group_ids, proxy_id}' "$work/a.before")" "$(jq -c '{model_mapping: .credentials.model_mapping, group_ids, proxy_id}' "$work/a.put")" &&
   write PUT "/api/v1/admin/accounts/$a" "$work/a.put" "account $a"
 done
 echo "admin-config $mode finished; now run: sudo bash ops/check-models.sh"

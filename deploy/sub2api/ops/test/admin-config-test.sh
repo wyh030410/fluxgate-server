@@ -5,8 +5,14 @@
 # C2 multiplier PENDING_OWNER: stops before any request
 # C3 key file not mode 600: stops before any request
 # C4 plan: reads only
-# C5 apply: writes only what differs (here the channel description), never creates or deletes
-#    accounts, never calls the accept endpoint, and the key never appears on a command line
+# C5 apply: writes only what differs (here the channel description), probes the proxy once,
+#    never creates or deletes accounts, never calls the accept endpoint, and the key never
+#    appears on a command line
+# C6 no proxy entry s-old-socks5 and no proxy file: stops before any write
+# C7 the proxy probe fails: stops, no account is changed (never direct)
+# C8 the proxy entry falls back to direct: stops before any write
+# C9 proxy created from the 0600 file (fallback none); the file's values are never printed
+# C10 no upstream account yet: exit 3 after the proxy, no probe
 set -uo pipefail
 ops=$(cd "$(dirname "$0")/.." && pwd)
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
@@ -42,8 +48,14 @@ r channel-1 "$(jq -nc --argjson m "$models" '{code: 0, data: {id: 1, name: "flux
       {min_tokens: 0, max_tokens: 200000, tier_label: "<=200K", input_price: 0.000003, output_price: 0.000015, cache_read_price: 0.0000003, cache_write_price: 0.00000375, cache_write_1h_price: 0.000006, sort_order: 0},
       {min_tokens: 200000, max_tokens: null, tier_label: ">200K", input_price: 0.000006, output_price: 0.0000225, cache_read_price: 0.0000006, cache_write_price: 0.0000075, cache_write_1h_price: 0.000012, sort_order: 1}]}]}}')"
 r accounts '{"code":0,"data":{"items":[{"id":7,"platform":"anthropic","status":"active"}]}}'
+r accounts-none '{"code":0,"data":{"items":[]}}'
 r account-7 "$(jq -nc --argjson m "$models" '{code: 0, data: {id: 7, platform: "anthropic", status: "active", group_ids: [3],
-  credentials: {model_mapping: $m, expires_at: 1}}}')"
+  proxy_id: 5, credentials: {model_mapping: $m, expires_at: 1}}}')"
+r proxies-ok '{"code":0,"data":[{"id":5,"name":"s-old-socks5","status":"active","fallback_mode":"none"}]}'
+r proxies-direct '{"code":0,"data":[{"id":5,"name":"s-old-socks5","status":"active","fallback_mode":"direct"}]}'
+r proxies-none '{"code":0,"data":[]}'
+r probe-ok '{"code":0,"data":{"success":true,"latency_ms":42,"ip_address":"192.0.2.77"}}'
+r probe-bad '{"code":0,"data":{"success":false,"message":"dial failed"}}'
 r write-ok '{"code":0,"data":{}}'
 
 # stub curl: logs "METHOD path" and argv, answers from the canned files
@@ -67,7 +79,12 @@ case "$method $path" in
   "GET /api/v1/admin/groups/3") f=$R/group-3.json ;;
   "GET /api/v1/admin/channels") f=$R/channels.json ;;
   "GET /api/v1/admin/channels/1") f=$R/channel-1.json ;;
-  "GET /api/v1/admin/accounts") f=$R/accounts.json ;;
+  "GET /api/v1/admin/accounts") f=$R/${STUB_ACCOUNTS:-accounts}.json ;;
+  "GET /api/v1/admin/proxies/all") f=$R/${STUB_PROXIES:-proxies-ok}.json
+    [ -f "$STUB_DIR/created" ] && f=$R/proxies-ok.json ;;
+  "POST /api/v1/admin/proxies") for x in "$@"; do case $x in @*) cp "${x#@}" "$STUB_DIR/proxy-body.json" ;; esac; done
+    touch "$STUB_DIR/created"; f=$R/write-ok.json ;;
+  "POST /api/v1/admin/proxies/5/test") f=$R/${STUB_PROBE:-probe-ok}.json ;;
   "GET /api/v1/admin/accounts/7") f=$R/account-7.json ;;
   PUT*|POST*) f=$R/write-ok.json ;;
   *) printf 404; exit 0 ;;
@@ -77,11 +94,11 @@ STUB
 chmod +x "$work/bin/curl"
 
 run() { # mode rate compliance keymode -> rc; calls in $work/calls.log
-  : > "$work/calls.log"; : > "$work/argv.log"
+  : > "$work/calls.log"; : > "$work/argv.log"; rm -f "$work/created" "$work/proxy-body.json"
   printf 'GROUP_RATE_MULTIPLIER=%s\n' "$2" > "$work/ops/owner-decisions.env"
   printf '%s\n' "$key" > "$work/key"; chmod "$4" "$work/key"
   PATH="$work/bin:$PATH" STUB_DIR="$work" STUB_COMPLIANCE="$3" SUB2API_URL=http://stub ADMIN_KEY_FILE="$work/key" \
-    TMPDIR="$work" bash "$work/ops/admin-config.sh" "$1" > "$work/out.log" 2>&1
+    PROXY_FILE="${PROXYFILE:-$work/no-proxy-file}" TMPDIR="$work" bash "$work/ops/admin-config.sh" "$1" > "$work/out.log" 2>&1
 }
 writes() { grep -vc '^GET ' "$work/calls.log"; }
 
@@ -102,10 +119,31 @@ run plan 0.5 compliance-ok 600; rc=$?
 
 run apply 0.5 compliance-ok 600; rc=$?
 w=$(grep -v '^GET ' "$work/calls.log" | tr '\n' ';')
-if [ "$rc" = 0 ] && [ "$w" = "PUT /api/v1/admin/channels/1;" ]; then ok "C5 apply: the only write is PUT /api/v1/admin/channels/1"
+if [ "$rc" = 0 ] && [ "$w" = "PUT /api/v1/admin/channels/1;POST /api/v1/admin/proxies/5/test;" ]; then ok "C5 apply: writes only the channel, after one proxy probe"
 else no "C5 rc=$rc writes=[$w] $(tail -3 "$work/out.log" | tr '\n' ';')"; fi
 grep -Eq 'compliance/accept|POST /api/v1/admin/accounts|^DELETE' "$work/calls.log" && no "C5 forbidden call" || ok "C5 no accept, no account create, no delete"
 grep -qF "$key" "$work/argv.log" && no "C5 the key appeared on a curl command line" || ok "C5 the key never appears on a command line"
+grep -q '192.0.2.77' "$work/out.log" && no "C5 the probe's egress address was printed" || ok "C5 the probe's egress address is not printed"
+
+STUB_PROXIES=proxies-none run apply 0.5 compliance-ok 600; rc=$?
+[ "$rc" = 1 ] && [ "$(writes)" = 0 ] && ok "C6 no proxy entry and no file: stops before any write" || no "C6 rc=$rc writes=$(writes)"
+
+STUB_PROBE=probe-bad run apply 0.5 compliance-ok 600; rc=$?
+[ "$rc" = 1 ] && ! grep -q '^PUT /api/v1/admin/accounts' "$work/calls.log" && grep -q 'do not switch the account to direct' "$work/out.log" \
+  && ok "C7 probe failure: stops, no account change" || no "C7 rc=$rc $(grep -v '^GET' "$work/calls.log" | tr '\n' ';')"
+
+STUB_PROXIES=proxies-direct run apply 0.5 compliance-ok 600; rc=$?
+[ "$rc" = 1 ] && [ "$(writes)" = 0 ] && ok "C8 proxy falling back to direct: stops before any write" || no "C8 rc=$rc writes=$(writes)"
+
+secret="pw-$(date +%s%N)"
+jq -n --arg p "$secret" '{protocol: "socks5", host: "proxy.invalid", port: 1080, username: "u-test", password: $p}' > "$work/pf.json"; chmod 600 "$work/pf.json"
+PROXYFILE="$work/pf.json" STUB_PROXIES=proxies-none run apply 0.5 compliance-ok 600; rc=$?
+if [ "$rc" = 0 ] && grep -qx 'POST /api/v1/admin/proxies' "$work/calls.log" && jq -e '.name == "s-old-socks5" and .fallback_mode == "none"' "$work/proxy-body.json" > /dev/null; then
+  ok "C9 proxy created from the file as s-old-socks5, fallback none"; else no "C9 rc=$rc $(tail -2 "$work/out.log" | tr '\n' ';')"; fi
+grep -qE "$secret|proxy.invalid|u-test" "$work/out.log" "$work/argv.log" && no "C9 proxy file values printed or on a command line" || ok "C9 proxy file values never printed or on a command line"
+
+STUB_ACCOUNTS=accounts-none run apply 0.5 compliance-ok 600; rc=$?
+[ "$rc" = 3 ] && ! grep -q 'proxies/5/test' "$work/calls.log" && ok "C10 no account yet: exit 3, no probe" || no "C10 rc=$rc"
 
 echo "passed $pass, failed $failn"
 [ "$failn" = 0 ]

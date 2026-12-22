@@ -15,7 +15,9 @@
 #      row overload_cooldown_settings must exist with exactly that (no row means sub2api's built-in
 #      enabled-with-10-minutes value, which fails);
 #   7. no admin API key is usable any more: the step 1 access key (ops/admin-config.sh) is revoked
-#      or expired and no legacy admin_api_key is set (RUNBOOK section 1, step 1).
+#      or expired and no legacy admin_api_key is set (RUNBOOK section 1, step 1);
+#   8. every active upstream account uses the proxy entry s-old-socks5, which is active with
+#      fallback none, so it never goes direct (PLAN section 8). Address and credentials are not read.
 # Exit 1 on any mismatch. Prints model names and counts only.
 set -uo pipefail
 source "$(dirname "$0")/lib.sh"
@@ -81,4 +83,11 @@ keys=$(q "select count(*) from scoped_admin_api_keys where deleted_at is null an
 legacy=$(q "select count(*) from settings where key = 'admin_api_key' and coalesce(value, '') <> ''") || legacy=err
 [ "$keys" = 0 ] && ok "no usable admin access key" || no "admin access keys still usable: $keys (the owner revokes the step 1 key in the console)"
 [ "$legacy" = 0 ] && ok "no legacy admin API key" || no "legacy admin API key set: $legacy"
+# 8. upstream proxy s-old-socks5 on every active account (only names, ids and counts are selected)
+px=$(q "select count(*) from proxies where deleted_at is null and name = 's-old-socks5' and status = 'active' and coalesce(fallback_mode, 'none') = 'none'") || px=err
+[ "$px" = 1 ] && ok "proxy s-old-socks5: one, active, fallback none" || no "proxy s-old-socks5: $px active entries with fallback none (want 1)"
+offp=$(q "select count(*) from accounts a left join proxies p on p.id = a.proxy_id and p.deleted_at is null
+          where a.deleted_at is null and a.status = 'active'
+            and (p.id is null or p.name <> 's-old-socks5' or p.status <> 'active' or coalesce(p.fallback_mode, 'none') <> 'none')") || offp=err
+[ "$offp" = 0 ] && ok "every active upstream account uses s-old-socks5" || no "active upstream accounts not on s-old-socks5: $offp"
 [ "$fail" = 0 ] && echo "check-models OK" || { echo "check-models FAILED"; exit 1; }

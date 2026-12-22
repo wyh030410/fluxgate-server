@@ -47,26 +47,36 @@ sudo rm -f /etc/nginx/sites-enabled/fluxgate-admin-tunnel /etc/nginx/conf.d/flux
 
 分工（coco 定，2026-12-22）：业主只做必须本人做的事，其余由 worker 通过管理 API 完成，结果由切换前检查（第 7 节）核对。任何一步都不直接写数据库。
 
-业主本人（经管理隧道，OWNER-GUIDE A）：
 顺序不能换：先接受承诺，再建密钥。0.2.31 里建密钥的接口在合规检查之后，没接受就建不了；`ops/admin-config.sh` 在任何写入之前先查承诺状态，没接受就停下（`ops/test/admin-config-test.sh` C1）。
+
+上游代理（coco 2026-12-22 决定保留，PLAN §8）：新栈里的条目名为 `s-old-socks5`。它的地址、端口、用户名和密码不进仓库、聊天、邮件或报告，只用这个名字称呼。账号绝不改成直连：没有这个条目或探测失败时，脚本和本手册都停下报告。
+
+业主本人（经管理隧道，OWNER-GUIDE A）：
 1. 登录后台，接受合规承诺（PLAN §13）。worker 不代为接受；管理密钥技术上能调用接受接口，`ops/admin-config.sh` 从不调用它（deploy-check 和 C5 检查）。
 2. 改管理员密码：`个人资料` → `修改密码`，新密码只由业主保存，不写在任何 bot 能读的地方。改之前，`.env` 里的初始密码（`ADMIN_PASSWORD`，root 可读）能以管理员身份登录；改了以后那一行只是失效的旧值（sub2api 只在没有管理员时用它建号，重启不会改回）。改密码会让已登录的会话失效，重新登录即可。
-3. 录入上游账号：平台 anthropic，按后台向导完成 OAuth 授权（业主自己的 Anthropic 登录），是否走代理由 coco 定。分组和模型白名单不用填，下面第 5 步由 worker 设置。
-4. 在 `设置` → `安全与认证` → `管理员访问密钥` 创建一把密钥给 worker：名称 `step1-worker`，有效期为当前时间加 1 天，允许的 IP 留空（应用只听本机地址），勾选全权访问并确认。完整密钥只显示这一次。
-5. 把密钥放到服务器上一个只有 root 可读的文件里，不经过聊天、邮件或别的文件。在自己的 SSH 会话里运行下面的命令，粘贴密钥后回车（输入不回显，不进 shell 历史）：
+3. 在 `设置` → `安全与认证` → `管理员访问密钥` 创建一把密钥给 worker：名称 `step1-worker`，有效期为当前时间加 1 天，允许的 IP 留空（应用只听本机地址），勾选全权访问并确认。完整密钥只显示这一次。
+4. 把密钥放到服务器上一个只有 root 可读的文件里，不经过聊天、邮件或别的文件。在自己的 SSH 会话里运行下面的命令，粘贴密钥后回车（输入不回显，不进 shell 历史）：
    ```sh
    sudo bash -c 'umask 077; IFS= read -rs k; printf "%s\n" "$k" > /root/fluxgate-step1.key'
    ```
    然后告诉 coco 已放好。
+5. 代理条目（二选一，由业主批准的上线确认单决定）：确认单上有“worker 从 S-old 库复制代理凭据”这一行，就跳过这一项，由 worker 做第 7 项；没有这一行，业主在 `IP管理` 页面自己建一个条目：名称 `s-old-socks5`，协议 socks5，填入现用代理的地址、端口、用户名和密码，`到期回退` 选“不回退”（不选“回退直连”）。
 
 worker（在主机上，只用 curl 和 jq，不编译）：
 6. 填好业主定的倍率：`ops/owner-decisions.env` 的 `GROUP_RATE_MULTIPLIER` 由业主的决定经评审提交，部署目录里是这个提交的版本。
-7. `sudo bash ops/admin-config.sh plan`：只读，列出将要改的项。核对后运行 `sudo bash ops/admin-config.sh apply`，它会设置 PLAN §14 的全部设置项（第 1–5、9、11、13、14、16 项；第 12 项在业主给了文字时用 `CONTACT_INFO='...'` 传入）、过载冷却（第 17 项）、分组（第 6 项，倍率取自 `owner-decisions.env`）、渠道和价卡（第 8 项），并把业主录入的上游账号挂到这个分组、设好 9 个模型的白名单（第 7 项；响应里的凭据已脱敏，送回时 sub2api 保留原有密钥，凭据不经过脚本）。分组 `default` 和「内测」不动。脚本每次请求都写进 `audit_logs`（`admin.api_key.request`），回滚保护能看到。
-8. `sudo bash ops/check-models.sh`。除了“已撤销密钥”一项，其余都应是 ok。
+7. **（有闸门）复制代理凭据：只有 coco 确认业主批准的上线确认单上有“worker 从 S-old 库复制代理凭据”这一行，才运行；在那之前谁都不读这份凭据，只读也不行。** `sudo bash ops/sold-proxy-copy.sh --sheet-approved`：在 S-old 的 postgres 容器里做一次 SELECT，把代理写进 `/root/fluxgate-proxy.json`（0600），不打印任何值。业主已在第 5 项建了条目时不运行。
+8. `sudo bash ops/admin-config.sh plan` 核对，然后 `sudo bash ops/admin-config.sh apply`（第一遍）：设置 PLAN §14 的全部设置项（第 1–5、9、11、13、14、16 项；第 12 项在业主给了文字时用 `CONTACT_INFO='...'` 传入）、过载冷却（第 17 项）、分组（第 6 项，倍率取自 `owner-decisions.env`）、渠道和价卡（第 8 项），并准备代理条目 `s-old-socks5`（已有就照用，没有就从第 7 项的文件建，到期回退为“不回退”）。这时还没有上游账号，脚本以退出码 3 停下，提示业主录入账号。分组 `default` 和「内测」不动。脚本每次请求都写进 `audit_logs`（`admin.api_key.request`），回滚保护能看到。
 
-收尾：
-9. 业主当天在同一页面把 `step1-worker` 永久撤销；worker 删除密钥文件：`sudo rm -f /root/fluxgate-step1.key`。
-10. 再跑一次 `sudo bash ops/check-models.sh`，应输出 `check-models OK`（第 7 项检查没有仍可用的管理密钥）。之后按第 7 节做其余切换前检查。
+业主本人：
+9. 录入上游账号：平台 anthropic，代理选 `s-old-socks5`，按后台向导完成 OAuth 授权（业主自己的 Anthropic 登录）。分组和模型白名单不用填。
+
+worker：
+10. `sudo bash ops/admin-config.sh apply`（第二遍）：先经 `POST /api/v1/admin/proxies/:id/test` 对 `s-old-socks5` 探测一次（只打印成功与否和耗时，不打印出口地址）。**探测失败就停下报告，不把账号改成直连。** 通过后把账号挂到这个分组、设好 9 个模型的白名单、代理设为 `s-old-socks5`（第 7 项；响应里的凭据已脱敏，送回时 sub2api 保留原有密钥，凭据不经过脚本）。
+11. `sudo bash ops/check-models.sh`。除了“已撤销密钥”一项，其余都应是 ok（包括每个启用的上游账号都用 `s-old-socks5`）。
+
+收尾（当天）：
+12. 业主在同一页面把 `step1-worker` 永久撤销；worker 删除两个文件：`sudo rm -f /root/fluxgate-step1.key /root/fluxgate-proxy.json`。
+13. 再跑一次 `sudo bash ops/check-models.sh`，应输出 `check-models OK`（第 7 项检查没有仍可用的管理密钥）。之后按第 7 节做其余切换前检查。
 
 第 10 项 Google 登录是可选的：要开的话，业主在 Google 控制台登记回调，在后台自己填 client secret（凭据由业主本人录入）。
 
@@ -239,7 +249,7 @@ sudo bash ops/rollback.sh --image-only # 只换镜像（升级没有跑迁移时
 | 并发上限 | `sudo docker compose exec -T postgres psql -U sub2api_backup -d sub2api -Atc "select key, value from settings where key = 'default_concurrency' or key like 'auth_source_default_%_concurrency' order by key"` | 正好 8 行，每一行都是 `3`：`default_concurrency` 加上 7 个注册来源（dingtalk、email、github、google、linuxdo、oidc、wechat，0.2.31 的全部来源）。上游默认是 5（PLAN §12，coco 定 3）。少行或不是 3 就在后台改（没启用的来源也要改），改完再查一次 |
 | 两步验证（首发关闭） | `sudo docker compose exec -T postgres psql -U sub2api_backup -d sub2api -Atc "select key, value from settings where key in ('totp_enabled','step_up_enabled') order by key"` | `step_up_enabled\|false` 和 `totp_enabled\|false`（没有这两行也算，上游默认都是关闭；PLAN §14 第 16 项）。`TOTP_ENCRYPTION_KEY` 仍按下一行检查 |
 | 应用设置 | `sudo docker compose exec -T sub2api env \| grep -E '^(JWT_ACCESS_TOKEN_EXPIRE_MINUTES\|JWT_REFRESH_TOKEN_EXPIRE_DAYS\|BILLING_MINIMUM_BALANCE_RESERVE)='`；`sudo awk -F= '/^TOTP_ENCRYPTION_KEY=/{print length($2)}' .env` | `15`、`7`，没有 `BILLING_MINIMUM_BALANCE_RESERVE`；`64`（只打印长度）。TOTP 密钥是启动条件 |
-| 模型和价格 | `sudo bash ops/check-models.sh` | `check-models OK`：每个启用的上游账号和渠道的模型白名单正好是 `ops/priced-models.txt` 的 9 个；模型广场里这 9 个都有输入和输出价格，没有别的模型（不售的 4 个都不在）；分组 `fluxgate-anthropic` 的描述为空（gateway 启动条件）；分组倍率等于 `ops/owner-decisions.env` 里业主定的 `GROUP_RATE_MULTIPLIER`（还是 `PENDING_OWNER` 就失败，PLAN §14 第 6 项）；过载冷却是开启、1 分钟（PLAN §14 第 17 项）；没有仍可用的管理密钥（第 1 节第 1 步的密钥已撤销或过期，也没有旧式 `admin_api_key`） |
+| 模型和价格 | `sudo bash ops/check-models.sh` | `check-models OK`：每个启用的上游账号和渠道的模型白名单正好是 `ops/priced-models.txt` 的 9 个；模型广场里这 9 个都有输入和输出价格，没有别的模型（不售的 4 个都不在）；分组 `fluxgate-anthropic` 的描述为空（gateway 启动条件）；分组倍率等于 `ops/owner-decisions.env` 里业主定的 `GROUP_RATE_MULTIPLIER`（还是 `PENDING_OWNER` 就失败，PLAN §14 第 6 项）；过载冷却是开启、1 分钟（PLAN §14 第 17 项）；没有仍可用的管理密钥（第 1 节第 1 步的密钥已撤销或过期，也没有旧式 `admin_api_key`）；每个启用的上游账号都用代理条目 `s-old-socks5`（启用、到期不回退） |
 | 日志不含凭据 | `sudo nginx -T 2>/dev/null \| grep -n error_log`；`sudo nginx -T 2>/dev/null \| grep -n access_log`；`ls /etc/nginx/sites-enabled/`；`sudo docker compose exec -T postgres psql -U postgres -Atc 'show log_statement' -c 'show log_parameter_max_length_on_error'` | `error_log` 只有两种行：每个 server 和 http 层的 `crit`，以及 `nginx.conf` main 层那一行（启动日志，可以是 `error`）。http 层如果多出一条不带 `crit` 的 `error_log`，默认 server 的请求仍会把查询串写进 error.log（安全复核实测），有就先删掉再切换。`access_log` 除了 `nginx.conf` http 层那一行（没有 server 继承它），其余都是 `fg_noquery`；`sites-enabled` 里没有 `default`（第 1 节）。`none` 和 `0`。应用日志用默认级别 info，不记录请求体和 Authorization（QA 7.5 两次导出没有发现） |
 | 云盘加密（只读） | 云控制台查看系统盘和数据盘的“加密”属性，以及自动快照的加密属性 | 都已加密。没加密时记到 PLAN §19 由 coco 决定，不在切换前自己改 |
 | 旧客户端和 URL | 在主机上：`NGINX_LOGS_CMD='sudo cat /var/log/nginx/access.log /var/log/nginx/error.log' sh tools/deploy-check/compat-check.sh https://fluxgate.tech`（必须设 `NGINX_LOGS_CMD`，否则日志检查会被跳过，输出里不能有 `skip log check`） | `compat-check OK`：`/oauth/desktop/authorize` 是静态升级页（一个 CSP、no-store、无跳转、哈希一致），`/api/v1/desktop/token` 401，`/pricing` 404，跳转是相对地址，凭据放在 API 查询串里返回 400，所有金丝雀不进日志 |
