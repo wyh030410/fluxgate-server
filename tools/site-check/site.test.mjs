@@ -1,202 +1,178 @@
-// Static checks for the hand-written site in web/ (served by nginx from
-// /var/www/fluxgate). Catches syntax errors and broken local asset links
-// before a page is copied to the server.
+// Source checks for the public site in site/. No install step:
 //
 //   node --test tools/site-check/
+//
+// They cover what the site's own tests cannot see: links into the sub2api
+// console, the response fields of the vendored sub2api source, and leftovers
+// of the retired new-api site.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync, existsSync, statSync } from "node:fs";
-import { spawnSync } from "node:child_process";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const WEB = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../web");
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const REPO = path.resolve(HERE, "../..");
+const SITE = path.join(REPO, "site");
+const read = (...parts) => readFileSync(path.join(REPO, ...parts), "utf8");
 
-function walk(dir) {
-  return readdirSync(dir).flatMap((name) => {
-    const p = path.join(dir, name);
-    return statSync(p).isDirectory() ? walk(p) : [p];
+const pageFiles = readdirSync(SITE, { withFileTypes: true }).flatMap((entry) => {
+  if (entry.isFile() && entry.name.endsWith(".html")) return [entry.name];
+  if (["dist", "node_modules", "src"].includes(entry.name) || !entry.isDirectory()) return [];
+  return existsSync(path.join(SITE, entry.name, "index.html")) ? [`${entry.name}/index.html`] : [];
+});
+const sources = [
+  ...pageFiles,
+  ...readdirSync(path.join(SITE, "src"), { recursive: true })
+    .map((name) => `src/${String(name).replaceAll("\\", "/")}`)
+    .filter((name) => /\.(tsx?|css|html)$/.test(name)),
+].map((name) => ({ name, text: read("site", name) }));
+
+test("the public pages exist and are all built", () => {
+  for (const page of ["home.html", "models.html", "docs.html"]) assert.ok(pageFiles.includes(page), page);
+  const config = read("site/vite.config.ts");
+  for (const page of pageFiles) assert.ok(config.includes(`'${page}'`), `${page} is not a build input`);
+});
+
+test("files referenced by the pages exist", () => {
+  for (const page of pageFiles) {
+    for (const [, url] of read("site", page).matchAll(/(?:src|href)="(\/[^"]*)"/g)) {
+      const file = url.split(/[?#]/)[0];
+      assert.ok(existsSync(path.join(SITE, file)) || existsSync(path.join(SITE, "public", file)), `${page} -> ${url}`);
+    }
+  }
+});
+
+test("the pages contain no inline script or style, which their CSP blocks", () => {
+  for (const { name, text } of sources.filter(({ name }) => name.endsWith(".html"))) {
+    assert.doesNotMatch(text, /<script(?![^>]*\bsrc=)|<style|\sstyle=|\son[a-z]+=/i, name);
+  }
+});
+
+test("the documentation HTML contains nothing that can run or restyle the page", () => {
+  // docs.tsx inserts these files with innerHTML.
+  const active = /<\/?script|[\s/"']on[a-z]+\s*=|javascript\s*:|<style|[\s/"']style\s*=/i;
+  for (const bad of ["<script src=x>", "<img src=x onerror=a()>", "<svg/onload = a()>", '<a href="JavaScript:a()">', "<style>", '<p style="color:red">']) {
+    assert.match(bad, active);
+  }
+  const files = readdirSync(path.join(SITE, "src/docs")).filter((name) => name.endsWith(".html"));
+  assert.ok(files.length >= 2, "no documentation files");
+  for (const name of files) assert.doesNotMatch(read("site/src/docs", name), active, name);
+});
+
+test("internal links lead to a site page, a page section, or a sub2api console route", () => {
+  const routes = new Set([...read("src/sub2api/frontend/src/router/index.ts").matchAll(/^\s*path: '(\/[^']*)'/gm)].map((m) => m[1]));
+  assert.ok(routes.has("/login") && routes.has("/keys"), "router paths not found");
+  const home = read("site/src/pages/home.tsx");
+  const links = sources.flatMap(({ name, text }) =>
+    [...text.matchAll(/(?:href="|(?:home|models|docs|login|register|dashboard|keys|usage|profile): ')(\/[^"'$]*)["']/g)].map((m) => ({ name, url: m[1] })),
+  );
+  assert.ok(links.length > 10, "no links found");
+  const broken = links.filter(({ name, url }) => {
+    const [target, hash] = url.split("#");
+    const pathname = target.split("?")[0];
+    if (pathname === "/") return hash ? !home.includes(`id="${hash}"`) : false;
+    if (/^\/(brand|src|download)\//.test(pathname)) return false; // files: checked above, or uploaded separately
+    if (pageFiles.includes(pathname.slice(1))) return false;
+    if (pageFiles.includes(`${pathname.slice(1)}index.html`)) return false;
+    return !routes.has(pathname) || !name;
   });
+  assert.deepEqual(broken, []);
+});
+
+test("links inside the documentation point at existing headings", () => {
+  for (const language of ["zh", "en"]) {
+    const html = read(`site/src/docs/${language}.html`);
+    const ids = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]));
+    assert.ok(ids.size > 5, `${language}: no headings`);
+    for (const [, id] of html.matchAll(/href="#([^"]+)"/g)) assert.ok(ids.has(id), `${language}: #${id}`);
+    assert.match(html, /https:\/\/fluxgate\.tech\/v1/);
+  }
+});
+
+test("nothing refers to the retired new-api site or to online payment", () => {
+  const retired = /\/api\/(user|pricing|status|perf-metrics)\b|pending_contract|fg-(auth|nav|contract)|gate-v2|\/plaza\/|\/sign-(up|in)\b|\/wallet\b|\/usage-logs\b|\/console\b|\/purchase\b|\/legal\/|new-?api/i;
+  const found = sources.flatMap(({ name, text }) =>
+    text.split("\n").flatMap((line, i) => (retired.test(line) ? [`${name}:${i + 1}: ${line.trim().slice(0, 120)}`] : [])),
+  );
+  assert.deepEqual(found, []);
+});
+
+test("the pages load nothing from another host", () => {
+  const remote = /<(?:script|img|iframe|link)\b[^>]*(?:src|href)=["'{`]*(?:https?:)?\/\/|@import|url\(\s*["']?(?:https?:)?\/\//i;
+  assert.deepEqual(sources.filter(({ text }) => remote.test(text)).map(({ name }) => name), []);
+});
+
+// The fixtures and the TypeScript types are written by hand, so compare both
+// with the JSON tags of the Go structs that produce the real responses.
+function goStruct(source, name) {
+  const body = new RegExp(`type ${name} struct \\{\\n([\\s\\S]*?)\\n\\}`).exec(source.replaceAll("\r\n", "\n"))?.[1];
+  assert.ok(body, `struct ${name} not found`);
+  return new Map([...body.matchAll(/`json:"([^",]+)(,omitempty)?"`/g)].map((m) => [m[1], { optional: Boolean(m[2]) }]));
 }
-const files = walk(WEB);
-const rel = (p) => path.relative(WEB, p);
+function tsFields(source, name) {
+  const body = new RegExp(`interface ${name}\\b[^{]*\\{\\n([\\s\\S]*?)\\n\\}`).exec(source.replaceAll("\r\n", "\n"))?.[1];
+  assert.ok(body, `interface ${name} not found`);
+  return [...body.matchAll(/^ {2}(\w+)\??:/gm)].map((m) => m[1]);
+}
+const HANDLER = "src/sub2api/backend/internal/handler";
+const go = {
+  plaza: read(HANDLER, "model_plaza_handler.go"),
+  channel: read(HANDLER, "available_channel_handler.go"),
+  settings: read(HANDLER, "dto/settings.go"),
+  types: read(HANDLER, "dto/types.go"),
+};
+const fixture = (name) => JSON.parse(readFileSync(path.join(HERE, "fixtures", name), "utf8")).data;
+const known = (object, struct, where) => {
+  for (const key of Object.keys(object)) assert.ok(struct.has(key), `${where}: sub2api does not send "${key}"`);
+};
 
-test("every web/**/*.js file parses", () => {
-  const broken = [];
-  for (const f of files.filter((f) => f.endsWith(".js"))) {
-    const r = spawnSync(process.execPath, ["--check", f], { encoding: "utf8" });
-    if (r.status !== 0) broken.push(`${rel(f)}: ${r.stderr.trim().split("\n").slice(0, 4).join(" ")}`);
-  }
-  assert.deepEqual(broken, []);
-});
-
-test("public auth never treats a cached profile as a verified session", () => {
-  const auth = readFileSync(path.join(WEB, "brand/fg-auth.js"), "utf8");
-  assert.match(auth, /function verifiedUserFromServer\(d\)/);
-  assert.match(auth, /!user \|\| !user\.id \|\| !session \|\| !session\.sid/);
-  assert.match(auth, /gateway owns identity, expiry and revocation semantics/);
-  assert.doesNotMatch(auth, /if \(c\) return Promise\.resolve\(c\)/);
-  assert.doesNotMatch(auth, /if \(c\) renderUser\(c\)/);
-});
-
-test("auth browser fixture is tooling only and declares its simulated limits", () => {
-  const fixture = path.join(REPO, "tools/site-check/fg-auth-fixture-server.mjs");
-  const source = readFileSync(fixture, "utf8");
-  assert.match(source, /Deliberately fake, local-only browser fixture/);
-  assert.match(source, /literal non-secret test marker/);
-  assert.match(source, /username !== 'fixture-user'/);
-  assert.match(source, /__fixture\/valid/);
-  assert.match(source, /__fixture\/expired/);
-  assert.equal(existsSync(path.join(WEB, "fg-auth-fixture-server.mjs")), false);
-});
-
-test("every web/**/*.json file is valid JSON", () => {
-  const broken = [];
-  for (const f of files.filter((f) => f.endsWith(".json"))) {
-    try {
-      JSON.parse(readFileSync(f, "utf8"));
-    } catch (e) {
-      broken.push(`${rel(f)}: ${e.message}`);
-    }
-  }
-  assert.deepEqual(broken, []);
-});
-
-test("local assets referenced by web/*.html exist in web/", () => {
-  // Site-absolute links to files with an asset extension must be served from
-  // web/. Extensionless paths (/dashboard, /keys) belong to the new-api SPA.
-  const ASSET = /\.(js|css|svg|png|jpg|jpeg|webp|ico|json)$/i;
-  const missing = [];
-  for (const f of files.filter((f) => f.endsWith(".html"))) {
-    const html = readFileSync(f, "utf8");
-    for (const [, url] of html.matchAll(/(?:src|href)\s*=\s*["']([^"']+)["']/g)) {
-      if (!url.startsWith("/") || url.startsWith("//")) continue;
-      const p = url.split(/[?#]/)[0];
-      if (!ASSET.test(p) || p.startsWith("/download/")) continue;
-      if (!existsSync(path.join(WEB, p))) missing.push(`${rel(f)} -> ${url}`);
-    }
-  }
-  assert.deepEqual(missing, []);
-});
-
-test("public model page uses the pricing configuration and documents unknown data", () => {
-  const models = readFileSync(path.join(WEB, "models.html"), "utf8");
-  const tag = /<model-plaza\s+([^>]+)>/.exec(models)?.[1] || "";
-  assert.match(tag, /\bapi="\/api\/pricing"/);
-  assert.match(tag, /\bofficial="\/plaza\/official\.json"/);
-  assert.match(tag, /\bno-key\b/);
-  assert.match(tag, /\bno-perf\b/);
-  assert.doesNotMatch(tag, /data-key-open/);
-  assert.doesNotMatch(models, /href="\/keys"/);
-  assert.doesNotMatch(models, /FLUXGATE_CATALOG|function render\(\)/);
-  assert.match(models, /<section class="how">/);
-  assert.doesNotMatch(models, /<section class="how reveal">/);
-  assert.match(models, /https:\/\/fluxgate\.tech\/v1/);
-  assert.match(models, /5 分钟.*1 小时/);
-  assert.match(models, /暂无数据/);
-  assert.match(models, /GET \/v1\/models/);
-});
-
-test("public pricing and status pending-contract responses are explicit and retry-aware", () => {
-  const models = readFileSync(path.join(WEB, "models.html"), "utf8");
-  const plaza = readFileSync(path.join(WEB, "plaza/plaza.js"), "utf8");
-  const home = readFileSync(path.join(WEB, "home.html"), "utf8");
-  const auth = readFileSync(path.join(WEB, "brand/fg-auth.js"), "utf8");
-  for (const source of [plaza, home, auth]) {
-    assert.match(source, /pending_contract/);
-    assert.match(source, /Retry-After/);
-  }
-  assert.match(plaza, /未显示任何参考价/);
-  assert.match(plaza, /状态未显示/);
-  assert.match(plaza, /当前价格仍来自公开价格接口/);
-  assert.match(home, /公开模型目录暂不可用/);
-  assert.match(auth, /登录方式和开放状态未确认/);
-  assert.match(models, /\bno-perf\b/, "optional perf must not gate the public price page");
-});
-
-test("documentation contains no unresolved public host placeholder", () => {
-  const docs = readFileSync(path.join(WEB, "docs.html"), "utf8");
-  assert.doesNotMatch(docs, /YOUR-DOMAIN/);
-  assert.match(docs, /https:\/\/fluxgate\.tech\/v1/);
-});
-
-const REPO = path.resolve(WEB, "..");
-
-test("the console's phone breakpoint matches fg-nav.js", () => {
-  // On phones the console drawer carries the site links and fg-nav.js hides its
-  // own phone menu; both must switch at the same width or a band of widths gets
-  // two sets of site links (or none).
-  const spa = readFileSync(path.join(REPO, "src/new-api/web/src/components/layout/lib/site-nav-in-sidebar.ts"), "utf8");
-  const spaQuery = /FLUXGATE_PHONE_QUERY\s*=\s*'\(max-width:\s*(\d+)px\)'/.exec(spa);
-  assert.ok(spaQuery, "FLUXGATE_PHONE_QUERY not found");
-  const nav = readFileSync(path.join(WEB, "brand/fg-nav.js"), "utf8");
-  const found = {
-    "fg-nav.js CSS": [...nav.matchAll(/@media\s*\(max-width:\s*(\d+)px\)\s*\{\s*\.fg-nav(?:-inner|-spa)/g)].map((m) => m[1]),
-    "fg-nav.js matchMedia": [...nav.matchAll(/matchMedia\(\s*["'`]\(max-width:\s*(\d+)px\)["'`]\s*\)/g)].map((m) => m[1]),
+test("the model-plaza fixture has the shape sub2api sends", () => {
+  const structs = {
+    response: goStruct(go.plaza, "modelPlazaResponse"),
+    group: goStruct(go.plaza, "modelPlazaGroup"),
+    model: goStruct(go.plaza, "modelPlazaModel"),
+    official: goStruct(go.plaza, "modelPlazaOfficialPricing"),
+    time: goStruct(go.plaza, "modelPlazaTimePricing"),
+    period: goStruct(go.plaza, "modelPlazaTimePricingPeriod"),
+    pricing: goStruct(go.channel, "userSupportedModelPricing"),
+    interval: goStruct(go.channel, "userPricingIntervalDTO"),
   };
-  for (const [where, list] of Object.entries(found)) assert.ok(list.length, `no phone breakpoint found in ${where}`);
-  const widths = new Set([spaQuery[1], ...Object.values(found).flat()]);
-  assert.deepEqual([...widths], [spaQuery[1]]);
-});
-
-test("the 761-767px band between the phone header and the docked sidebar has one layout", () => {
-  // Between fg-nav.js's phone breakpoint and the width where the SPA docks its
-  // sidebar, the header shows its desktop links while the sidebar is a drawer.
-  // The drawer's 44px tap targets must cover every width the drawer exists at,
-  // and fg-nav.js's in-between rule for the drawer button must span exactly
-  // that band, so no width falls between two layouts.
-  const spa = readFileSync(path.join(REPO, "src/new-api/web/src/components/layout/lib/site-nav-in-sidebar.ts"), "utf8");
-  const phone = Number(/FLUXGATE_PHONE_QUERY\s*=\s*'\(max-width:\s*(\d+)px\)'/.exec(spa)[1]);
-  const mobile = readFileSync(path.join(REPO, "src/new-api/web/src/hooks/use-mobile.ts"), "utf8");
-  const docked = Number(/MOBILE_BREAKPOINT\s*=\s*(\d+)/.exec(mobile)[1]);
-  const sidebar = readFileSync(path.join(REPO, "src/new-api/web/src/components/ui/sidebar.tsx"), "utf8");
-  assert.match(sidebar, /'\[&_\[data-sidebar=menu-button\]\]:min-h-11 \[&_\[data-sidebar=menu-sub-button\]\]:min-h-11'/,
-    "the mobile sheet's 44px rule must apply at every width the sheet renders (no media query)");
-  const nav = readFileSync(path.join(WEB, "brand/fg-nav.js"), "utf8");
-  const band = [...nav.matchAll(/@media\s*\(min-width:\s*(\d+)px\)\s*and\s*\(max-width:\s*(\d+)px\)\s*\{\s*\.fg-nav-spa\.has-sidebar \.fg-nav-side\{[^}]*height:44px/g)];
-  assert.equal(band.length, 1, "fg-nav.js 44px drawer-button rule for the in-between band not found");
-  assert.deepEqual([Number(band[0][1]), Number(band[0][2])], [phone + 1, docked - 1]);
-});
-
-test("the console drawer button keeps a 44px-wide tap target wherever the drawer exists", () => {
-  // .fg-nav-side sits in a flex row; without flex:none the header's inline links
-  // (761-767px) or a long account name (phones) squeeze it below 44px wide.
-  const nav = readFileSync(path.join(WEB, "brand/fg-nav.js"), "utf8");
-  const noShrink = /(?:flex:none|flex-shrink:0)/;
-  const phoneRule = /@media\s*\(max-width:\s*\d+px\)\s*\{[^@]*?\.fg-nav-spa\.has-sidebar \.fg-nav-side\{([^}]*)\}/.exec(nav);
-  assert.ok(phoneRule, "fg-nav.js phone rule for the drawer button not found");
-  assert.match(phoneRule[1], noShrink, "phone drawer button must not shrink");
-  const bandRule = /@media\s*\(min-width:\s*\d+px\)\s*and\s*\(max-width:\s*\d+px\)\s*\{\s*\.fg-nav-spa\.has-sidebar \.fg-nav-side\{([^}]*)\}/.exec(nav);
-  assert.ok(bandRule, "fg-nav.js 761-767px rule for the drawer button not found");
-  assert.match(bandRule[1], noShrink, "761-767px drawer button must not shrink");
-  assert.match(bandRule[1], /width:44px/);
-});
-
-test("every reference to /brand/fg-nav.js carries the same ?v=", () => {
-  // /brand/ is cached for a day, so every page that loads fg-nav.js (the static
-  // pages in web/ and the nginx sub_filter that injects it into the SPA) must
-  // bump ?v= together. Scan every tracked HTML / nginx / template file rather
-  // than a fixed list, so a new reference cannot slip in without a version.
-  const tracked = spawnSync("git", ["ls-files", "-z"], { cwd: REPO, encoding: "utf8" });
-  assert.equal(tracked.status, 0, tracked.stderr);
-  const sources = tracked.stdout
-    .split("\0")
-    .filter((f) => f && !f.includes("node_modules/"))
-    .filter((f) => /\.(html?|conf|tmpl|template)$/i.test(f) || f.startsWith("deploy/nginx/"));
-  const refs = [];
-  for (const f of sources) {
-    const text = readFileSync(path.join(REPO, f), "utf8");
-    text.split("\n").forEach((line, i) => {
-      for (const m of line.matchAll(/\/brand\/fg-nav\.js(\?[^"'\s>]*)?/g)) {
-        const v = /^\?(?:.*&)?v=([\w.-]+)/.exec(m[1] || "");
-        refs.push({ where: `${f}:${i + 1}`, version: v ? v[1] : null });
-      }
-    });
+  const plaza = fixture("model-plaza.json");
+  known(plaza, structs.response, "response");
+  for (const group of plaza.groups) {
+    known(group, structs.group, group.name);
+    for (const [key, { optional }] of structs.group) assert.ok(optional || key in group, `${group.name}: missing "${key}"`);
+    for (const model of group.models) {
+      known(model, structs.model, model.name);
+      known(model.pricing, structs.pricing, `${model.name} pricing`);
+      known(model.official_pricing ?? {}, structs.official, `${model.name} official`);
+      for (const tier of [...model.pricing.intervals, ...(model.official_pricing?.intervals ?? [])]) known(tier, structs.interval, `${model.name} tier`);
+      known(model.time_pricing ?? {}, structs.time, `${model.name} time pricing`);
+      for (const period of model.time_pricing?.periods ?? []) known(period, structs.period, `${model.name} period`);
+    }
   }
-  assert.ok(refs.some((r) => r.where.startsWith("deploy/nginx/")), "expected deploy/nginx to inject fg-nav.js");
-  assert.ok(refs.some((r) => r.where.startsWith("web/")), "expected the static pages in web/ to load fg-nav.js");
-  const unversioned = refs.filter((r) => !r.version).map((r) => r.where);
-  assert.deepEqual(unversioned, [], "fg-nav.js references without ?v=");
-  const versions = new Set(refs.map((r) => r.version));
-  assert.equal(versions.size, 1, `fg-nav.js references disagree on ?v=: ${JSON.stringify(refs)}`);
+});
+
+test("the settings fixture has the shape sub2api sends", () => {
+  known(fixture("settings-public.json"), goStruct(go.settings, "PublicSettings"), "settings");
+});
+
+test("every response field the site reads is sent by sub2api", () => {
+  const plaza = read("site/src/lib/plaza.ts");
+  const pairs = [
+    [plaza, "Plaza", goStruct(go.plaza, "modelPlazaResponse")],
+    [plaza, "PlazaGroup", goStruct(go.plaza, "modelPlazaGroup")],
+    [plaza, "PlazaModel", goStruct(go.plaza, "modelPlazaModel")],
+    [plaza, "TokenPrices", goStruct(go.channel, "userSupportedModelPricing")],
+    [plaza, "ModelPricing", goStruct(go.channel, "userSupportedModelPricing")],
+    [plaza, "PriceInterval", goStruct(go.channel, "userPricingIntervalDTO")],
+    [read("site/src/lib/settings.ts"), "PublicSettings", goStruct(go.settings, "PublicSettings")],
+    [read("site/src/lib/auth.ts"), "User", goStruct(go.types, "User")],
+  ];
+  for (const [source, name, struct] of pairs) {
+    const fields = tsFields(source, name);
+    assert.ok(fields.length, name);
+    for (const field of fields) assert.ok(struct.has(field), `${name}.${field} is not in the sub2api response`);
+  }
 });

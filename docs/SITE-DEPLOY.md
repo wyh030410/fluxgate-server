@@ -1,0 +1,117 @@
+# 公开站部署说明
+
+公开站在 `site/`，构建成静态文件，和 sub2api 放在同一个域名下。页面直接请求同源的 `/api/v1`，登录、密钥、使用记录都用 sub2api 自带的控制台。旧的 `web/` 目录和 React 预览（`/preview/`）已经删除。
+
+本文列出的 nginx、部署脚本和文档改动都没有包含在公开站的 PR 里，需要负责部署的人完成。
+
+## 构建和产物
+
+```sh
+cd site
+npm ci
+npm run typecheck && npm test && npm run build    # Node 24+
+```
+
+产物在 `site/dist/`，不进 git：
+
+| 产物 | 线上地址 | 建议缓存 |
+| --- | --- | --- |
+| `home.html` | `/` 和 `/home.html` | `no-cache` |
+| `models.html`、`docs.html` | 同名路径 | `no-cache` |
+| `site/*` | `/site/*`，文件名带内容哈希 | `public, max-age=31536000, immutable` |
+| `brand/*` | `/brand/*` | 1 天，和现在一样 |
+
+上传到 `/var/www/fluxgate/` 时，先传 `site/` 和 `brand/`，再传 HTML。旧的 `site/` 文件先保留，这样已经打开的页面和回滚都不受影响。不要动 `/var/www/fluxgate/download/`。
+
+回滚：重新构建上一个版本并上传。
+
+## nginx
+
+公开站需要的路径（改 `deploy/sub2api-cutover/nginx/fluxgate-static.conf`）：
+
+| 路径 | 处理 |
+| --- | --- |
+| `= /` | 返回 `home.html`（已有），**要加上安全响应头** |
+| `/home.html`、`/models.html`、`/docs.html` | 静态文件（已有），**要加上安全响应头** |
+| `/site/` | 静态文件，**新增**。缺了它所有页面都是空白 |
+| `/brand/`、`/favicon.ico`、`/download/` | 静态文件（已有） |
+| `/api/v1/` | 转发给 sub2api（已有） |
+| `/login`、`/register`、`/dashboard`、`/keys`、`/usage`、`/profile`、`/assets/` | 转发给 sub2api（已有） |
+
+安全响应头建议放进一个共用的 snippet，三处都 include 它，以后只改一个地方：
+
+```nginx
+# snippets/fluxgate-site-headers.conf
+add_header Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'" always;
+add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+add_header X-Content-Type-Options "nosniff" always;
+```
+
+```nginx
+location = / {
+    root /var/www/fluxgate;
+    try_files /home.html =404;
+    add_header Cache-Control "no-cache" always;
+    include snippets/fluxgate-site-headers.conf;
+}
+location ~ ^/(models|home|docs)\.html$ {
+    root /var/www/fluxgate;
+    add_header Cache-Control "no-cache" always;
+    include snippets/fluxgate-site-headers.conf;
+}
+location ^~ /site/ {
+    root /var/www/fluxgate;
+    add_header Cache-Control "public, max-age=31536000, immutable";
+    include snippets/fluxgate-site-headers.conf;
+}
+```
+
+这三个页面和控制台同源，能读到控制台保存在浏览器里的登录令牌，所以 CSP 不能省，也不要为了加统计或客服脚本而放宽。location 里只要有自己的 `add_header`，nginx 就不再继承 server 级的响应头（例如 `X-Fluxgate-Mode`），还需要的要在 location 里再写一次。页面不加载用户头像，页头只显示名字的首字母。
+
+静态资源用 `/site/` 而不用 `/assets/`，因为 `/assets/` 属于 sub2api 控制台。
+
+可以删除：`/plaza/`，`/theme.css`、`/theme.js`、`/docs.js`，`deploy/nginx/fluxgate` 里注入 `gate-v2.js`、`fg-nav.js`、`fg-auth.js` 的 `sub_filter`，以及 `deploy/nginx/fluxgate-public-react-preview.conf`。新站不请求 `/api/pricing` 和 `/api/status`。
+
+## sub2api 后台配置
+
+1. 模型广场：`model_plaza_enabled` 打开，`model_plaza_require_auth` 保持关闭，并配好分组、渠道和模型。没打开时接口返回 404，页面显示「模型广场暂未开放」。没有模型的分组不会出现在接口里。
+2. Google 登录：回调地址填 `https://fluxgate.tech/api/v1/auth/oauth/google/callback`。
+3. 站名和 logo：站名填 `Fluxgate`（默认是 `Sub2API`），logo 填 `https://fluxgate.tech/brand/logo.svg?v=2`。这两项只影响控制台，公开站的站名和 logo 是固定的。
+4. 联系方式 `contact_info`：填了会显示在公开站页脚，留空则不显示。
+5. 协议文档 `login_agreement_documents` 不用配置，公开站不显示协议链接。
+
+### 充值
+
+上线时不开在线支付。公开站的「充值」只弹出联系开发者的提示，不链接到 `/purchase`。
+
+sub2api 控制台的 `payment_enabled` 默认是关闭的，保持关闭即可，不用改代码：
+
+- 侧栏的「充值/订阅」和「我的订单」自动隐藏（`AppSidebar.vue` 用 `payment_enabled` 控制）。
+- 直接打开 `/purchase` 会跳到 `/dashboard`（`router/index.ts` 的 `requiresPayment` 检查）。
+- 「我的订阅」页里，有订阅的用户会看到「续费」按钮，点了也会跳到 `/dashboard`。不卖订阅时把 `subscription_enabled` 关掉，这个入口就一起隐藏。它默认是打开的。
+- 余额不足提醒邮件里的充值链接 `balance_low_notify_recharge_url` 不要填 `/purchase`。留空时后台保存会自动填成站点首页。
+
+公开站设置读取失败时，控制台会按「已开启」处理，短暂显示充值入口。这是上游的行为，恢复后自动消失。
+
+## 仓库里还引用旧站的地方
+
+| 位置 | 需要的改动 |
+| --- | --- |
+| `deploy/nginx/fluxgate`、`deploy/nginx/fluxgate-public.conf`、`deploy/nginx/fluxgate-public-react-preview.conf` | 见上面的 nginx 一节 |
+| `deploy/sub2api-cutover/nginx/fluxgate-static.conf` | 见上面的 nginx 一节 |
+| `tools/deploy-check/cutover-urls.tsv` | `/plaza/official.json` 和 `/brand/fg-nav.js` 不再存在；`/models.html` 里不再有 `model-plaza` 字样，改为检查 `Fluxgate`；新增一个 `/site/` 文件 |
+| `deploy/sub2api-cutover/README.md`、`ROUTES.md`、`BASELINE.md`、`PINS.env.example`、`baseline/live-files.sha256` | 旧站文件的路径和校验值 |
+| `docs/RELEASE.md` | 静态站一行改为 `site/`；客户端版本号现在在 `site/src/lib/links.ts`；回滚步骤见本文 |
+| `docs/DESKTOP-LOGIN.md`、`src/new-api/` 里的注释 | 随旧系统一起处理 |
+
+## 桌面客户端
+
+公开站写的是「在客户端里粘贴 API 密钥」。只有支持粘贴密钥的客户端版本才符合这个说明，所以要和那个版本一起上线。发布安装包后，更新 `site/src/lib/links.ts` 里的版本号、下载地址、大小和 SHA256，再重新构建。
+
+## 上线后检查
+
+- `/`、`/models.html`、`/docs.html` 返回 200，浏览器控制台没有报错。
+- `/`、各个 `.html` 和任意一个 `/site/` 文件的响应都带有 `Content-Security-Policy` 和 `X-Content-Type-Options: nosniff`。
+- 未登录时模型广场能看到价格，并和后台配置的价格核对至少一个模型。
+- 在 `/login` 登录后回到首页，右上角显示账号和余额。
+- 未登录打开 `/keys` 会跳到 `/login?redirect=/keys`，登录后回到 `/keys`。
