@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { loadModels, streamChat, type ChatEnd, type ChatMessage } from '../lib/chat.ts'
+import { CONTACT } from '../components/TopUp.tsx'
+import { ChatError, loadModels, streamChat, type ChatEnd, type ChatMessage } from '../lib/chat.ts'
 import { loadKeys, loadKeySecret, type KeyChoice } from '../lib/keys.ts'
 import { consolePaths, pages } from '../lib/links.ts'
 import { mount } from '../mount.tsx'
@@ -12,6 +13,7 @@ interface Turn {
   reply: string
   state: 'streaming' | 'stopped' | ChatEnd | 'error'
   error?: string
+  noBalance?: boolean
 }
 
 const STATE_NOTE: Partial<Record<Turn['state'], string>> = {
@@ -89,7 +91,7 @@ function Chat({ keys }: { keys: KeyChoice[] }) {
       )
       update(() => ({ state: end }))
     } catch (error) {
-      update(() => (controller.signal.aborted ? { state: 'stopped' } : { state: 'error', error: messageOf(error) }))
+      update(() => (controller.signal.aborted ? { state: 'stopped' } : { state: 'error', error: messageOf(error), noBalance: error instanceof ChatError && error.noBalance }))
     }
   }
 
@@ -148,8 +150,9 @@ function Chat({ keys }: { keys: KeyChoice[] }) {
               {turn.state === 'streaming' && !turn.reply && <p className="muted">正在等待回复…</p>}
               {turn.state === 'done' && !turn.reply && <p className="muted">模型没有返回文字内容。</p>}
               {STATE_NOTE[turn.state] && <p className="note">{STATE_NOTE[turn.state]}</p>}
-              {turn.state === 'error' && <p className="error">请求失败：{turn.error}</p>}
-              {index === turns.length - 1 && (turn.state === 'error' || turn.state === 'interrupted') && (
+              {turn.state === 'error' && turn.reply && <p className="note">回复中断，内容不完整。</p>}
+              {turn.state === 'error' && <p className="error">{turn.noBalance ? `余额不足，充值${CONTACT}` : `请求失败：${turn.error}`}</p>}
+              {index === turns.length - 1 && !turn.noBalance && (turn.state === 'error' || turn.state === 'interrupted') && (
                 <>
                   {(turn.state === 'interrupted' || turn.reply) && <p className="note">重试会重新发送这条消息，并重新计费。</p>}
                   <button type="button" className="textButton" disabled={!ready} onClick={() => void send(turn.prompt, turns.slice(0, -1))}>

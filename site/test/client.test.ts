@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test, { beforeEach } from 'node:test'
 import { api, ApiError } from '../src/lib/api.ts'
 import { loadSession, logout } from '../src/lib/auth.ts'
-import { streamChat, takeEvents } from '../src/lib/chat.ts'
+import { ChatError, streamChat, takeEvents } from '../src/lib/chat.ts'
 import { loadKeys, loadKeySecret } from '../src/lib/keys.ts'
 
 interface Call { url: string; method: string; headers: Record<string, string>; body: unknown; cache?: RequestCache }
@@ -183,6 +183,7 @@ const delta = (content: string, finish: string | null = null) =>
 
 test('events split across chunks are joined', () => {
   assert.deepEqual(takeEvents('data: a\r\n\r\ndata: b'), { events: ['a'], rest: 'data: b' })
+  assert.deepEqual(takeEvents(': ping\n\nevent: error\n{"a":1}\n'), { events: ['{"a":1}'], rest: '' })
 })
 
 test('a streamed reply reports how it ended', async () => {
@@ -200,4 +201,48 @@ test('an upstream error is shown with its own message', async () => {
   await assert.rejects(chat(), /Insufficient balance/)
   stream('data: {"error":{"message":"overloaded"}}\n\n')
   await assert.rejects(chat(), /overloaded/)
+})
+
+/** Runs a request that must fail, and returns what the page gets: the text so far and the error. */
+const failedChat = async () => {
+  let text = ''
+  const request = { key: 'sk-1', model: 'm', messages: [], signal: new AbortController().signal }
+  const error = await streamChat(request, (part) => (text += part)).then(() => assert.fail('the error was missed'), (reason) => reason)
+  assert.ok(error instanceof ChatError)
+  return { text, message: error.message, noBalance: error.noBalance }
+}
+// The streams below are what sub2api 0.2.26 and 0.2.31 write (backend/internal/handler and service).
+const PING = 'data: {"type": "ping"}\n\n'
+
+test('a queued request refused for lack of balance is an error, although it is bare JSON in the stream', async () => {
+  // gateway_handler_chat_completions.go, chatCompletionsErrorResponse: no "data:", no line end, no [DONE].
+  const refused = '{"error":{"message":"insufficient balance","type":"billing_error"}}'
+  const expected = { text: '', message: 'insufficient balance', noBalance: true }
+  stream(PING, PING, refused)
+  assert.deepEqual(await failedChat(), expected)
+  stream(PING, refused.slice(0, 30), refused.slice(30))
+  assert.deepEqual(await failedChat(), expected)
+  // openai_gateway_handler.go writes the same error as an event.
+  stream(':\n\n', `event: error\ndata: ${refused}\n\n`)
+  assert.deepEqual(await failedChat(), expected)
+  // Without waiting, the key check answers with HTTP 403.
+  serve(() => Response.json({ code: 'INSUFFICIENT_BALANCE', message: 'Insufficient account balance' }, { status: 403 }))
+  assert.deepEqual(await failedChat(), { text: '', message: 'Insufficient account balance', noBalance: true })
+})
+
+test('an error before any text is an error, not an empty reply', async () => {
+  // gateway_handler.go, handleStreamingAwareErrorWithCode
+  stream(PING, 'data: {"type":"error","error":{"type":"rate_limit_error","code":"gateway_concurrency_limit","message":"Concurrency limit exceeded for user, please retry later"}}\n\n')
+  assert.deepEqual(await failedChat(), { text: '', message: 'Concurrency limit exceeded for user, please retry later', noBalance: false })
+  // An upstream account without money and other billing refusals are not the user's balance.
+  for (const [type, message] of [['upstream_error', 'Upstream payment required: insufficient balance or billing issue'], ['billing_error', 'Billing error']]) {
+    stream(PING, JSON.stringify({ error: { message, type } }))
+    assert.deepEqual(await failedChat(), { text: '', message, noBalance: false })
+  }
+})
+
+test('an error after some text keeps that text', async () => {
+  // gateway_forward_compat_stream.go, writeAnthropicCompatCCStreamFailure
+  stream(PING, delta('一半'), 'data: {"error":{"message":"upstream stream disconnected: unexpected EOF","type":"stream_read_error"}}\n\n')
+  assert.deepEqual(await failedChat(), { text: '一半', message: 'upstream stream disconnected: unexpected EOF', noBalance: false })
 })

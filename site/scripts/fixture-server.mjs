@@ -23,9 +23,18 @@ const group = { id: 1, name: 'Claude 标准', platform: 'anthropic' }
 const key = (id, name) => ({ id, key: `sk-fixture-${id}-${'x'.repeat(20)}`, name, status: 'active', expires_at: null, group })
 export const keys = [key(11, '示例密钥'), key(12, '另一个密钥')]
 
+const PING = 'data: {"type": "ping"}\n\n'
+/** How a reply can fail with HTTP 200. The errors are what sub2api writes: see test/client.test.ts. */
+const FAILURES = {
+  cut: (text) => text,
+  noBalance: () => `${PING}{"error":{"message":"insufficient balance","type":"billing_error"}}`,
+  errorFirst: () => `${PING}data: {"type":"error","error":{"type":"rate_limit_error","message":"Concurrency limit exceeded for <b>user</b>"}}\n\n`,
+  errorAfterText: (text) => `${text}data: {"error":{"message":"upstream stream disconnected","type":"stream_read_error"}}\n\n`,
+}
+
 /** `state` can be changed between page loads; `requests` lists the calls made with a login token or a key. */
 export async function startServer() {
-  const state = { plazaStatus: 200, keys, cutReply: false }
+  const state = { plazaStatus: 200, keys, failure: null }
   const requests = []
   const server = http.createServer((request, response) => {
     const url = new URL(request.url, 'http://fixture')
@@ -55,7 +64,7 @@ export async function startServer() {
       if (pathname === '/v1/models') return json(200, { object: 'list', data: [{ id: 'claude-opus-5-5' }, { id: 'claude-sonnet-5-5' }] })
       response.writeHead(200, { 'content-type': 'text/event-stream' })
       const parts = [...REPLY.match(/[\s\S]{1,12}/g).map((content) => ({ delta: { content }, finish_reason: null })), { delta: {}, finish_reason: 'stop' }]
-      if (state.cutReply) return response.end(`data: ${JSON.stringify({ choices: [parts[0]] })}\n\n`)
+      if (state.failure) return response.end(FAILURES[state.failure](`data: ${JSON.stringify({ choices: [parts[0]] })}\n\n`))
       response.end(`${parts.map((part) => `data: ${JSON.stringify({ choices: [part] })}\n\n`).join('')}data: [DONE]\n\n`)
       return
     }

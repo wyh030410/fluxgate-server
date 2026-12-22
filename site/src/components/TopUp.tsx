@@ -1,7 +1,9 @@
 import { useRef } from 'react'
 import { createPortal } from 'react-dom'
 
-/** Same wording as the desktop client's dialog (contact-developer.js): online payment is not offered. */
+/** How to top up. Same wording as the desktop client's dialog (contact-developer.js): online payment is not offered. */
+export const CONTACT = '请联系开发者 微信：wyh17808353591'
+
 export function TopUp() {
   const dialog = useRef<HTMLDialogElement>(null)
   return (
@@ -18,7 +20,7 @@ export function TopUp() {
           onClick={(event) => event.target === event.currentTarget && event.currentTarget.close()}
         >
           <div>
-            <p id="contact-text">请联系开发者 微信：wyh17808353591</p>
+            <p id="contact-text">{CONTACT}</p>
             <button type="button" onClick={() => dialog.current?.close()}>
               关闭
             </button>
