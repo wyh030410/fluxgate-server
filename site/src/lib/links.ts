@@ -4,6 +4,7 @@ export const pages = {
   home: '/',
   models: '/models.html',
   docs: '/docs.html',
+  playground: '/playground.html',
 } as const
 
 export const consolePaths = {

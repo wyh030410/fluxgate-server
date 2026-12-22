@@ -9,6 +9,7 @@ const NAV = [
   ['首页', pages.home],
   ['模型广场', pages.models],
   ['文档', pages.docs],
+  ['操练场', pages.playground],
   ['控制台', consolePaths.dashboard],
 ] as const
 

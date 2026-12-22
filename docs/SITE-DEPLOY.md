@@ -1,6 +1,6 @@
 # 公开站部署说明
 
-公开站在 `site/`，构建成静态文件，和 sub2api 放在同一个域名下。页面直接请求同源的 `/api/v1`，登录、密钥、使用记录都用 sub2api 自带的控制台。旧的 `web/` 目录和 React 预览（`/preview/`）已经删除。
+公开站在 `site/`，构建成静态文件，和 sub2api 放在同一个域名下。页面直接请求同源的 `/api/v1` 和 `/v1`，登录、密钥、使用记录都用 sub2api 自带的控制台。旧的 `web/` 目录和 React 预览（`/preview/`）已经删除。
 
 本文列出的 nginx、部署脚本和文档改动都没有包含在公开站的 PR 里，需要负责部署的人完成。
 
@@ -17,7 +17,7 @@ npm run typecheck && npm test && npm run build    # Node 24+
 | 产物 | 线上地址 | 建议缓存 |
 | --- | --- | --- |
 | `home.html` | `/` 和 `/home.html` | `no-cache` |
-| `models.html`、`docs.html` | 同名路径 | `no-cache` |
+| `models.html`、`docs.html`、`playground.html` | 同名路径 | `no-cache` |
 | `site/*` | `/site/*`，文件名带内容哈希 | `public, max-age=31536000, immutable` |
 | `brand/*` | `/brand/*` | 1 天，和现在一样 |
 
@@ -33,9 +33,10 @@ npm run typecheck && npm test && npm run build    # Node 24+
 | --- | --- |
 | `= /` | 返回 `home.html`（已有），**要加上安全响应头** |
 | `/home.html`、`/models.html`、`/docs.html` | 静态文件（已有），**要加上安全响应头** |
+| `/playground.html` | 静态文件，**新增**，响应头和其他页面相同 |
 | `/site/` | 静态文件，**新增**。缺了它所有页面都是空白 |
 | `/brand/`、`/favicon.ico`、`/download/` | 静态文件（已有） |
-| `/api/v1/` | 转发给 sub2api（已有） |
+| `/api/v1/`、`/v1/` | 转发给 sub2api（已有）。`/v1/chat/completions` 要关闭响应缓冲，操练场才能逐字显示 |
 | `/login`、`/register`、`/dashboard`、`/keys`、`/usage`、`/profile`、`/assets/` | 转发给 sub2api（已有） |
 
 安全响应头建议放进一个共用的 snippet，三处都 include 它，以后只改一个地方：
@@ -54,7 +55,7 @@ location = / {
     add_header Cache-Control "no-cache" always;
     include snippets/fluxgate-site-headers.conf;
 }
-location ~ ^/(models|home|docs)\.html$ {
+location ~ ^/(models|home|docs|playground)\.html$ {
     root /var/www/fluxgate;
     add_header Cache-Control "no-cache" always;
     include snippets/fluxgate-site-headers.conf;
@@ -66,7 +67,7 @@ location ^~ /site/ {
 }
 ```
 
-这三个页面和控制台同源，能读到控制台保存在浏览器里的登录令牌，所以 CSP 不能省，也不要为了加统计或客服脚本而放宽。location 里只要有自己的 `add_header`，nginx 就不再继承 server 级的响应头（例如 `X-Fluxgate-Mode`），还需要的要在 location 里再写一次。页面不加载用户头像，页头只显示名字的首字母。
+这些页面和控制台同源，能读到控制台保存在浏览器里的登录令牌，所以 CSP 不能省，也不要为了加统计或客服脚本而放宽。location 里只要有自己的 `add_header`，nginx 就不再继承 server 级的响应头（例如 `X-Fluxgate-Mode`），还需要的要在 location 里再写一次。页面不加载用户头像，页头只显示名字的首字母。
 
 静态资源用 `/site/` 而不用 `/assets/`，因为 `/assets/` 属于 sub2api 控制台。
 
@@ -110,8 +111,9 @@ sub2api 控制台的 `payment_enabled` 默认是关闭的，保持关闭即可�
 
 ## 上线后检查
 
-- `/`、`/models.html`、`/docs.html` 返回 200，浏览器控制台没有报错。
+- `/`、`/models.html`、`/docs.html`、`/playground.html` 返回 200，浏览器控制台没有报错。
 - `/`、各个 `.html` 和任意一个 `/site/` 文件的响应都带有 `Content-Security-Policy` 和 `X-Content-Type-Options: nosniff`。
 - 未登录时模型广场能看到价格，并和后台配置的价格核对至少一个模型。
 - 在 `/login` 登录后回到首页，右上角显示账号和余额。
+- 操练场用自己的密钥发一条消息，回复逐字出现，`/usage` 里有对应记录。
 - 未登录打开 `/keys` 会跳到 `/login?redirect=/keys`，登录后回到 `/keys`。
