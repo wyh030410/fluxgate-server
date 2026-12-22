@@ -27,6 +27,30 @@ jobs:
     name: new-api backend (vet, build, test)
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    services:
+      mysql:
+        image: mysql:8.4.13
+        env:
+          MYSQL_DATABASE: newapi_test
+          MYSQL_USER: newapi
+          MYSQL_PASSWORD: newapi
+          MYSQL_ROOT_PASSWORD: root
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h localhost -proot"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_DB: newapi_test
+          POSTGRES_USER: newapi
+          POSTGRES_PASSWORD: newapi
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U newapi -d newapi_test"
+          --health-interval 5s --health-timeout 5s --health-retries 20
     env:
       GOWORK: 'off'
     defaults:
@@ -88,6 +112,16 @@ jobs:
           run_named ./model TestGetCacheTokenUsageByAccountRejectsDatabaseSumOverflow
           run_named ./service TestGetPublicCacheTokenStatsFailsClosedOnCrossAccountOverflow
           run_named ./service TestGetPublicCacheTokenStatsCachesDatabaseFailureAsUnavailable
+
+      - name: Pending terminal usage JSON predicate matrix
+        env:
+          TEST_MYSQL_DSN: newapi:newapi@tcp(127.0.0.1:3306)/newapi_test?parseTime=true&multiStatements=true
+          TEST_POSTGRES_DSN: host=127.0.0.1 user=newapi password=newapi dbname=newapi_test port=5432 sslmode=disable
+        run: |
+          output="$(mktemp)"
+          go test -json -count=1 ./model -run '^TestPendingTerminalUsageBooleanQueryDatabaseMatrix$' | tee "$output"
+          grep -Eq '"Action":"pass".*"Test":"TestPendingTerminalUsageBooleanQueryDatabaseMatrix/mysql"' "$output"
+          grep -Eq '"Action":"pass".*"Test":"TestPendingTerminalUsageBooleanQueryDatabaseMatrix/postgres"' "$output"
 
       - name: go test (all modules)
         run: make test

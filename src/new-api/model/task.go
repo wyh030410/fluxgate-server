@@ -160,9 +160,14 @@ func GetPendingTerminalUsageTasks(limit int) ([]*Task, error) {
 	// without the field all mean not pending rather than relying on text LIKE.
 	switch common.MainDatabaseType() {
 	case common.DatabaseTypePostgreSQL:
-		query = query.Where("COALESCE((private_data::jsonb ->> 'terminal_usage_pending')::boolean, false) = true")
+		// Do not cast arbitrary historical/plugin JSON text to boolean: PostgreSQL
+		// raises on values such as "pending" and would abort the recovery scan.
+		query = query.Where("CASE WHEN lower(private_data::jsonb ->> 'terminal_usage_pending') = 'true' THEN true ELSE false END = true")
 	case common.DatabaseTypeMySQL:
-		query = query.Where("COALESCE(JSON_EXTRACT(private_data, '$.terminal_usage_pending'), false) = true")
+		// JSON_EXTRACT returns a JSON scalar. Compare its unquoted spelling so
+		// only the boolean true is pending; false, NULL, missing, and malformed
+		// legacy values all fail closed without a text LIKE dependency.
+		query = query.Where("COALESCE(JSON_UNQUOTE(JSON_EXTRACT(private_data, '$.terminal_usage_pending')), 'false') = 'true'")
 	default: // SQLite test and production compatibility
 		query = query.Where("COALESCE(json_extract(private_data, '$.terminal_usage_pending'), 0) = 1")
 	}

@@ -177,6 +177,68 @@ func TestUnfinishedTaskQueriesDatabaseMatrix(t *testing.T) {
 	}
 }
 
+func TestPendingTerminalUsageBooleanQueryDatabaseMatrix(t *testing.T) {
+	for _, testCase := range []struct {
+		name       string
+		database   common.DatabaseType
+		driver     func() (gorm.Dialector, bool)
+		versionSQL string
+	}{
+		{"sqlite", common.DatabaseTypeSQLite, func() (gorm.Dialector, bool) { return sqlite.Open(":memory:"), true }, "SELECT sqlite_version()"},
+		{"mysql", common.DatabaseTypeMySQL, func() (gorm.Dialector, bool) { dsn := os.Getenv("TEST_MYSQL_DSN"); return mysql.Open(dsn), dsn != "" }, "SELECT version()"},
+		{"postgres", common.DatabaseTypePostgreSQL, func() (gorm.Dialector, bool) {
+			dsn := os.Getenv("TEST_POSTGRES_DSN")
+			return postgres.Open(dsn), dsn != ""
+		}, "SELECT version()"},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			driver, configured := testCase.driver()
+			if !configured {
+				t.Skip("database DSN is not configured")
+			}
+			db, err := gorm.Open(driver, &gorm.Config{NamingStrategy: schema.NamingStrategy{TablePrefix: "pending_bool_test_"}})
+			require.NoError(t, err)
+			sqlDB, err := db.DB()
+			require.NoError(t, err)
+			previousDB, previousType := DB, common.MainDatabaseType()
+			DB = db
+			common.SetDatabaseTypes(testCase.database, testCase.database)
+			t.Cleanup(func() {
+				DB = previousDB
+				common.SetDatabaseTypes(previousType, previousType)
+				_ = db.Migrator().DropTable(&Task{})
+				_ = sqlDB.Close()
+			})
+			require.NoError(t, db.AutoMigrate(&Task{}))
+			var version string
+			require.NoError(t, db.Raw(testCase.versionSQL).Scan(&version).Error)
+			t.Logf("database version: %s", version)
+
+			for _, value := range []struct {
+				name string
+				json string
+				want bool
+			}{
+				{"true", `{"terminal_usage_pending":true}`, true},
+				{"false", `{"terminal_usage_pending":false}`, false},
+				{"missing", `{}`, false},
+				{"null", `{"terminal_usage_pending":null}`, false},
+				{"unexpected_text", `{"terminal_usage_pending":"pending"}`, false},
+			} {
+				t.Run(value.name, func(t *testing.T) {
+					task := &Task{TaskID: "pending-bool-" + value.name, Status: TaskStatusSuccess}
+					require.NoError(t, db.Create(task).Error)
+					require.NoError(t, db.Model(task).Update("private_data", value.json).Error)
+					got, err := GetPendingTerminalUsageTasks(10)
+					require.NoError(t, err)
+					assert.Equal(t, value.want, len(got) == 1)
+					require.NoError(t, db.Delete(task).Error)
+				})
+			}
+		})
+	}
+}
+
 func TestGetTaskForProtocolObservationScopesOwnerAndPlatform(t *testing.T) {
 	truncateTables(t)
 	task := &Task{
