@@ -107,7 +107,7 @@ test("nothing refers to the retired new-api site or to online payment", () => {
 test("only clients that work with the Claude group are offered", () => {
   // The site sells Claude models only. Bring a client back together with a group that serves it.
   // plaza.ts is left out: it names every platform sub2api can report.
-  const unsupported = /codex|gemini|cherry|responses api|\/v1\/responses|responses 接口/i;
+  const unsupported = /codex|gemini|responses api|\/v1\/responses|responses 接口/i;
   assert.deepEqual(sources.filter(({ name, text }) => name !== "src/lib/plaza.ts" && unsupported.test(text)).map(({ name }) => name), []);
 });
 

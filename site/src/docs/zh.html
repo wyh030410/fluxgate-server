@@ -15,15 +15,14 @@
 </ol>
 
 <h2 id="desktop">在桌面客户端里使用</h2>
-<p>桌面客户端用你的 API 密钥连接账号，费用从账户余额扣除。客户端里可以查看余额，每次请求的明细在网页的<a href="/usage">使用记录</a>页查看。</p>
+<p>桌面客户端用你的 API 密钥连接账号，费用从账户余额扣除。<a href="/#download">下载</a>并安装 Windows 客户端后，在「用 API 密钥连接 Fluxgate」界面按三步操作：</p>
 <ol>
-  <li><a href="/#download">下载</a>并安装 Windows 客户端。</li>
-  <li>在浏览器里打开 <a href="/keys">API 密钥</a>页。没有登录时会先到登录页，登录后自动回到这里。刚注册的新账号会先进入控制台，点左侧的「API 密钥」。</li>
-  <li>找到要用的密钥，点「复制到剪贴板」。</li>
-  <li>回到桌面客户端，粘贴密钥。请粘贴完整内容，包括开头的 <code>sk-</code>。</li>
+  <li>点「打开 API 密钥页」，或在浏览器打开 <a href="/keys">https://fluxgate.tech/keys</a>，然后登录；没有账号就先注册。如果登录或注册后没有停在 API 密钥页，就在侧栏点「API 密钥」。</li>
+  <li>在「API 密钥」页创建一把名称为 <code>Fluxgate Agent</code> 的密钥（已经有就用原来的；要选分组时选 Claude 模型所在的分组），然后点复制。</li>
+  <li>回到客户端，把密钥粘贴到「API 密钥」输入框，然后点「连接」。请粘贴完整内容，包括开头的 <code>sk-</code>。</li>
 </ol>
-<p>还没有密钥时，在同一页点「创建密钥」：填一个名称，比如「桌面客户端」，在「分组」里选择支持 Claude 的分组，然后保存，再按第 3 步复制。</p>
-<p>每台电脑可以用同一个密钥，也可以各建一个，方便以后单独停用。电脑丢失或密钥泄露时，在 API 密钥页禁用或删除它，客户端就不能再使用。</p>
+<p>密钥加密保存在这台电脑上。在客户端退出登录只清除本机的密钥，不会删除网页上的密钥。电脑丢失或密钥泄露时，在 API 密钥页禁用或删除它，客户端就不能再使用。</p>
+<p>客户端显示账户余额，单位是美元。要看每次请求的明细，在客户端点「打开网页用量页」，会打开网页的<a href="/usage">使用记录</a>页。</p>
 
 <h2 id="first">发第一个请求</h2>
 <p>想在自己的电脑上发请求，推荐用 <a href="https://www.usebruno.com/downloads">Bruno 桌面版</a>。下面只需点按钮、填几项，无需写程序。示例里的 <code>BASE_URL</code> 换成上面的服务地址，<code>MODEL_ID</code> 换成你要用的模型。</p>
@@ -83,6 +82,7 @@
   <li><b>404 或返回网页</b>：核对复制的 API 地址，以及 <code>/v1</code> 是否只出现一次。发对话用 <code>POST /v1/chat/completions</code>，查模型用 <code>GET /v1/models</code>。</li>
   <li><b>429</b>：请求过于频繁，或这把密钥的额度已用完。先看错误信息，再决定稍后重试还是调整密钥额度。</li>
   <li><b>5xx 或超时</b>：先去使用记录确认有没有扣费，再过一会儿试一次。反复失败时，将请求时间、模型和脱敏后的错误信息发给站点管理员。</li>
+  <li><b>客户端提示「API 密钥已失效」</b>：这把密钥已被删除、停用或过期。点「重新连接」，粘贴一把有效的密钥即可，本机的会话都还在。</li>
 </ul>
 
 <h2 id="sdk">用 SDK 调用</h2>
@@ -116,12 +116,13 @@ console.log(reply.choices[0].message.content);</pre></div>
 <p>Claude Code 使用 Anthropic 兼容接口。请使用你自己的 Fluxgate API Key，不要使用管理员账号或任何内部渠道密钥。CC Switch 不是必需的；它只是在多个供应商之间切换时更方便。</p>
 <div class="code"><b>PowerShell（直接使用 Claude Code）</b><pre>$env:ANTHROPIC_BASE_URL = "https://fluxgate.tech"
 $env:ANTHROPIC_AUTH_TOKEN = "sk-你的密钥"
-$env:ANTHROPIC_MODEL = "claude-sonnet-5-5"
+$env:ANTHROPIC_MODEL = "claude-sonnet-5"
 $env:ANTHROPIC_DEFAULT_HAIKU_MODEL = "claude-haiku-4-5-20251001"
 $env:ANTHROPIC_DEFAULT_OPUS_MODEL = "claude-opus-4-6"
 $env:ENABLE_PROMPT_CACHING_1H = "1"
 
 claude</pre></div>
+<p>示例里的模型名可以换。可用模型以<a href="/models.html">模型广场</a>或 <code>GET /v1/models</code> 返回的为准。</p>
 <p>在 CC Switch 中添加“自定义 Anthropic 兼容接口”时，填 <code>https://fluxgate.tech</code> 作为 Base URL，并填入个人 API Key。请勿在公开仓库、截图或前端网页中暴露密钥。</p>
 
 <h3>让 Claude Code 更快：开启 1 小时提示缓存</h3>
@@ -133,6 +134,14 @@ claude</pre></div>
   <li><b>什么时候不一定省：</b>只问一次就结束的小问题，第一次需要先写入缓存，未必更便宜。</li>
 </ul>
 <p>在控制台的<a href="/usage">使用记录</a>里可以看到每次请求的缓存读取用量；大于 0 就说明这次请求命中了缓存。</p>
+
+<h2 id="cherry">Cherry Studio</h2>
+<p>Cherry Studio 通过 Anthropic 兼容接口接入，和 Claude Code 用的是同一个接口。</p>
+<ol>
+  <li>打开「设置」→「模型服务」，点「添加服务商」，新建自定义提供商，名称可以填 Fluxgate。</li>
+  <li>在「API 密钥」填入你的密钥。在「端点设置」的 Anthropic 一栏填 <code>https://fluxgate.tech</code>，请求路径应显示为 <code>https://fluxgate.tech/v1/messages</code>。其他端点留空。</li>
+  <li>保存后点「获取模型列表」，或手动添加模型 ID，然后发一条简短消息测试。</li>
+</ol>
 
 <h2 id="memory">让 Claude Code 记住你的项目（小白教程）</h2>
 <p><b>先放心：</b>记忆保存在你自己的电脑和项目文件夹里，不会因为大家共用同一个 API 服务，就把你的项目内容告诉别人。每个人在自己的项目里设置一次即可。</p>

@@ -100,7 +100,7 @@ function Hero() {
 
 const FEATURES = [
   ['配置简单', '粘贴一次 API 密钥就能用，不用填写 Base URL。'],
-  ['账户余额', '在客户端里查看账户余额，每次请求的明细在网页的使用记录页查看。'],
+  ['账户余额', '客户端显示账户余额，单位是美元。点「打开网页用量页」，在网页的使用记录页查看每次请求的明细。'],
   ['对话记录', '保留你的对话，方便接着上次的内容继续。'],
   ['同一个账号', 'macOS 版推出后，使用同一个账号和余额。'],
 ] as const
@@ -118,9 +118,10 @@ function Client() {
             </p>
           </li>
           <li>
-            <h3>复制 API 密钥</h3>
+            <h3>用 API 密钥连接</h3>
             <p>
-              登录网站，在 <a href={consolePaths.keys}>API 密钥</a>页复制一个密钥，粘贴到客户端。<a href="/docs.html#desktop">查看步骤</a>
+              在 <a href={consolePaths.keys}>API 密钥</a>页创建一把名称为 Fluxgate Agent 的密钥（已经有就用原来的；要选分组时选 Claude 模型所在的分组），复制后粘贴到客户端，点「连接」。
+              <a href="/docs.html#desktop">查看步骤</a>
             </p>
           </li>
           <li>
