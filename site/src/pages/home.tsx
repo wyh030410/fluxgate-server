@@ -48,9 +48,13 @@ function Hero() {
             <strong>Windows {windowsClient.version}</strong>，支持 Windows 10/11 64 位。macOS 版即将推出。
           </p>
           <p>
-            图片/视频创作功能已下线，历史素材仍可查看和打开。已安装 r1 或 r2 的用户可下载新版覆盖安装，原有会话和素材会保留。仅在使用 Git
-            工作树和 PR 功能时需要安装 Git for Windows。
+            <strong>旧版已停止服务，请安装新版。</strong>不用等自动更新，直接
+            <DownloadLink />
+            覆盖安装。首次打开需要用 API 密钥连接一次：登录后在 <a href={consolePaths.keys}>API 密钥</a>页复制密钥，粘贴到客户端。
+            <a href="/docs.html#desktop">查看步骤</a>
           </p>
+          <p>旧版的本机会话仍保留在电脑上，但新版不显示。</p>
+          <p>图片/视频创作功能已下线。仅在使用 Git 工作树和 PR 功能时需要安装 Git for Windows。</p>
           <details>
             <summary>校验安装包</summary>
             <p>大小：{windowsClient.size}。</p>
