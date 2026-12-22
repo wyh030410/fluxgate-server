@@ -1,0 +1,16 @@
+2026-12-22T01:39:54Z writer_check|recorded=archived:norecord-20261222T013919Z|effective=archived|catchup_session=false|frozen=false|scope_rows=0|writer_can_write=false
+2026-12-22T01:39:56Z T .env T_POSTGRES_PASSWORD length=64
+2026-12-22T01:39:56Z T .env T_REDIS_PASSWORD length=64
+2026-12-22T01:39:56Z T .env T_JWT_SECRET length=64
+2026-12-22T01:39:56Z T .env T_TOTP_ENCRYPTION_KEY length=64
+2026-12-22T01:39:56Z T .env T_ADMIN_PASSWORD length=28
+2026-12-22T01:39:58Z G4: T isolated (8080/tcp -> 127.0.0.1:18090)
+2026-12-22T01:39:58Z phase preflight done
+2026-12-22T01:39:58Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.pre-cutover -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
+2026-12-22T01:39:59Z site pool: /root/drill/nginx/sites-available/pool.pre-cutover -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
+2026-12-22T01:40:01Z phase freeze done
+2026-12-22T01:40:04Z drain: no open connection to new-api at 2026-12-22T01:40:04.107226429Z
+2026-12-22T01:40:16Z flush: store empty (silent tick after drain); last batch line: 2026-12-22T01:34:42.969837268Z [SYS] 2026/12/22 - 01:34:42 | batch update finished
+2026-12-22T01:40:25Z sealed: new-api stopped, restart=no; watermark users.sum_quota|148694500 logs.max_id|394
+2026-12-22T01:40:25Z R3: Redis fgcut95-sub2api-redis unreadable (PING exit 0: AUTH failed: WRONGPASS invalid username-password pair or user is disabled.); in-flight state UNKNOWN
+2026-12-22T01:40:25Z FATAL: R3: S-old Redis unreadable, in-flight state UNKNOWN; drain stopped, state old_writable

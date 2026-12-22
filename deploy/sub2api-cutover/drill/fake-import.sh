@@ -43,7 +43,10 @@ abad=$(nq -c "select string_agg(u.id::text, ',' order by u.id) from users u
 echo "authstate: interface $iv; every user to import has one known eligibility row"
 
 # Import receipts (REVERSE-SOURCE-CONTRACT.md §2; same table as gateway's
-# tools/sub2api-cutover/sql/253_cutover_import_receipts.sql)
+# tools/sub2api-cutover/sql/253_cutover_import_receipts.sql). entity_type 'user' and
+# 'key' (source_id = N-old users.id / tokens.id, target_id = T id); source_instance
+# RECEIPT_SOURCE_INSTANCE (default new-api, until gateway confirms the value).
+RSRC=${RECEIPT_SOURCE_INSTANCE:-new-api}
 tq -c "create table if not exists cutover_import_receipts (source_instance text not null, entity_type text not null, source_id bigint not null,
        target_id bigint not null, fingerprint text not null, created_at timestamptz not null default now(), updated_at timestamptz not null default now(),
        primary key (source_instance, entity_type, source_id))" >/dev/null
@@ -56,7 +59,7 @@ while IFS=$'\t' read -r id email uname st q; do
                 case when $st = 1 then 'active' else 'disabled' end, now(), now(), '$uname', 'new-api:$id'
          where not exists (select 1 from users where notes = 'new-api:$id')" </dev/null >/dev/null
   tq -c "insert into cutover_import_receipts(source_instance, entity_type, source_id, target_id, fingerprint)
-         select 'new-api', 'user', $id, id, 'drill' from users where notes = 'new-api:$id' on conflict do nothing" </dev/null >/dev/null
+         select '$RSRC', 'user', $id, id, 'drill' from users where notes = 'new-api:$id' on conflict do nothing" </dev/null >/dev/null
 done
 # 2. N-old enabled, not deleted keys -> T (same client-visible value sk-<key>)
 nq -c "select t.id, t.user_id, t.key, t.name from tokens t join users u on u.id = t.user_id where t.deleted_at is null and u.deleted_at is null and t.status = 1 order by t.id" |
@@ -66,7 +69,7 @@ while IFS=$'\t' read -r tid uid key name; do
          from users u where u.notes = 'new-api:$uid'
          on conflict (key) do nothing" </dev/null >/dev/null
   tq -c "insert into cutover_import_receipts(source_instance, entity_type, source_id, target_id, fingerprint)
-         select 'new-api', 'key', $tid, id, 'drill' from api_keys where key = 'sk-$key' on conflict do nothing" </dev/null >/dev/null
+         select '$RSRC', 'key', $tid, id, 'drill' from api_keys where key = 'sk-$key' on conflict do nothing" </dev/null >/dev/null
 done
 # 3. S-old history usage -> T as records (owner: T admin; a disabled history key)
 hk=$(tq -c "select id from api_keys where name = 's2a-old: history (disabled)' order by id limit 1")

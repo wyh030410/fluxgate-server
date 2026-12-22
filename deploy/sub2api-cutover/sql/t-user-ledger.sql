@@ -31,5 +31,5 @@ select case when ref.nid is not null then 'n:' || ref.nid else 't:' || u.id end,
   case when u.password_hash like '!imported%' or u.password_hash = 'cutover-login-disabled' then 'import' else md5(u.password_hash) end
 from users u
 cross join lateral (select (select min(r.source_id) from cutover_import_receipts r
-    where r.source_instance = 'new-api' and r.entity_type = 'user' and r.target_id = u.id) as nid) ref
+    where r.source_instance = coalesce(nullif(current_setting('cutover.receipt_source_instance', true), ''), 'new-api') and r.entity_type = 'user' and r.target_id = u.id) as nid) ref
 where u.role = 'user' and u.deleted_at is null order by 1;

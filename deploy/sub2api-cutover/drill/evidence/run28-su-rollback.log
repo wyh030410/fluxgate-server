@@ -1,0 +1,13 @@
+2026-12-22T01:40:37Z writer_check|recorded=old_frozen:20261222T014036Z-2508510|effective=old_frozen|catchup_session=false|frozen=false|scope_rows=0|writer_can_write=false
+2026-12-22T01:40:38Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.maintenance -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
+2026-12-22T01:40:38Z site pool: /root/drill/nginx/sites-available/pool.maintenance -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
+2026-12-22T01:40:51Z S-old data equals its sealed watermark
+2026-12-22T01:40:52Z N-old writer state: released (handover 20261222T014036Z-2508510)
+2026-12-22T01:40:52Z writer_check|recorded=released:20261222T014036Z-2508510|effective=released|catchup_session=false|frozen=false|scope_rows=0|writer_can_write=false
+2026-12-22T01:41:01Z N-old data equals its baseline newapi-sealed.txt
+2026-12-22T01:41:01Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.maintenance -> /root/drill/nginx/sites-available/fluxgate.pre-cutover (reloaded)
+2026-12-22T01:41:01Z site pool: /root/drill/nginx/sites-available/pool.maintenance -> /root/drill/nginx/sites-available/pool.pre-cutover (reloaded)
+2026-12-22T01:41:03Z handover state old_frozen -> old_writable (20261222T014036Z-2508510)
+2026-12-22T01:41:04Z N-old writer state: archived (handover 20261222T014036Z-2508510)
+2026-12-22T01:41:04Z handover 20261222T014036Z-2508510 archived to archive.20261222T014036Z-2508510
+2026-12-22T01:41:04Z rolled back to N-old + S-old (handover 20261222T014036Z-2508510; files in archive.20261222T014036Z-2508510)

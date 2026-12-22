@@ -1,7 +1,7 @@
 2026-12-21T19:12:24Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.maintenance -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
 2026-12-21T19:12:24Z site pool: /root/drill/nginx/sites-available/pool.maintenance -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
 2026-12-21T19:12:27Z T took business writes since opening (t-writes-since-open.diff): reverse catch-up required
-2026-12-21T19:12:28Z reverse catch-up: /mnt/f/workbench/fluxgate-release-cutover/deploy/sub2api-cutover/drill/fake-reverse.sh (coverage declared for 21 fields)
+2026-12-21T19:12:28Z reverse catch-up: <repo>/deploy/sub2api-cutover/drill/fake-reverse.sh (coverage declared for 21 fields)
 reverse_users=4
 reverse_keys=4
 reverse_charges=173

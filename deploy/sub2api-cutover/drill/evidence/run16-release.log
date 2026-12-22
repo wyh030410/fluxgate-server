@@ -3,7 +3,7 @@
 2026-12-21T17:30:40Z handover state initialised: old_writable
 2026-12-21T17:30:40Z RESULT P PASS preflight with no pins and open gates: exit 1
 2026-12-21T17:30:48Z G4: T isolated (8080/tcp -> 127.0.0.1:18090)
-2026-12-21T17:30:48Z RESULT G4 PASS  T ports: 8080/tcp -> 127.0.0.1:18090 ; listening: 127.0.0.1:18090 ; bridge container -> 172.17.0.1:18090 CLOSED; N-old network (fgcut95_default) -> T app / T db CLOSED/CLOSED/; host non-loopback 172.29.112.137:18090 -> 000; enabled nginx references to :18090: 0; t_isolated ok
+2026-12-21T17:30:48Z RESULT G4 PASS  T ports: 8080/tcp -> 127.0.0.1:18090 ; listening: 127.0.0.1:18090 ; bridge container -> <drill-ip>:18090 CLOSED; N-old network (fgcut95_default) -> T app / T db CLOSED/CLOSED/; host non-loopback <drill-ip>:18090 -> 000; enabled nginx references to :18090: 0; t_isolated ok
 2026-12-21T17:30:56Z T .env T_POSTGRES_PASSWORD length=64
 2026-12-21T17:30:56Z T .env T_REDIS_PASSWORD length=64
 2026-12-21T17:30:56Z T .env T_JWT_SECRET length=64
@@ -61,7 +61,7 @@
 2026-12-21T17:32:26Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.maintenance -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
 2026-12-21T17:32:26Z site pool: /root/drill/nginx/sites-available/pool.maintenance -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
 2026-12-21T17:32:28Z T took business writes since opening (t-writes-since-open.diff): reverse catch-up required
-2026-12-21T17:32:32Z reverse catch-up: /mnt/f/workbench/fluxgate-release-cutover/deploy/sub2api-cutover/drill/fake-reverse.sh
+2026-12-21T17:32:32Z reverse catch-up: <repo>/deploy/sub2api-cutover/drill/fake-reverse.sh
 2026-12-21T17:32:34Z per-user reconciliation OK: 3 users (balance, status, enabled keys and expiry, password, charges since opening)
 2026-12-21T17:32:41Z S-old data equals its sealed watermark
 2026-12-21T17:32:50Z N-old data equals its baseline newapi-caughtup.txt

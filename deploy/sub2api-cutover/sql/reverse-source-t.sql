@@ -15,7 +15,14 @@
 --         only (QA H2: never users.notes or a username); 't:<T users.id>' for
 --         customers registered on T. receipt_count > 1 is a conflict: rollback.sh
 --         refuses the whole batch before the tool runs (exit 3).
---   key   canonical value = T key without a leading 'sk-' (custom keys verbatim)
+--   key   canonical value = T key without a leading 'sk-' (custom keys verbatim);
+--         an imported key's N-old token id comes from its receipt, entity_type 'key'
+--         only (QA L4, agreed with gateway): source_id = N-old tokens.id,
+--         target_id = T api_keys.id
+-- Receipt source_instance (QA L4, pending gateway's answer): every receipt read uses
+--   coalesce(nullif(current_setting('cutover.receipt_source_instance', true), ''), 'new-api')
+-- so the value can be changed without editing SQL: ALTER DATABASE <T db> SET
+-- cutover.receipt_source_instance = '<value>' (new sessions, the verifier's included).
 -- The importer's receipts table (gateway tools/sub2api-cutover/sql/
 -- 253_cutover_import_receipts.sql) is created empty if the importer did not
 -- create it, so the views also compile on a T imported by the drill stand-in.
@@ -39,12 +46,12 @@ select u.id as t_user_id,
          as native_usage_units
   from users u
   left join lateral (select min(c.source_id) as n_user_id, count(*) as receipt_count from cutover_import_receipts c
-                      where c.source_instance = 'new-api' and c.entity_type = 'user' and c.target_id = u.id) r on true;
+                      where c.source_instance = coalesce(nullif(current_setting('cutover.receipt_source_instance', true), ''), 'new-api') and c.entity_type = 'user' and c.target_id = u.id) r on true;
 
 create or replace view cutover_ro.t_keys as
 select k.id as t_key_id, k.user_id as t_user_id,
        (select min(c.source_id) from cutover_import_receipts c
-         where c.source_instance = 'new-api' and c.entity_type in ('key', 'token') and c.target_id = k.id) as n_token_id,
+         where c.source_instance = coalesce(nullif(current_setting('cutover.receipt_source_instance', true), ''), 'new-api') and c.entity_type = 'key' and c.target_id = k.id) as n_token_id,
        case when k.key like 'sk-%' then substr(k.key, 4) else k.key end as key_value,
        case when k.key like 'sk-%' then 'sk' else 'custom' end as key_format,
        (k.status = 'active' and k.deleted_at is null) as enabled,
@@ -111,24 +118,34 @@ do $$ begin
   execute format('grant connect on database %I to cutover_catchup_ro, cutover_reverse_ro', current_database());
 end $$;
 -- PUBLIC (QA M3, PR #45): CONNECT on the database, USAGE on schema public and
--- EXECUTE on functions are left as they are, so no application, monitoring or
--- backup role loses access. Only TEMPORARY and CREATE on the database and CREATE on
--- schema public are revoked from PUBLIC, and only after every existing login role
--- (other than the cutover roles) that has them today got them explicitly. The block
--- then compares each such role's CONNECT, TEMPORARY, CREATE, schema USAGE and schema
--- CREATE before and after and aborts (nothing changed) if any role lost one.
+-- EXECUTE on functions are left as they are. Only TEMPORARY and CREATE on the
+-- database and CREATE on schema public are revoked from PUBLIC, and only after every
+-- existing role that has them today got them explicitly: every non-superuser role,
+-- login roles and NOLOGIN group roles alike (a group is what SET ROLE reaches), other
+-- than pg_* and the five cutover roles release manages by name (QA N5: other cutover_*
+-- roles, e.g. gateway's, are included). The block then compares each such role's
+-- effective CONNECT, TEMPORARY, CREATE, schema USAGE and schema CREATE (inherited
+-- membership included) before and after, and raises if any lost one. The apply
+-- output (public_acl_*, other_login_roles, other_group_roles) is the snapshot; the
+-- caller writes it to a temporary file and renames it (atomic, README §9-18).
+-- M3b (security d857e52):
+--   - The raise undoes the PUBLIC block only. This file is not one transaction:
+--     what ran before the block (schema, roles, grants, views)
+--     stays applied; fix the cause and re-run the file (it is re-runnable).
 select 'public_acl_before|database|' || coalesce(datacl::text, 'NULL (built-in default: PUBLIC CONNECT, TEMPORARY)') from pg_database where datname = current_database();
 select 'public_acl_before|schema public|' || coalesce(nspacl::text, 'NULL') from pg_namespace where nspname = 'public';
 select 'other_login_roles|' || coalesce(string_agg(rolname, ',' order by rolname), '-') from pg_roles
- where rolcanlogin and not rolsuper and rolname not like 'cutover\_%' and rolname <> current_user;
+ where rolcanlogin and not rolsuper and rolname !~ '^pg_' and rolname not in ('cutover_reverse_ro', 'cutover_reverse_writer', 'cutover_reverse_definer', 'cutover_catchup_ro', 'cutover_import_ro') and rolname <> current_user;
+select 'other_group_roles|' || coalesce(string_agg(rolname, ',' order by rolname), '-') from pg_roles
+ where not rolcanlogin and not rolsuper and rolname !~ '^pg_' and rolname not in ('cutover_reverse_ro', 'cutover_reverse_writer', 'cutover_reverse_definer', 'cutover_catchup_ro', 'cutover_import_ro');
 do $$
 declare r record; db text := current_database(); before text; after text; lost text := '';
 begin
   select string_agg(rolname || ':' || has_database_privilege(oid, db, 'CONNECT') || has_database_privilege(oid, db, 'TEMPORARY')
                     || has_database_privilege(oid, db, 'CREATE') || has_schema_privilege(oid, 'public', 'USAGE')
                     || has_schema_privilege(oid, 'public', 'CREATE'), ',' order by rolname) into before
-    from pg_roles where rolcanlogin and not rolsuper and rolname not like 'cutover\_%';
-  for r in select oid, rolname from pg_roles where rolcanlogin and not rolsuper and rolname not like 'cutover\_%' loop
+    from pg_roles where not rolsuper and rolname !~ '^pg_' and rolname not in ('cutover_reverse_ro', 'cutover_reverse_writer', 'cutover_reverse_definer', 'cutover_catchup_ro', 'cutover_import_ro');
+  for r in select oid, rolname from pg_roles where not rolsuper and rolname !~ '^pg_' and rolname not in ('cutover_reverse_ro', 'cutover_reverse_writer', 'cutover_reverse_definer', 'cutover_catchup_ro', 'cutover_import_ro') loop
     if has_database_privilege(r.oid, db, 'TEMPORARY') then execute format('grant temporary on database %I to %I', db, r.rolname); end if;
     if has_database_privilege(r.oid, db, 'CREATE') then execute format('grant create on database %I to %I', db, r.rolname); end if;
     if has_schema_privilege(r.oid, 'public', 'CREATE') then execute format('grant create on schema public to %I', r.rolname); end if;
@@ -138,7 +155,7 @@ begin
   select string_agg(rolname || ':' || has_database_privilege(oid, db, 'CONNECT') || has_database_privilege(oid, db, 'TEMPORARY')
                     || has_database_privilege(oid, db, 'CREATE') || has_schema_privilege(oid, 'public', 'USAGE')
                     || has_schema_privilege(oid, 'public', 'CREATE'), ',' order by rolname) into after
-    from pg_roles where rolcanlogin and not rolsuper and rolname not like 'cutover\_%';
+    from pg_roles where not rolsuper and rolname !~ '^pg_' and rolname not in ('cutover_reverse_ro', 'cutover_reverse_writer', 'cutover_reverse_definer', 'cutover_catchup_ro', 'cutover_import_ro');
   if coalesce(before, '') <> coalesce(after, '') then
     raise exception 'M3: the PUBLIC lockdown would change the access of existing login roles (before %, after %); nothing changed', before, after;
   end if;

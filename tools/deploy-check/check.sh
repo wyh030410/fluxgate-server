@@ -7,7 +7,8 @@
 set -eu
 
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
-NGINX_IMAGE=${NGINX_IMAGE:-nginx:1.27-alpine}
+# R1c: pinned by digest (nginx:1.27-alpine as pulled 2026-12-21); override with NGINX_IMAGE.
+NGINX_IMAGE=${NGINX_IMAGE:-nginx:1.27-alpine@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10}
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 
@@ -122,32 +123,42 @@ spa2=$(sed -n 's/^[[:space:]]*location ~ ^\/(\([a-z|-]*\))(\/|\$) {$/\1/p' "$FS"
 test -n "$spa2" || bad "fluxgate.sub2api: SPA route allow-list not found"
 [ "$spa2" = "$spa" ] || bad "fluxgate.sub2api and pool.hardened SPA allow-lists differ"
 grep -Eq '^[^#]*rewrite \^ /\? break;' "$FS" || bad "fluxgate.sub2api: SPA routes must reach T as / only (an active rewrite, R1)"
-proxied() { awk '/^[[:space:]]*location[[:space:]]/ { h = $0; sub(/^[[:space:]]*/, "", h); sub(/[[:space:]]*\{.*$/, "", h) }
-                 /include snippets\/fluxgate-sub2api-proxy\.conf;/ { print h }' "$1" | sort -u; }
-for f in "$FS" "$PH"; do
-  proxied "$f" | while IFS= read -r loc; do
+# R1b: these checks read statements (nginx-scope.awk MODE=stmts: the nginx tokenizer
+# rules, comments stripped, a directive split across lines joined), not lines.
+stm() { awk -v MODE=stmts -f "$ROOT/tools/deploy-check/nginx-scope.awk" "$1"; }
+proxied() { stm "$1" | awk '/ \{$/ { d++; H[d] = substr($0, 1, length($0) - 2); next }
+    $0 == "}" { d--; next }
+    /^include ["\047]?snippets\/fluxgate-sub2api-proxy\.conf["\047]?;$/ {
+      for (k = d; k > 0; k--) if (H[k] ~ /^location /) { print H[k]; break }
+      if (k == 0) print "(outside any location)" }' | sort -u; }
+proxied_bad() { # file kind(FS|PH) -> BAD lines
+  proxied "$1" | while IFS= read -r loc; do
     case "$loc" in
       'location = /'|'location = /health'|'location = /setup/status'|'location ^~ /assets/'|'location ^~ /api/v1/'|'location ^~ /api/v1/auth/'|'location ^~ /api/v1/admin/') ;;
       'location ~ ^/[A-Za-z0-9_-]+\.(svg|ico|png|webp|txt|webmanifest)$') ;;
-      'location ^~ /v1/'|'location ^~ /v1beta/') [ "$f" = "$FS" ] || echo "BAD $f: $loc proxies the model API" ;;
+      'location ^~ /v1/'|'location ^~ /v1beta/') [ "$2" = FS ] || echo "BAD $1: $loc proxies the model API" ;;
       "location ~ ^/($spa)(/|\$)") ;;
-      *) echo "BAD $f: $loc reaches T but is not in the reviewed list (N1)" ;;
+      *) echo "BAD $1: $loc reaches T but is not in the reviewed list (N1)" ;;
     esac
   done
-done > "$WORK/proxied.bad" 2>&1
+}
+{ proxied_bad "$FS" FS; proxied_bad "$PH" PH; } > "$WORK/proxied.bad" 2>&1
 [ -s "$WORK/proxied.bad" ] && bad "$(tr '\n' ';' < "$WORK/proxied.bad")"
 # R1 (security, PR #45): T is reached only through the reviewed proxy snippet. With
 # comments stripped, the two sites and the snippets they include have no direct
 # proxy_pass, no 18090, no error_page (error_page 404 = @t would hand every unknown
 # path to a named location) and no named location; and they include only reviewed files.
-for f in "$FS" "$PH" "$CUT/nginx/fluxgate-static.conf" "$CUT/nginx/fluxgate-retired.conf" "$CUT/nginx/fluxgate-sub2api-rootapi.conf" "$CUT/nginx/fluxgate-admin-allow.conf.example"; do
-  sed 's/#.*$//' "$f" | grep -nE 'proxy_pass|18090|error_page|location[[:space:]]*@' | sed "s#^#BAD $f: line #; s#\$# (R1)#"
-  sed 's/#.*$//' "$f" | grep -oE 'include[[:space:]]+[^;]+;' | sed -E 's/^include[[:space:]]+//; s/;$//' | sort -u | while IFS= read -r inc; do
+r1_bad() {
+  stm "$1" | grep -E 'proxy_pass|18090|error_page|^location ?@' | sed "s#^#BAD $1: #; s#\$# (R1)#"
+  stm "$1" | sed -n -E 's/^include( (.*))?;$/\2/p' | tr -d "\"'" | sort -u | while IFS= read -r inc; do
     case "$inc" in
       snippets/fluxgate-sub2api-proxy.conf|snippets/fluxgate-static.conf|snippets/fluxgate-retired.conf|snippets/fluxgate-sub2api-rootapi.conf|snippets/fluxgate-admin-allow.conf|/etc/letsencrypt/options-ssl-nginx.conf) ;;
-      *) echo "BAD $f: include $inc is not a reviewed snippet (R1)" ;;
+      *) echo "BAD $1: include $inc is not a reviewed snippet (R1)" ;;
     esac
   done
+}
+for f in "$FS" "$PH" "$CUT/nginx/fluxgate-static.conf" "$CUT/nginx/fluxgate-retired.conf" "$CUT/nginx/fluxgate-sub2api-rootapi.conf" "$CUT/nginx/fluxgate-admin-allow.conf.example"; do
+  r1_bad "$f"
 done > "$WORK/r1.bad" 2>&1
 [ -s "$WORK/r1.bad" ] && bad "$(tr '\n' ';' < "$WORK/r1.bad")"
 # N1: route literals in the whole server package (any file, any receiver) against
@@ -192,6 +203,23 @@ for f in "$CUT/nginx/fluxgate-maintenance.conf" "$CUT/nginx/pool.maintenance.con
 done
 grep -Eq '^proxy_pass http://127\.0\.0\.1:18090;' "$CUT/nginx/fluxgate-sub2api-proxy.conf" || bad "post-open proxy snippet must point to T (127.0.0.1:18090)"
 grep -Eq '^[^#]*proxy_pass http://127\.0\.0\.1:8080;' "$CUT/nginx/pool.live.conf" || bad "pool.live.conf (S-old site, rollback target) must keep 8080"
+# Security info (d857e52): the drill kill hook is inert in production. Every use of
+# CUTOVER_DRILL_KILL_AT in the shipped scripts sits on a line that also requires the
+# drill marker file, every "kill -KILL" is on such a line, and no marker is committed.
+for l in $(grep -n 'CUTOVER_DRILL_KILL_AT\|kill -KILL' "$CUT"/scripts/*.sh | grep -v ':[0-9]*:[[:space:]]*#' | cut -d: -f1,2); do
+  sed -n "${l#*:}p" "${l%%:*}" | grep -q '\[ -f "$STATE_DIR/\.drill-kill-at" \]' || bad "${l##*/}: drill kill hook without the marker-file guard"
+done
+[ "$(grep -l 'CUTOVER_DRILL_KILL_AT' "$CUT"/scripts/*.sh | wc -l)" -le 1 ] || bad "drill kill hook in more than one shipped script"
+(cd "$ROOT" && git ls-files 2>/dev/null | grep -q 'drill-kill-at$') && bad "a drill kill marker file is committed"
+# QA N2 / coco: rollback.sh keeps no raw tool or verifier output on disk (no private
+# temporary files at all; raw output is classified through a pipe).
+grep -v '^[[:space:]]*#' "$CUT/scripts/rollback.sh" | grep -nE 'mktemp|\.raw\b|RAW_DIR' && bad "rollback.sh writes raw tool output to a file (QA N2)"
+# Security info (d857e52): Redis passwords are passed to docker exec by name only.
+grep -nE 'REDISCLI_AUTH=' "$CUT"/scripts/*.sh "$CUT"/drill/*.sh | grep -v ':[0-9]*:[[:space:]]*#' | grep -E -- '-e[[:space:]]+REDISCLI_AUTH=' && bad "REDISCLI_AUTH value in a docker exec argument list"
+# Security info (d857e52): committed drill evidence carries no host address or host
+# path (WSL / docker bridge IPs, /mnt/<drive>/ or Windows user paths); the export masks
+# them (<drill-ip>, <repo>, <drill-tmp>).
+grep -rnE '\b(172\.(1[6-9]|2[0-9]|3[01])|192\.168)\.[0-9]{1,3}\.[0-9]{1,3}\b|/mnt/[a-z]/|[A-Za-z]:[\\/]Users[\\/]|/home/[a-z]' "$CUT/drill/evidence" | cut -c1-160 | grep . && bad "drill evidence holds a host address or host path"
 # artifacts.sha256 is current (preflight re-checks it on the host).
 (cd "$CUT" && sha256sum -c --quiet artifacts.sha256) || bad "deploy/sub2api-cutover/artifacts.sha256 is stale (regenerate: see README §1)"
 test "$fail" = 0 || exit 1
@@ -262,8 +290,13 @@ for pool in "$CUT/nginx/pool.hardened.conf" "$WORK/pool.allow.conf"; do
 done
 echo "== effective scope mutation test (R1): each mutant must change the rendered scope or fail to render"
 catch='^    location / { default_type application/json; return 404'
-for m in direct-proxy errorpage-named commented-rewrite unreviewed-include; do
+# split-include (R1b): the include of the proxy snippet spread over four lines.
+# hash-in-token (R1b): "a#b" is one token for nginx, not a comment, so the include
+# after it is live. Both must also be caught by the static statement checks.
+for m in direct-proxy errorpage-named commented-rewrite unreviewed-include split-include hash-in-token; do
   case $m in
+    split-include)      sed "s#$catch#    location ^~ /files/ {\n        include\n            snippets/fluxgate-sub2api-proxy.conf\n        ;\n    }\n&#" "$FS" ;;
+    hash-in-token)      sed "s#$catch#    location ^~ /files/ { set \$fg_x a\#b; include snippets/fluxgate-sub2api-proxy.conf; }\n&#" "$FS" ;;
     direct-proxy)       sed "s#$catch#    location ^~ /files/ { proxy_pass http://127.0.0.1:18090; }\n&#" "$FS" ;;
     errorpage-named)    sed "s#$catch#    error_page 404 = @t;\n    location @t { include snippets/fluxgate-sub2api-proxy.conf; }\n&#" "$FS" ;;
     commented-rewrite)  sed 's#^\([[:space:]]*\)rewrite ^ /? break;#\1\# rewrite ^ /? break;#' "$FS" ;;
@@ -272,6 +305,10 @@ for m in direct-proxy errorpage-named commented-rewrite unreviewed-include; do
   cmp -s "$FS" "$WORK/mutant.conf" && { echo "FAIL: mutant $m did not apply" >&2; exit 1; }
   render_scope "$WORK/mutant.conf" "$CUT/nginx/pool.hardened.conf" > "$WORK/mscope.txt"
   if cmp -s "$SCOPE" "$WORK/mscope.txt"; then echo "FAIL: mutant $m not caught by the effective scope check" >&2; exit 1; fi
+  grep -q RENDER-FAILED "$WORK/mscope.txt" && case $m in split-include|hash-in-token) echo "FAIL: mutant $m must render (real nginx accepts it): $(head -3 "$WORK/nginx-T.err")" >&2; exit 1 ;; esac
+  case $m in split-include|hash-in-token)
+    proxied_bad "$WORK/mutant.conf" FS | grep -q 'location ^~ /files/' || { echo "FAIL: mutant $m not caught by the static proxied check" >&2; exit 1; } ;;
+  esac
   echo "-- $m caught: $(diff "$SCOPE" "$WORK/mscope.txt" | grep -E '^[<>+-][^<>+-]' | head -1 | cut -c1-140)"
 done
 echo "deploy config OK"

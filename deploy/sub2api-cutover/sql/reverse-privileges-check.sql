@@ -8,7 +8,9 @@
 -- S-old. QA M3 (PR #45): PUBLIC keeps CONNECT, USAGE on schema public and EXECUTE
 -- on functions (no other login role may lose access), so every role has those;
 -- the rows below assert what the cutover roles must not have beyond them.
--- "routine" rows name one function by signature.
+-- "routine" rows name one function by signature. "role" rows read pg_roles and
+-- pg_auth_members, "rls" rows pg_class.relrowsecurity, "policy" rows pg_policies
+-- (H1b, security d857e52).
 -- Side-aware (QA L1): the side is read from the catalog (T has cutover_ro.t_users,
 -- N-old has cutover_ro.n_users, S-old neither), and each role's rows apply only on
 -- the sides where that role is meant to have access. Roles are cluster-wide, so on
@@ -160,7 +162,34 @@ with e(role, kind, obj, priv, expected) as (values
   ('cutover_import_ro', 'table', 'public.users', 'UPDATE', false),
   ('cutover_import_ro', 'table', 'public.users', 'INSERT', false),
   ('cutover_import_ro', 'table', 'public.cutover_source_auth_state', 'SELECT', true),
-  ('cutover_import_ro', 'db', '', 'CREATE', false)
+  ('cutover_import_ro', 'db', '', 'CREATE', false),
+  ('cutover_import_ro', 'column', 'public.users.setting', 'SELECT', false),   -- M2b: webhook secret, gotify token, bark URL
+  ('cutover_import_ro', 'db', '', 'TEMPORARY', false),                       -- QA N4
+  -- QA N1: the writer-state record is release's (owner only); the view is read
+  -- through the definer's functions and the interface view, never granted directly
+  ('cutover_reverse_writer', 'table', 'cutover_ro.handover_state_rec', 'SELECT', false),
+  ('cutover_reverse_writer', 'table', 'cutover_ro.handover_state_rec', 'UPDATE', false),
+  ('cutover_reverse_writer', 'table', 'cutover_ro.handover_state_rec', 'INSERT', false),
+  ('cutover_reverse_definer', 'table', 'cutover_ro.handover_state_rec', 'UPDATE', false),
+  ('cutover_reverse_definer', 'table', 'cutover_ro.handover_state_rec', 'INSERT', false),
+  ('cutover_reverse_ro', 'table', 'cutover_ro.handover_state_rec', 'SELECT', false),
+  -- H1b: role attributes, memberships, row-level security on the writer's tables
+  ('cutover_reverse_writer', 'role', '', 'SUPERUSER', false),
+  ('cutover_reverse_writer', 'role', '', 'BYPASSRLS', false),
+  ('cutover_reverse_writer', 'role', '', 'INHERIT', false),
+  ('cutover_reverse_writer', 'role', '', 'HAS_MEMBERS', false),
+  ('cutover_reverse_writer', 'role', '', 'MEMBER_OF_ANY', false),
+  ('cutover_reverse_definer', 'role', '', 'SUPERUSER', false),
+  ('cutover_reverse_definer', 'role', '', 'BYPASSRLS', false),
+  ('cutover_reverse_definer', 'role', '', 'LOGIN', false),
+  ('cutover_reverse_definer', 'role', '', 'HAS_MEMBERS', false),
+  ('cutover_reverse_definer', 'role', '', 'MEMBER_OF_ANY', false),
+  ('cutover_reverse_writer', 'rls', 'public.users', 'ENABLED', true),
+  ('cutover_reverse_writer', 'rls', 'public.tokens', 'ENABLED', true),
+  ('cutover_reverse_writer', 'rls', 'public.logs', 'ENABLED', true),
+  ('cutover_reverse_writer', 'policy', 'public.users.fluxgate_cutover_others', 'EXCLUDES_MEMBERS', true),
+  ('cutover_reverse_writer', 'policy', 'public.tokens.fluxgate_cutover_others', 'EXCLUDES_MEMBERS', true),
+  ('cutover_reverse_writer', 'policy', 'public.logs.fluxgate_cutover_others', 'EXCLUDES_MEMBERS', true)
 ),
 side as (
   select case when to_regclass('cutover_ro.t_users') is not null then 't'
@@ -179,6 +208,19 @@ r as (
       when 'column' then has_column_privilege(e.role, regexp_replace(e.obj, '\.[^.]*$', ''), regexp_replace(e.obj, '^.*\.', ''), e.priv)
       when 'sequence' then has_sequence_privilege(e.role, e.obj, e.priv)
       when 'routine' then has_function_privilege(e.role, e.obj, e.priv)
+      when 'role' then (select case e.priv when 'SUPERUSER' then g.rolsuper when 'BYPASSRLS' then g.rolbypassrls
+                                           when 'INHERIT' then g.rolinherit when 'LOGIN' then g.rolcanlogin
+                                           when 'HAS_MEMBERS' then exists (select 1 from pg_auth_members a where a.roleid = g.oid)
+                                           when 'MEMBER_OF_ANY' then exists (select 1 from pg_auth_members a where a.member = g.oid) end
+                          from pg_roles g where g.rolname = e.role)
+      when 'rls' then (select c.relrowsecurity from pg_class c where c.oid = to_regclass(e.obj))
+      -- the others' policy is permissive for all commands and excludes both roles by membership
+      when 'policy' then exists (select 1 from pg_policies p
+                                  where p.schemaname || '.' || p.tablename || '.' || p.policyname = e.obj
+                                    and p.permissive = 'PERMISSIVE' and p.cmd = 'ALL'
+                                    and p.qual like '%pg_has_role(CURRENT_USER, ''cutover_reverse_writer''::name, ''MEMBER''::text)%'
+                                    and p.qual like '%pg_has_role(CURRENT_USER, ''cutover_reverse_definer''::name, ''MEMBER''::text)%'
+                                    and p.with_check = p.qual)
     end as actual
   from e join rs on rs.role = e.role cross join side
   where position(side.v in rs.sides) > 0
@@ -191,6 +233,8 @@ r as (
                                        and attname = regexp_replace(e.obj, '^.*\.', '') and not attisdropped)
           when 'schema' then exists (select 1 from pg_namespace where nspname = e.obj)
           when 'routine' then to_regprocedure(e.obj) is not null
+          when 'rls' then to_regclass(e.obj) is not null
+          when 'policy' then to_regclass(regexp_replace(e.obj, '\.[^.]*$', '')) is not null
           else true end
 )
 select line from (

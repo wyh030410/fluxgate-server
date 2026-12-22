@@ -38,14 +38,23 @@
 #                                                unreadable or returned nothing
 #   ROLLBACK STOPPED (VERIFIER FAILED)   exit 6  gateway's verifier exited nonzero
 #   FATAL                                exit 1  any other error
-# Diagnostics (QA M1, coco/gateway (a)): the tool's and the verifier's raw output
-# goes only to 0600 files in a private temporary directory outside STATE_DIR and the
-# evidence, removed when rollback.sh exits. STATE_DIR and release.log get only the
-# whitelisted structured lines (counts, "account=<ref> field=<f> reason=<r>",
-# reconcile_differences=N) and one fixed reason category (dsn_invalid, auth_failed,
-# connect_failed, permission_denied, interface_mismatch, not_frozen,
-# reconcile_difference, verifier_failed, tool_failed, refused). A final check
-# removes any line that still contains a password from PIN_REVERSE_ENV_FILE.
+# Diagnostics (QA M1/N2, coco/gateway (a), coco round 4): the tool's and the
+# verifier's raw output is never written anywhere. The reverse DSNs are checked
+# first (postgres://user:password@host[:port]/db[?params], nothing else; otherwise
+# refused, category dsn_invalid, no tool or verifier started). Raw output goes
+# through a pipe into a classifier that keeps only the whitelisted structured lines
+# (counts, "account=<ref> field=<f> reason=<r>", reconcile_differences=N) and one
+# fixed reason category (dsn_invalid, auth_failed, connect_failed,
+# permission_denied, interface_mismatch, not_frozen, reconcile_difference,
+# verifier_failed, tool_failed, refused); only that reaches STATE_DIR and
+# release.log. A final check removes any line that still contains a password from
+# PIN_REVERSE_ENV_FILE.
+# Catch-up session (QA N1, coco round 4): the writer's scope and the verifier's
+# frozen exist only while release's catch-up session on N-old is alive (lib.sh
+# catchup_hold_begin; it ends with this process, SIGKILL included). Every start
+# prints writer_check and drops other handovers' scope rows; before N-old is
+# reopened the session is closed, the scope dropped and the writer state set to
+# released.
 # Exit: 0 rolled back (or nothing to do), 1 error, 3 refused, 4 reconcile
 # difference, 5 read error, 6 verifier failed; state kept in every nonzero case.
 set -Eeuo pipefail
@@ -67,6 +76,7 @@ archive_handover() { # [note] - close this handover: record and every per-handov
   # and the catch-up writer's scope is empty. A failure here keeps the record live;
   # a re-run retries.
   nold_writer_state archived "$hid" || die "N-old writer state could not be set to archived (cutover_ro.handover_state); handover $hid not archived, re-run rollback.sh"
+  nold_scope_clear || die "N-old catch-up scope could not be cleared; handover $hid not archived, re-run rollback.sh"
   # R2 (security, PR #45): the per-handover files move first and the record is
   # renamed last. The live record is the commit marker: a kill anywhere before the
   # rename leaves it live, preflight refuses (N4), and a re-run of rollback.sh
@@ -77,8 +87,11 @@ archive_handover() { # [note] - close this handover: record and every per-handov
     case "${f##*/}" in handover.state|handover.state.tmp|handover.record*|release.log|archive.*) continue ;; esac
     mv -f "$f" "$STATE_DIR/archive.$hid/"
   done
-  # drill only: prove the kill window (README §5.1, drill R2)
-  [ "${CUTOVER_DRILL_KILL_AT:-}" = archive-before-record ] && { log "drill: killed between moving the files and renaming the record"; kill -KILL $$; }
+  # drill only: prove the kill window (README §5.1, drill R2). Inert unless both the
+  # flag and the drill's marker file $STATE_DIR/.drill-kill-at (written by
+  # run-drill.sh for this one call, same value, removed after) are present; CI
+  # asserts this guard (tools/deploy-check/check.sh, security info d857e52).
+  [ "${CUTOVER_DRILL_KILL_AT:-}" = archive-before-record ] && [ -f "$STATE_DIR/.drill-kill-at" ] && [ "$(cat "$STATE_DIR/.drill-kill-at")" = archive-before-record ] && { log "drill: killed between moving the files and renaming the record"; kill -KILL $$; }
   [ -e "$HRECORD" ] && mv -f "$HRECORD" "$HRECORD.$hid"
   ARCHIVED_HID=$hid
   log "handover $hid archived to archive.$hid"
@@ -105,6 +118,10 @@ case "$st" in
     log "handover state is old_writable: nothing to roll back"; exit 0 ;;
   *) die "unknown handover state $st" ;;
 esac
+# QA N1: from the database alone, before anything else is done; then no scope rows
+# of another handover are kept (this handover's are rewritten before its catch-up)
+log "$(writer_check || true)"
+nold_scope_clear "$(grep '^handover_id=' "$HRECORD" 2>/dev/null | cut -d= -f2)" || log "N1: N-old catch-up scope not readable at start (nothing is writable without a catch-up session)"
 refuse() { log "ROLLBACK REFUSED: $*. State $(hstate), site in maintenance."; exit 3; }
 differ() { log "ROLLBACK STOPPED (RECONCILE DIFFERENCE): $*. State $(hstate), site in maintenance."; exit 4; }
 readerr() { log "ROLLBACK STOPPED (READ ERROR): $*. State $(hstate), site in maintenance."; exit 5; }
@@ -114,23 +131,47 @@ rd() { local out=$1 db=$2 f=$3 rc=0
   case "$db" in t) t_sql < "$f" > "$out.tmp" || rc=$? ;; n) newapi_sql < "$f" > "$out.tmp" || rc=$? ;; s) sold_sql < "$f" > "$out.tmp" || rc=$? ;; esac
   [ $rc = 0 ] && [ -s "$out.tmp" ] || { rm -f "$out.tmp"; readerr "$(case $db in t) echo T;; n) echo N-old;; s) echo S-old;; esac) database unreadable or empty result ($(basename "$f"), psql exit $rc)"; }
   mv -f "$out.tmp" "$out"; }
-# raw tool output: private directory, removed on exit (stale ones from a killed run too)
+# Older versions kept raw output in private cutover-raw.* directories; remove any a
+# killed run of such a version left behind. This version writes none (QA N2).
 for f in "${TMPDIR:-/tmp}"/cutover-raw.*; do [ -d "$f" ] && [ -O "$f" ] && rm -rf "$f"; done
-RAW_DIR=$(umask 077; mktemp -d "${TMPDIR:-/tmp}/cutover-raw.XXXXXX") || die "cannot create a private directory for raw tool output"
-chmod 700 "$RAW_DIR"; trap 'rm -rf "$RAW_DIR"' EXIT
+trap 'catchup_hold_end >/dev/null 2>&1 || true' EXIT
 SAFE_LINE='^(reverse_[a-z_]+=[0-9]+|account=[nt]:[0-9]+ field=[a-z_]+ reason=[a-z_]+|reconcile_differences=[0-9]+)$'
-safe_lines() { grep -E "$SAFE_LINE" "$1" || true; }
-diag_category() { # rawfile rc fallback -> one fixed category, never text from the file
-  local f=$1
-  if [ "$2" = 3 ]; then echo refused
-  elif grep -qE '^account=[nt]:[0-9]+ ' "$f"; then echo reconcile_difference
-  elif grep -qiE 'invalid (dsn|uri|url|port|connection)|missing "=" after|cannot parse|invalid integer value|unrecognized connection|invalid sslmode|parse error' "$f"; then echo dsn_invalid
-  elif grep -qiE 'password authentication failed|no password supplied|authentication failed|SASL' "$f"; then echo auth_failed
-  elif grep -qiE 'not the frozen handover|not frozen' "$f"; then echo not_frozen
-  elif grep -qiE 'interface (version )?mismatch|unsupported interface' "$f"; then echo interface_mismatch
-  elif grep -qiE 'permission denied|row-level security' "$f"; then echo permission_denied
-  elif grep -qiE 'could not connect|connection refused|could not translate host|no such host|timeout|server closed|is the server running|dial tcp|connect: ' "$f"; then echo connect_failed
-  else echo "$3"; fi
+# stdin: raw output (kept in memory only) -> the whitelisted lines, then one line
+# "category_hint=<c>" from fixed patterns; never any other text of the input
+classify_stream() {
+  awk -v safe="$SAFE_LINE" '
+    $0 ~ safe { print }
+    { l = tolower($0) }
+    /^account=[nt]:[0-9]+ / { acc = 1 }
+    l ~ /invalid (dsn|uri|url|port|connection)|missing "=" after|cannot parse|invalid integer value|unrecognized connection|invalid sslmode|parse error/ { dsn = 1 }
+    l ~ /password authentication failed|no password supplied|authentication failed|sasl/ { auth = 1 }
+    l ~ /not the frozen handover|not frozen/ { nf = 1 }
+    l ~ /interface (version )?mismatch|unsupported interface/ { iface = 1 }
+    l ~ /permission denied|row-level security/ { perm = 1 }
+    l ~ /could not connect|connection refused|could not translate host|no such host|timeout|server closed|is the server running|dial tcp|connect: / { conn = 1 }
+    END { c = acc ? "reconcile_difference" : dsn ? "dsn_invalid" : auth ? "auth_failed" : nf ? "not_frozen" : iface ? "interface_mismatch" : perm ? "permission_denied" : conn ? "connect_failed" : "-"
+          print "category_hint=" c }'
+}
+# out-file rc fallback: the classified lines -> out-file without the hint, plus exit= and category=
+classified() {
+  local hint; hint=$(sed -n 's/^category_hint=//p' "$1.cls" | tail -1)
+  { grep -v '^category_hint=' "$1.cls" || true; echo "exit=$2"
+    if [ "$2" = 3 ]; then echo "category=refused"; elif [ "$2" != 0 ]; then echo "category=$([ "${hint:--}" = - ] && echo "$3" || echo "$hint")"; fi; } > "$1"
+  rm -f "$1.cls"
+}
+# QA N2 / coco: the reverse DSNs are checked before any tool or verifier sees them;
+# nothing of a value is printed
+REVERSE_DSN_RE='postgres(ql)?://[A-Za-z0-9_]+:[A-Za-z0-9._~%-]+@[A-Za-z0-9._-]+(:[0-9]{1,5})?/[A-Za-z0-9_-]+([?][A-Za-z0-9_=&-]+)?'
+dsn_check() {
+  local name v bad=""
+  for name in CUTOVER_SOURCE_DSN CUTOVER_TARGET_DSN; do
+    v=$(sed -n "s/^$name=//p" "$PIN_REVERSE_ENV_FILE" | tail -1); v=${v#\"}; v=${v%\"}; v=${v#\'}; v=${v%\'}
+    printf '%s' "$v" | grep -Eqx "$REVERSE_DSN_RE" || bad="$bad $name"
+  done
+  v=""
+  [ -z "$bad" ] && return 0
+  printf 'category=dsn_invalid\nnames=%s\n' "${bad# }" > "$STATE_DIR/reverse-dsn.out"
+  refuse "reverse DSN$bad is not of the form postgres://user:password@host[:port]/db[?params] (category dsn_invalid; no tool or verifier started; value not logged)"
 }
 # every password in the reverse DSN file (URL user info, "user:pw@", password=...)
 dsn_secrets() { [ -s "${PIN_REVERSE_ENV_FILE:-}" ] || return 0
@@ -140,11 +181,11 @@ dsn_secrets() { [ -s "${PIN_REVERSE_ENV_FILE:-}" ] || return 0
     printf '%s\n' "$v" | sed -nE 's#.*[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]=([^ &]+).*#\1#p'
   done | awk 'length($0) >= 4' | sort -u; }
 leak_check() { # drop any line under STATE_DIR (and release.log) that holds a DSN password
-  local pw="$RAW_DIR/secrets" f n=0
-  dsn_secrets > "$pw" || true
-  [ -s "$pw" ] || return 0
-  for f in $(grep -rlF -f "$pw" "$STATE_DIR" 2>/dev/null || true); do
-    grep -vF -f "$pw" "$f" > "$f.leak" || true; cat "$f.leak" > "$f"; rm -f "$f.leak"; n=$((n + 1))
+  local pw f n=0
+  pw=$(dsn_secrets || true)   # in memory only
+  [ -n "$pw" ] || return 0
+  for f in $(printf '%s\n' "$pw" | grep -rlF -f - "$STATE_DIR" 2>/dev/null || true); do
+    printf '%s\n' "$pw" | grep -vF -f - "$f" > "$f.leak" || true; cat "$f.leak" > "$f"; rm -f "$f.leak"; n=$((n + 1))
   done
   [ $n = 0 ] || log "M1: removed lines holding a DSN password from $n file(s)"
 }
@@ -228,6 +269,7 @@ reverse_catchup() {
   [ -n "${PIN_REVERSE_VERIFIER_PATH:-}" ] && [ -n "${PIN_REVERSE_VERIFIER_SHA256:-}" ] && [ -s "${PIN_REVERSE_ENV_FILE:-/nonexistent}" ] \
     || refuse "independent reverse verifier not pinned (PIN_REVERSE_VERIFIER_PATH/SHA256, PIN_REVERSE_ENV_FILE)"
   test "$(sha256sum "$PIN_REVERSE_VERIFIER_PATH" | cut -d' ' -f1)" = "$PIN_REVERSE_VERIFIER_SHA256" || die "reverse verifier hash mismatch"
+  dsn_check
   # 1. T frozen (sealed by t_quiesce); its final watermark is the reference from here on
   running "$T_CTR" && t_quiesce
   [ -s "$STATE_DIR/t-final-watermark.txt" ] || rd "$STATE_DIR/t-final-watermark.txt" t "$SQL_DIR/sub2api-counts.sql"
@@ -276,8 +318,12 @@ reverse_catchup() {
   rd "$STATE_DIR/newapi-pre-tool.txt" n "$SQL_DIR/newapi-counts.sql"
   mkdir -p "$STATE_DIR/reverse"; chmod 700 "$STATE_DIR/reverse"
   log "reverse catch-up: $PIN_REVERSE_TOOL_PATH (coverage declared for $(wc -l < "$STATE_DIR/reverse-capabilities.txt") fields)"
-  trc=0; ( umask 077; tool_env "$PIN_REVERSE_TOOL_PATH" catch-up --state "$STATE_DIR" > "$RAW_DIR/reverse.raw" 2>&1 ) || trc=$?
-  { safe_lines "$RAW_DIR/reverse.raw"; echo "exit=$trc"; [ $trc = 0 ] || echo "category=$(diag_category "$RAW_DIR/reverse.raw" $trc tool_failed)"; } > "$STATE_DIR/reverse.out"
+  # QA N1: the writer's scope exists from here until after the verifier
+  catchup_hold_begin || readerr "N-old catch-up session could not be opened (advisory lock 8095,1; cutover_ro.catchup_active)"
+  local ps
+  if ( umask 077; tool_env "$PIN_REVERSE_TOOL_PATH" catch-up --state "$STATE_DIR" ) 2>&1 | classify_stream > "$STATE_DIR/reverse.out.cls"; then trc=0
+  else ps=("${PIPESTATUS[@]}"); trc=${ps[0]}; [ "${ps[1]}" = 0 ] || die "output classifier failed"; fi
+  classified "$STATE_DIR/reverse.out" "$trc" tool_failed
   leak_check
   cat "$STATE_DIR/reverse.out" >&2
   [ $trc = 3 ] && refuse "reverse tool refused (exit 3): $(grep -E '^account=' "$STATE_DIR/reverse.out" | head -5 | tr '\n' ';')"
@@ -297,9 +343,12 @@ reverse_catchup() {
   #    checks above decide; a nonzero verifier only stops the rollback, and its
   #    output is classified for the log (difference lines or a read/database error).
   local vrc ndiff
-  vrc=0; ( umask 077; run_verifier > "$RAW_DIR/verifier.raw" 2>&1 ) || vrc=$?
-  { safe_lines "$RAW_DIR/verifier.raw"; echo "exit=$vrc"; [ $vrc = 0 ] || echo "category=$(diag_category "$RAW_DIR/verifier.raw" $vrc verifier_failed)"; } > "$STATE_DIR/reverse-verifier.out"
+  if ( umask 077; run_verifier ) 2>&1 | classify_stream > "$STATE_DIR/reverse-verifier.out.cls"; then vrc=0
+  else ps=("${PIPESTATUS[@]}"); vrc=${ps[0]}; [ "${ps[1]}" = 0 ] || die "output classifier failed"; fi
+  classified "$STATE_DIR/reverse-verifier.out" "$vrc" verifier_failed
   leak_check
+  # QA N1: the catch-up is over (or stopped): no scope, no frozen from here on
+  catchup_hold_end || die "N-old catch-up session did not close"
   if [ "$vrc" != 0 ]; then
     ndiff=$(grep -c '^account=' "$STATE_DIR/reverse-verifier.out" || true)
     if [ "$ndiff" -gt 0 ]; then
@@ -349,6 +398,13 @@ if [ -s "$STATE_DIR/sold-sealed.txt" ]; then
     || die "S-old differs from its sealed watermark (sold-rollback.diff); site stays in maintenance"
   log "S-old data equals its sealed watermark"
 fi
+# QA N1 / coco: before N-old serves again, no catch-up session, no scope and no
+# freeze proof: the writer state says released (archived after the archive)
+catchup_hold_end || die "N-old catch-up session did not close; N-old not reopened"
+nold_scope_clear || die "N-old catch-up scope could not be cleared; N-old not reopened"
+nold_writer_state released || die "N-old writer state could not be set to released; N-old not reopened"
+wcl=$(writer_check) || die "N1: N-old still shows a writable scope or frozen=true ($wcl); N-old not reopened"
+log "$wcl"
 # N-old back, with exactly the sealed (or caught-up and reconciled) balances, keys and logs
 unseal_ctr "$NEWAPI_CTR" always
 wait_healthy "$NEWAPI_CTR" || die "N-old not healthy; site stays in maintenance"

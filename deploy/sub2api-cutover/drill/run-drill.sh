@@ -5,8 +5,8 @@
 # Prepare with setup.sh, compose.yml, seed-newapi.sql, sold-seed.sh and t-up.sh.
 # Every experiment prints "RESULT <id> PASS|FAIL <detail>". Synthetic data only.
 # Order: B, P, RO, PRIV, G4, H1, R, G2b, G7, C, F, G, G2, H, N3T, M, E, N3, E2r,
-# E2a, WR, E2q, MAP, E2d, E2b, E2c, E2 (round 1), then round 2: D (with R3, N6,
-# L1), L2, L3, N4, R2, R3d, SU, AV, R3o (39 experiments; REHEARSAL.md §2). E2r..E2 use gateway's cutover-replay
+# E2a, WR, E2q, MAP, E2d, E2b, E2c, N1, E2 (round 1), then round 2: D (with R3, N6,
+# L1), L2, L3, N4, R2, R3d, SU, AV, R3o (40 experiments; REHEARSAL.md §2). E2r..E2 use gateway's cutover-replay
 # (7fd8690) from $D/cutover-replay-7fd8690: as the catch-up tool (refused, no N3
 # coverage) and as the optional SELECT-only verifier after the drill stub's
 # catch-up. The stub reads T only as cutover_catchup_ro and writes N-old only as
@@ -75,8 +75,11 @@ apply_reverse_views() {
   local tag=${1:-r1}
   # side file, then the shared interface file (fluxgate-n3/1); the apply output keeps
   # the PUBLIC ACLs before and after the lockdown (no secrets)
-  cat "$CUT/sql/reverse-source-t.sql" "$CUT/sql/cutover-n3-interface.sql" | docker exec -i "$T_PG" psql -q -At -U sub2api -d sub2api -v ON_ERROR_STOP=1 > "$EV/reverse-apply-$tag-t.txt" 2>&1 || return 1
-  cat "$CUT/sql/reverse-source-nold.sql" "$CUT/sql/cutover-n3-interface.sql" | docker exec -i "$NEWAPI_PG" psql -q -At -U root -d new-api -v ON_ERROR_STOP=1 > "$EV/reverse-apply-$tag-nold.txt" 2>&1 || return 1
+  # the apply output is the PUBLIC snapshot (QA N5): written to a temporary file and renamed
+  cat "$CUT/sql/reverse-source-t.sql" "$CUT/sql/cutover-n3-interface.sql" | docker exec -i "$T_PG" psql -q -At -U sub2api -d sub2api -v ON_ERROR_STOP=1 > "$EV/reverse-apply-$tag-t.txt.tmp" 2>&1 || return 1
+  mv -f "$EV/reverse-apply-$tag-t.txt.tmp" "$EV/reverse-apply-$tag-t.txt"
+  cat "$CUT/sql/reverse-source-nold.sql" "$CUT/sql/cutover-n3-interface.sql" | docker exec -i "$NEWAPI_PG" psql -q -At -U root -d new-api -v ON_ERROR_STOP=1 > "$EV/reverse-apply-$tag-nold.txt.tmp" 2>&1 || return 1
+  mv -f "$EV/reverse-apply-$tag-nold.txt.tmp" "$EV/reverse-apply-$tag-nold.txt"
   local pt pn; pt=$(rpw); pn=$(rpw)
   printf "alter role cutover_reverse_ro password '%s';\n" "$pt" | docker exec -i "$T_PG" psql -q -U sub2api -d sub2api >/dev/null || return 1
   # the catch-up reader and writer: drill stand-in connects through the local socket; random passwords anyway
@@ -87,12 +90,29 @@ apply_reverse_views() {
       "$pt" "$T_PG" "$pn" "$NEWAPI_PG" > "$D/reverse.env" )
 }
 # gateway's verifier run by hand on the current state (same container recipe as rollback.sh)
+# The drill's stand-in for release's catch-up session (QA N1): holds N-old's advisory
+# lock (8095, 1) as the owner in database $1 until dhold_end, so the writer's scope
+# and frozen exist for the drill's own direct checks (WR, N3, MAP, verifier runs).
+dhold_begin() { # db
+  local i; DHOLD_DB=$1; DHOLD_STOP="$D/.dhold-stop"; rm -f "$DHOLD_STOP"
+  ( echo "select pg_advisory_lock(8095, 1);"; while [ ! -e "$DHOLD_STOP" ]; do sleep 0.3; done ) | docker exec -i "$NEWAPI_PG" psql -q -U root -d "$1" >/dev/null 2>&1 &
+  DHOLD_PID=$!
+  for i in $(seq 1 40); do [ "$(dactive "$1")" = t ] && return 0; sleep 0.3; done; return 1
+}
+dhold_end() {
+  local i; [ -n "${DHOLD_PID:-}" ] || return 0
+  : > "$DHOLD_STOP"; wait "$DHOLD_PID" 2>/dev/null; rm -f "$DHOLD_STOP"; DHOLD_PID=""
+  for i in $(seq 1 40); do [ "$(dactive "$DHOLD_DB")" = f ] && return 0; sleep 0.3; done; return 1
+}
+dactive() { docker exec -i "$NEWAPI_PG" psql -At -U root -d "${1:-new-api}" -c "select cutover_ro.catchup_active()" </dev/null 2>/dev/null; }
 verifier_direct() { # envfile
-  docker exec -i "$NEWAPI_PG" psql -q -U root -d new-api -c "insert into cutover_ro.handover_state(source_instance, state, handover_id, at) values ('fluxgate-sub2api-t', '$(hstate)', '$(grep '^handover_id=' "$HRECORD" | cut -d= -f2)', now()) on conflict (source_instance) do update set state = excluded.state, handover_id = excluded.handover_id, at = now()" >/dev/null
+  docker exec -i "$NEWAPI_PG" psql -q -U root -d new-api -c "insert into cutover_ro.handover_state_rec(source_instance, state, handover_id, at) values ('fluxgate-sub2api-t', '$(hstate)', '$(grep '^handover_id=' "$HRECORD" | cut -d= -f2)', now()) on conflict (source_instance) do update set state = excluded.state, handover_id = excluded.handover_id, at = now()" >/dev/null
+  dhold_begin new-api
   ( set -a; . "$1"; set +a
     cid=$(docker create --network "$T_NET" -e CUTOVER_SOURCE_DSN -e CUTOVER_TARGET_DSN -v "$RT:/usr/local/bin/cutover-replay:ro" \
           --entrypoint /usr/local/bin/cutover-replay "$(docker inspect -f '{{.Config.Image}}' "$T_PG")" reconcile fluxgate-sub2api-t)
-    docker network connect "$NEWAPI_NET" "$cid" >/dev/null; docker start -a "$cid" 2>&1; rc=$?; docker rm -f "$cid" >/dev/null; exit $rc )
+    docker network connect "$NEWAPI_NET" "$cid" >/dev/null; docker start -a "$cid" 2>&1; rc=$?; docker rm -f "$cid" >/dev/null; exit $rc ) || { local vrc=$?; dhold_end; return $vrc; }
+  dhold_end
 }
 # N-old's writer state as "state:<is the given handover id>:<cutover_writer_handoff.frozen>"
 hof() { nsql "select h.state || ':' || (h.handover_id = '$1') || ':' || w.frozen from cutover_ro.handover_state h join cutover_ro.cutover_writer_handoff w on w.source_instance = h.source_instance"; }
@@ -145,6 +165,10 @@ nsql "grant connect, temporary on database \"new-api\" to public" >/dev/null; ns
 for x in "$T_PG|sub2api|sub2api" "$NEWAPI_PG|root|new-api"; do
   IFS='|' read -r xc xu xd <<< "$x"
   docker exec -i "$xc" psql -q -U "$xu" -d "$xd" -c "do \$\$ begin if not exists (select 1 from pg_roles where rolname = 'fg_app_extra') then create role fg_app_extra login; end if; end \$\$" -c "grant select on users to fg_app_extra" >/dev/null 2>&1
+  # QA N5: a NOLOGIN group role (reached by SET ROLE) and a login role named cutover_*
+  # that release does not manage (as gateway's could be) rely on PUBLIC's TEMPORARY too
+  docker exec -i "$xc" psql -q -U "$xu" -d "$xd" -c "do \$\$ begin if not exists (select 1 from pg_roles where rolname = 'fg_group_extra') then create role fg_group_extra nologin; end if;
+    if not exists (select 1 from pg_roles where rolname = 'cutover_gw_extra') then create role cutover_gw_extra login; end if; end \$\$" >/dev/null 2>&1
 done
 rv=$(apply_reverse_views && echo ok || echo FAILED)
 ro=""; rook=1
@@ -155,8 +179,10 @@ ro_case() { # container owner db
   b=$(printf 'begin read write;\nupdate users set status = status where false;\ncommit;\n' | docker exec -i "$1" psql -U cutover_import_ro -d "$3" -At 2>&1 | grep -o 'ERROR:.*' | head -1)
   c=$(docker exec -i -e PGOPTIONS='-c default_transaction_read_only=on' "$1" psql -U "$2" -d "$3" -At -c "set default_transaction_read_only = off" -c "update users set status = status where false" 2>&1 </dev/null | tail -1)
   r=$(docker exec -i "$1" psql -U cutover_import_ro -d "$3" -At -c "select count(*) from users" 2>&1 </dev/null)
-  { echo "$a" | grep -q 'permission denied' && echo "$b" | grep -q 'permission denied' && [ "$c" = "UPDATE 0" ] && [ "${r:-0}" -ge 1 ]; } 2>/dev/null || rook=0
-  ro="$ro $1: cutover_import_ro after SET default_transaction_read_only=off -> '$a'; BEGIN READ WRITE -> '$b'; SELECT users -> $r rows; owner with only the session default after SET ...=off -> '$c';"
+  # read-only is only a session default: switch it off first, so the denial shown is the privilege
+  tmp=$(docker exec -i "$1" psql -U cutover_import_ro -d "$3" -At -c "set default_transaction_read_only = off" -c "create temp table x(i int)" 2>&1 </dev/null | grep -o 'permission denied[^"]*' | head -1)
+  { echo "$a" | grep -q 'permission denied' && echo "$b" | grep -q 'permission denied' && [ "$c" = "UPDATE 0" ] && [ "${r:-0}" -ge 1 ] && [ -n "$tmp" ]; } 2>/dev/null || rook=0
+  ro="$ro $1: cutover_import_ro after SET default_transaction_read_only=off -> '$a'; BEGIN READ WRITE -> '$b'; SELECT users -> $r rows; CREATE TEMP TABLE (QA N4) -> '$tmp'; owner with only the session default after SET ...=off -> '$c';"
 }
 # the forward import's login-eligibility interface on N-old (fluxgate-authstate/1)
 docker exec -i "$NEWAPI_PG" psql -q -At -U root -d new-api -v ON_ERROR_STOP=1 < "$CUT/sql/source-auth-state-nold.sql" > "$EV/authstate-apply.txt" 2>&1 || { rook=0; ro="$ro authstate view failed;"; }
@@ -194,8 +220,10 @@ for x in "$T_PG|sub2api|sub2api|t" "$NEWAPI_PG|root|new-api|nold"; do
   xo=$(docker exec -i "$xc" psql -At -U "$xu" -d "$xd" -c "select count(*) from users" 2>&1 </dev/null)
   xa=$(as "$xc" fg_app_extra "$xd" "select count(*) from users"); xt=$(as "$xc" fg_app_extra "$xd" "create temp table x(i int)")
   xk=$(grep -c '^other_login_roles|.*fg_app_extra' "$EV/reverse-apply-r1-$xs.txt")
-  [ "$xa" = "$xo" ] && [ "$xt" = "CREATE TABLE" ] && [ "$xk" = 1 ] || privok=0
-  m3="$m3 $xs: fg_app_extra reads $xa of $xo users, temp table '$xt', listed as kept $xk;"
+  xg=$(docker exec -i "$xc" psql -At -U "$xu" -d "$xd" -c "select has_database_privilege('fg_group_extra', current_database(), 'TEMPORARY') || ',' || has_database_privilege('cutover_gw_extra', current_database(), 'TEMPORARY')" 2>&1 </dev/null)
+  xgl=$(grep -c '^other_group_roles|.*fg_group_extra' "$EV/reverse-apply-r1-$xs.txt"); xcl=$(grep -c '^other_login_roles|.*cutover_gw_extra' "$EV/reverse-apply-r1-$xs.txt")
+  [ "$xa" = "$xo" ] && [ "$xt" = "CREATE TABLE" ] && [ "$xk" = 1 ] && [ "$xg" = "true,true" ] && [ "$xgl" = 1 ] && [ "$xcl" = 1 ] || privok=0
+  m3="$m3 $xs: fg_app_extra reads $xa of $xo users, temp table '$xt', listed as kept $xk; QA N5: TEMPORARY kept by the NOLOGIN group fg_group_extra and the unmanaged cutover_gw_extra '$xg', listed $xgl/$xcl;"
 done
 result PRIV $([ "$pmt" = "0 of $(grep -c '^check|' "$EV/priv-check-t.txt")" ] && [ "$pmn" = "0 of $(grep -c '^check|' "$EV/priv-check-nold.txt")" ] && [ "$pms" = "0 of $(grep -c '^check|' "$EV/priv-check-sold.txt")" ] && [ $privok = 1 ] && echo PASS || echo FAIL) \
   "catalog assertions (has_*_privilege, PUBLIC included): T $pmt, N-old $pmn, S-old $pms mismatches; M3:$m3 TEMP came from the database default ('$origin') and is revoked from PUBLIC: ro on N-old '$d1', ro on T '$d2', catch-up reader '$d3'; writer UPDATE users.role '$d4', UPDATE users.quota '$d5', SELECT users.password '$d6', DELETE tokens '$d7'; ro SELECT public.users '$d8'; ro reads cutover_n3_keys: '$d9' rows; ro CREATE in cutover_ro '$d10'"
@@ -208,13 +236,13 @@ for x in $l; do [ "$x" = "127.0.0.1:$T_PORT" ] || g4ok=0; done
 gw=$(docker network inspect bridge -f '{{(index .IPAM.Config 0).Gateway}}')
 img=$(docker inspect -f '{{.Config.Image}}' "$T_REDIS")
 b=$(docker run --rm --network bridge --entrypoint sh "$img" -c "nc -z -w 3 $gw $T_PORT 2>/dev/null && echo OPEN || echo CLOSED" 2>/dev/null | tail -1)
-[ "$b" = CLOSED ] || g4ok=0; g4="$g4 bridge container -> $gw:$T_PORT $b;"
+[ "$b" = CLOSED ] || g4ok=0; g4="$g4 bridge container -> bridge gateway:$T_PORT $b;"
 nnet=$(docker inspect -f '{{range $k,$v := .NetworkSettings.Networks}}{{$k}} {{end}}' "$NEWAPI_CTR" | awk '{print $1}')
 b=$(docker run --rm --network "$nnet" --entrypoint sh "$img" -c "nc -z -w 3 $T_CTR 8080 2>/dev/null && echo OPEN || echo CLOSED; nc -z -w 3 $T_PG 5432 2>/dev/null && echo OPEN || echo CLOSED" 2>/dev/null | tr '\n' '/')
 [ "$b" = "CLOSED/CLOSED/" ] || g4ok=0; g4="$g4 N-old network ($nnet) -> T app / T db $b;"
 hip=$(ip -4 -o addr show eth0 | awk '{print $4}' | cut -d/ -f1 | head -1)
 c=$(curl -s -o /dev/null -w '%{http_code}' -m 3 "http://$hip:$T_PORT/health" || true)
-[ "$c" = 000 ] || g4ok=0; g4="$g4 host non-loopback $hip:$T_PORT -> $c;"
+[ "$c" = 000 ] || g4ok=0; g4="$g4 host non-loopback address:$T_PORT -> $c;"
 t_isolated >/dev/null 2>&1 || { g4ok=0; g4="$g4 t_isolated FAILED;"; }
 g4="$g4 enabled nginx references to :$T_PORT: $($NGINX_DUMP 2>/dev/null | grep -vE '^\s*#' | grep -c ":$T_PORT" || true); t_isolated ok"
 result G4 $([ $g4ok = 1 ] && echo PASS || echo FAIL) "$g4"
@@ -382,8 +410,10 @@ n3_case() { # label skip break expect(pass|fail)
     || { n3ok=0; n3="$n3 $1: scratch copy failed;"; return; }
   scratch_scope "$o/scope.txt" || { n3ok=0; n3="$n3 $1: scope failed ($(tr '\n' ' ' < "$o/scope.txt" | cut -c1-120));"; return; }
   nled nold_scratch newapi-user-ledger.sql > "$o/n-before.txt"; nled nold_scratch newapi-user-fixed.sql > "$o/n-fixed-before.txt"
+  dhold_begin nold_scratch || { n3ok=0; n3="$n3 $1: no catch-up session;"; return; }
   NEWAPI_DB=nold_scratch REVERSE_HANDOVER_ID="$hid" REVERSE_OUT_DIR="$o" FAKE_REVERSE_SKIP="$2" FAKE_REVERSE_BREAK="$3" FAKE_REVERSE_NOLD_USER="${5:-cutover_reverse_writer}" NEWAPI_PG=$NEWAPI_PG T_PG=$T_PG \
-    "$DR/fake-reverse.sh" catch-up --state "$o" > "$o/stub.out" 2>&1 || { n3ok=0; n3="$n3 $1: stub exit $?;"; return; }
+    "$DR/fake-reverse.sh" catch-up --state "$o" > "$o/stub.out" 2>&1 || { n3ok=0; n3="$n3 $1: stub exit $?;"; dhold_end; return; }
+  dhold_end
   docker exec -i "$T_PG" psql -U sub2api -d sub2api -At -F '|' < "$CUT/sql/t-user-ledger.sql" > "$o/t-final.txt"
   nled nold_scratch newapi-user-ledger.sql > "$o/n-after.txt"; nled nold_scratch newapi-user-fixed.sql > "$o/n-fixed-after.txt"
   rc=0
@@ -402,10 +432,11 @@ for k in key_model_limits user_group; do n3_case "break-as-owner:$k" "" "$k" fai
 for k in key_model_limits user_group; do
   o="$D/n3/writer-$k"; rm -rf "$o"; mkdir -p "$o"
   docker exec -i "$NEWAPI_PG" psql -q -U root -d postgres -c "drop database if exists nold_scratch" -c "create database nold_scratch template \"new-api\"" >/dev/null 2>&1
-  scratch_scope "$o/scope.txt"
+  scratch_scope "$o/scope.txt"; dhold_begin nold_scratch
   if NEWAPI_DB=nold_scratch REVERSE_HANDOVER_ID="$hid" REVERSE_OUT_DIR="$o" FAKE_REVERSE_BREAK="$k" NEWAPI_PG=$NEWAPI_PG T_PG=$T_PG "$DR/fake-reverse.sh" catch-up --state "$o" > "$o/stub.out" 2>&1; then
     n3ok=0; n3="$n3 break-as-writer:$k -> NOT refused by the grants;"
   else n3="$n3 break-as-writer:$k -> refused by the grants ($(grep -o 'permission denied[^"]*' "$o/stub.out" | head -1));"; fi
+  dhold_end
 done
 docker exec -i "$NEWAPI_PG" psql -q -U root -d postgres -c "drop database if exists nold_scratch" >/dev/null 2>&1
 result N3 $([ $n3ok = 1 ] && echo PASS || echo FAIL) "$n3 scratch copies dropped"
@@ -435,6 +466,9 @@ wun=$(nsql "insert into users(username, password, display_name, role, status, em
 wroot=$(nsql "insert into users(username, password, display_name, role, status, email, quota, used_quota, \"group\", aff_code, created_at) values ('wrroot', 'x', 'wrroot', 100, 1, 'wrroot@canary.test', 1000, 0, 'default', 'wrrt', 0) returning id" | head -1)
 wfp() { nsql "select md5(string_agg(id || ':' || quota || ':' || used_quota || ':' || status || ':' || password || ':' || coalesce(deleted_at::text, ''), ',' order by id)) from users where id in ($wroot, $wadm, $wun)"; }
 wb=$(wfp)
+# QA N1: without release's catch-up session the writer sees and changes nothing
+wn0=$(wrows); w0=$(as "$NEWAPI_PG" cutover_reverse_writer new-api "update users set quota = quota where username = 'drill1'"); wst0=$(hof "$hid")
+dhold_begin new-api || echo "drill catch-up session failed (WR)"
 wst=$(hof "$hid"); wn=$(wrows); wscope=$(nsql "select count(*) from cutover_ro.reverse_scope where handover_id = '$hid'")
 w1=$(as "$NEWAPI_PG" cutover_reverse_writer new-api "update users set quota = quota + 1, status = 2 where id = $wroot")
 w2=$(as "$NEWAPI_PG" cutover_reverse_writer new-api "update users set quota = quota + 1 where id = $wadm")
@@ -442,11 +476,20 @@ w3=$(as "$NEWAPI_PG" cutover_reverse_writer new-api "update users set quota = qu
 w4=$(as "$NEWAPI_PG" cutover_reverse_writer new-api "insert into tokens(user_id, key, status, name, created_time, accessed_time, expired_time, remain_quota, unlimited_quota, \"group\", allow_ips) values ($wroot, 'fgwrroot$(rpw)', 1, 'wr', 0, 0, -1, 0, true, 'default', '')")
 w5=$(as "$NEWAPI_PG" cutover_reverse_writer new-api "select cutover_ro.register_t_user('$hid', $uid1, 'x', '', 'x', 1, 'x@canary.test', 0, 0)")
 w6=$(as "$NEWAPI_PG" cutover_reverse_writer new-api "update users set quota = quota where username = 'drill1'")
+# H1b (security d857e52): an INHERIT member of the writer gets the writer's rows only,
+# never the others' policy; the privilege check reports the membership. Drill role,
+# dropped right after.
+nsql "drop role if exists fgcut95_wrmember" >/dev/null 2>&1; nsql "create role fgcut95_wrmember login inherit in role cutover_reverse_writer" >/dev/null
+w7=$(as "$NEWAPI_PG" fgcut95_wrmember new-api "update users set quota = quota + 1, status = 2 where id = $wroot")
+w8=$(as "$NEWAPI_PG" fgcut95_wrmember new-api "update users set quota = quota where id in ($wroot, $wadm, $wun)")
+w9=$(docker exec -i "$NEWAPI_PG" psql -At -U root -d new-api -F'|' < "$CUT/sql/reverse-privileges-check.sql" 2>&1 | grep -c 'cutover_reverse_writer|role|[^|]*|HAS_MEMBERS|expected=f|actual=t|MISMATCH')
+nsql "drop role fgcut95_wrmember" >/dev/null; w10=$(nsql "select count(*) from pg_roles where rolname = 'fgcut95_wrmember'")
+dhold_end; wn2=$(wrows); wst2=$(hof "$hid")
 wa=$(wfp)
 nsql "delete from users where id in ($wroot, $wadm, $wun)" >/dev/null
-result WR $([ "$wst" = "new_frozen:true:true" ] && [ "$w1" = "UPDATE 0" ] && [ "$w2" = "UPDATE 0" ] && [ "$w3" = "UPDATE 0" ] && echo "$w4" | grep -q 'row-level security' \
-  && echo "$w5" | grep -q 'not a customer registered on T' && [ "$w6" = "UPDATE 1" ] && [ "$wb" = "$wa" ] && [ "$wn" -ge 1 ] && [ "$wn" -le "$wscope" ] && echo PASS || echo FAIL) \
-  "N-old writer state '$wst' (state:current handover:frozen); scope $wscope T users, writer sees $wn N-old users; writer UPDATE root (role 100) '$w1', admin '$w2', unmapped customer '$w3'; INSERT a token for root '$(echo "$w4" | cut -c1-90)'; register an imported T user '$(echo "$w5" | grep -o 'register_t_user:[^.]*' | head -1 | cut -c1-90)'; mapped customer '$w6'; root/admin/unmapped rows unchanged: $([ "$wb" = "$wa" ] && echo yes || echo no); temporary rows removed"
+result WR $([ "$wst0" = "new_frozen_inactive:true:false" ] && [ "$wn0" = 0 ] && [ "$w0" = "UPDATE 0" ] && [ "$wn2" = 0 ] && [ "$wst2" = "new_frozen_inactive:true:false" ] && [ "$wst" = "new_frozen:true:true" ] && [ "$w1" = "UPDATE 0" ] && [ "$w2" = "UPDATE 0" ] && [ "$w3" = "UPDATE 0" ] && echo "$w4" | grep -q 'row-level security' \
+  && echo "$w5" | grep -q 'not a customer registered on T' && [ "$w6" = "UPDATE 1" ] && { [ "$w7" = "UPDATE 0" ] || echo "$w7" | grep -q 'denied'; } && { [ "$w8" = "UPDATE 0" ] || echo "$w8" | grep -q 'denied'; } && [ "$w9" = 1 ] && [ "$w10" = 0 ] && [ "$wb" = "$wa" ] && [ "$wn" -ge 1 ] && [ "$wn" -le "$wscope" ] && echo PASS || echo FAIL) \
+  "without a catch-up session (QA N1): writer state '$wst0', writer sees $wn0 N-old users, UPDATE of a mapped customer '$w0'; with the drill's session: N-old writer state '$wst' (state:current handover:frozen); scope $wscope T users, writer sees $wn N-old users; writer UPDATE root (role 100) '$w1', admin '$w2', unmapped customer '$w3'; INSERT a token for root '$(echo "$w4" | cut -c1-90)'; register an imported T user '$(echo "$w5" | grep -o 'register_t_user:[^.]*' | head -1 | cut -c1-90)'; mapped customer '$w6'; an INHERIT member of the writer (H1b): UPDATE root '$w7', root/admin/unmapped '$w8', privilege check flags the membership: $w9, member role dropped: $([ "$w10" = 0 ] && echo yes || echo no); root/admin/unmapped rows unchanged: $([ "$wb" = "$wa" ] && echo yes || echo no); temporary rows removed; session closed again: writer sees $wn2, state '$wst2'"
 
 echo "== E2q: QA negatives, release's own reconciliation decides: missing key, missing user, lower quota, extra key -> exit 4, new_frozen"
 # gateway's verifier is run on each state too, for the log only (QA: 7fd8690 misses these)
@@ -490,7 +533,9 @@ mfp() { msq "select md5(string_agg(id || ':' || username || ':' || quota || ':' 
 mb=$(mfp); tnotes=$(tsql "select case when notes is null then 'NULL' else quote_literal(notes) end from users where id = $treg")
 tsql "update users set notes = 'new-api:1' where id = $treg" >/dev/null
 mkdir -p "$D/map"; scratch_scope "$D/map/scope.txt"; ms=$?
+dhold_begin nold_scratch
 NEWAPI_DB=nold_scratch REVERSE_HANDOVER_ID="$hid" REVERSE_OUT_DIR="$D/map" NEWAPI_PG=$NEWAPI_PG T_PG=$T_PG "$DR/fake-reverse.sh" catch-up --state "$D/map" > "$D/map/stub.out" 2>&1; mr=$?
+dhold_end
 tsql "update users set notes = $tnotes where id = $treg" >/dev/null
 ma=$(mfp)
 mreg=$(msq "select u.username from cutover_ro.reverse_registered r join users u on u.id = r.n_user_id where r.t_user_id = $treg and r.handover_id = '$hid'")
@@ -499,8 +544,37 @@ tsql "insert into cutover_import_receipts(source_instance, entity_type, source_i
 mdr=0; "$S/rollback.sh" > "$EV/map-duplicate-rollback.log" 2>&1 || mdr=$?
 mds=$(hstate); mdsc=$(nsql "select count(*) from cutover_ro.reverse_scope where handover_id = '$hid'"); mdw=$(wrows)
 tsql "delete from cutover_import_receipts where fingerprint = 'drill-duplicate'" >/dev/null
-result MAP $([ $ms = 0 ] && [ $mr = 0 ] && [ "$mb" = "$ma" ] && echo "$mreg" | grep -Eq "^t2a-$treg-[0-9a-f]{6}$" && [ $mdr = 3 ] && [ "$mds" = new_frozen ] && grep -q "refuse|t:$uid1|receipts>1" "$EV/map-duplicate-rollback.log" && [ "$mdsc" = 0 ] && [ "$mdw" = 0 ] && echo PASS || echo FAIL) \
-  "squatter 't2a-$treg' on N-old and T notes 'new-api:1': stub exit $mr, squatter and N-old id 1 unchanged: $([ "$mb" = "$ma" ] && echo yes || echo no), T user $treg registered as '$mreg' (ledger by id); duplicate user receipt for t:$uid1: rollback exit $mdr (3 = refused), state $mds, '$(grep -o 'ROLLBACK REFUSED: the catch-up mapping[^(]*' "$EV/map-duplicate-rollback.log" | head -1 | cut -c1-200)', scope rows for this handover $mdsc, writer sees $mdw N-old users; receipt removed"
+# key receipts (QA L4, entity_type 'key' only): duplicate, cross-account, missing,
+# two keys on one token (H2b) and a receipt of another entity_type; each refuses the
+# whole batch (exit 3)
+tk1=$(tsql "select id from api_keys where key = 'sk-$K1'"); tk2=$(tsql "select id from api_keys where key = 'sk-$K2'")
+nt1=$(nsql "select id from tokens where key = '$K1'"); nt2=$(nsql "select id from tokens where key = '$K2'")
+mkk=""; mkok=1
+key_case() { # label reason setup-sql restore-sql
+  tsql "$3" >/dev/null; local rc=0 sc w
+  "$S/rollback.sh" > "$EV/map-key-$1-rollback.log" 2>&1 || rc=$?
+  sc=$(nsql "select count(*) from cutover_ro.reverse_scope where handover_id = '$hid'"); w=$(wrows)
+  tsql "$4" >/dev/null
+  if [ $rc = 3 ] && [ "$(hstate)" = new_frozen ] && grep -q "refuse|[^|]*|$2" "$EV/map-key-$1-rollback.log" && [ "$sc" = 0 ] && [ "$w" = 0 ]; then
+    mkk="$mkk $1: exit 3 ($(grep -o "refuse|[^|]*|$2" "$EV/map-key-$1-rollback.log" | head -1)), scope 0, writer 0;"
+  else mkok=0; mkk="$mkk $1: UNEXPECTED exit $rc, scope $sc, writer $w;"; fi
+}
+key_case duplicate 'key_receipts>1' "insert into cutover_import_receipts(source_instance, entity_type, source_id, target_id, fingerprint) values ('new-api', 'key', 999998, $tk1, 'drill-dupkey')" \
+  "delete from cutover_import_receipts where fingerprint = 'drill-dupkey'"
+key_case cross-account key_owner "update cutover_import_receipts set source_id = -1 where entity_type = 'key' and target_id = $tk1; update cutover_import_receipts set source_id = $nt1 where entity_type = 'key' and target_id = $tk2; update cutover_import_receipts set source_id = $nt2 where entity_type = 'key' and target_id = $tk1" \
+  "update cutover_import_receipts set source_id = -1 where entity_type = 'key' and target_id = $tk2; update cutover_import_receipts set source_id = $nt1 where entity_type = 'key' and target_id = $tk1; update cutover_import_receipts set source_id = $nt2 where entity_type = 'key' and target_id = $tk2"
+key_case missing key_no_receipt "delete from cutover_import_receipts where entity_type = 'key' and target_id = $tk1" \
+  "insert into cutover_import_receipts(source_instance, entity_type, source_id, target_id, fingerprint) values ('new-api', 'key', $nt1, $tk1, 'drill')"
+# H2b: two T keys on one N-old token. The receipts primary key forbids it, so the
+# drill drops the key on the drill T for this case only and restores it after.
+key_case token-twice token_mapped_twice "alter table cutover_import_receipts drop constraint cutover_import_receipts_pkey; update cutover_import_receipts set source_id = $nt1 where entity_type = 'key' and target_id = $tk2" \
+  "update cutover_import_receipts set source_id = $nt2 where entity_type = 'key' and target_id = $tk2; alter table cutover_import_receipts add primary key (source_instance, entity_type, source_id)"
+mkpk=$(tsql "select count(*) from pg_constraint where conrelid = 'cutover_import_receipts'::regclass and contype = 'p'")
+key_case other-type receipt_type "insert into cutover_import_receipts(source_instance, entity_type, source_id, target_id, fingerprint) values ('new-api', 'token', 999997, $tk1, 'drill-token')" \
+  "delete from cutover_import_receipts where fingerprint = 'drill-token'"
+mkrest=$(tsql "select count(*) from cutover_import_receipts where entity_type = 'key' and ((target_id = $tk1 and source_id = $nt1) or (target_id = $tk2 and source_id = $nt2))")
+result MAP $([ $ms = 0 ] && [ $mr = 0 ] && [ "$mb" = "$ma" ] && echo "$mreg" | grep -Eq "^t2a-$treg-[0-9a-f]{6}$" && [ $mdr = 3 ] && [ "$mds" = new_frozen ] && grep -q "refuse|t:$uid1|receipts>1" "$EV/map-duplicate-rollback.log" && [ "$mdsc" = 0 ] && [ "$mdw" = 0 ] && [ $mkok = 1 ] && [ "$mkrest" = 2 ] && [ "$mkpk" = 1 ] && echo PASS || echo FAIL) \
+  "squatter 't2a-$treg' on N-old and T notes 'new-api:1': stub exit $mr, squatter and N-old id 1 unchanged: $([ "$mb" = "$ma" ] && echo yes || echo no), T user $treg registered as '$mreg' (ledger by id); duplicate user receipt for t:$uid1: rollback exit $mdr (3 = refused), state $mds, '$(grep -o 'ROLLBACK REFUSED: the catch-up mapping[^(]*' "$EV/map-duplicate-rollback.log" | head -1 | cut -c1-200)', scope rows for this handover $mdsc, writer sees $mdw N-old users; receipt removed; key receipts:$mkk receipts restored: $mkrest of 2, primary key restored: $mkpk"
 
 echo "== E2d: a database release must read is down -> READ ERROR (exit 5), new_frozen"
 pg_wait() { local i; for i in $(seq 1 60); do docker exec "$1" pg_isready -q 2>/dev/null && return 0; sleep 1; done; return 1; }
@@ -527,7 +601,7 @@ e2bp=$(grep -o 'permission denied[^"]*' "$EV/e2b-verifier-noperm.out" | head -1)
 result E2b $([ $rbb = 6 ] && [ "$stb" = new_frozen ] && echo "$e2bm" | grep -q 'category auth_failed' && grep -qx 'category=auth_failed' "$STATE_DIR/reverse-verifier.out" && ! grep -qi 'password authentication' "$STATE_DIR/reverse-verifier.out" "$STATE_DIR/release.log" && [ $vp = 1 ] && [ -n "$e2bp" ] && [ "$(hstate)" = new_frozen ] && echo PASS || echo FAIL) \
   "wrong source password: rollback exit $rbb (6 = verifier failed), state $stb ('$e2bm'); SELECT on the target's cutover_n3_users revoked: verifier exit $vp ('$e2bp'), grant restored; state $(hstate)"
 
-echo "== E2c: malformed DSNs (6 forms): raw output stays in a private 0600 file that is removed; STATE_DIR, release.log and evidence get a category only, new_frozen"
+echo "== E2c: malformed DSNs (6 forms): refused before any tool or verifier sees them (dsn_invalid, QA N2); nothing holds the password, new_frozen"
 CAN="pwcanary$(rpw | cut -c1-12)"
 e2c=""; e2cok=1
 for form in url scheme-less url-at scheme-less-slash scheme-less-space url-slash; do
@@ -545,14 +619,36 @@ for form in url scheme-less url-at scheme-less-slash scheme-less-space url-slash
   raw=$(grep -c "$CAN" "$D/raw/e2c-$form.out")
   cp "$D/pins.e2-base" "$PINS"; pin_reverse "$DR/fake-reverse.sh" "$D/reverse-malformed.env"
   "$S/rollback.sh" > "$EV/e2c-$form-rollback.log" 2>&1; rc=$?
-  hits=$(grep -rl "$CAN" "$STATE_DIR" "$EV" 2>/dev/null | wc -l)
+  hits=$(grep -rl "$CAN" "$STATE_DIR" "$EV" "${TMPDIR:-/tmp}" 2>/dev/null | grep -v "^$D/raw/" | wc -l)
   rawleft=$(ls -d "${TMPDIR:-/tmp}"/cutover-raw.* 2>/dev/null | wc -l)
-  cat=$(sed -n 's/^category=//p' "$STATE_DIR/reverse-verifier.out" 2>/dev/null | head -1)
-  [ $rc = 6 ] && [ "$hits" = 0 ] && [ "$rawleft" = 0 ] && [ -n "$cat" ] && grep -q "VERIFIER FAILED): verifier exit [0-9]*, category $cat" "$EV/e2c-$form-rollback.log" && [ "$(hstate)" = new_frozen ] || e2cok=0
-  e2c="$e2c $form: raw verifier output (outside the evidence) contains the password $raw time(s); rollback exit $rc, category $cat, files under STATE_DIR (release.log included) and evidence containing it: $hits, raw directories left: $rawleft;"
+  cat=$(sed -n 's/^category=//p' "$STATE_DIR/reverse-dsn.out" 2>/dev/null | head -1)
+  started=$(grep -c 'reverse catch-up: \|N1: catch-up session open' "$EV/e2c-$form-rollback.log")
+  [ $rc = 3 ] && [ "$hits" = 0 ] && [ "$rawleft" = 0 ] && [ "$cat" = dsn_invalid ] && [ "$started" = 0 ] && grep -q "category dsn_invalid; no tool or verifier started" "$EV/e2c-$form-rollback.log" && [ "$(hstate)" = new_frozen ] || e2cok=0
+  e2c="$e2c $form: the verifier run directly by the drill (outside the evidence) echoes the password $raw time(s); rollback exit $rc (3 = refused), category $cat, tool or session started: $started, files under STATE_DIR (release.log included), evidence and TMPDIR containing it: $hits, raw directories: $rawleft;"
 done
 rm -rf "$D/raw" "$D/reverse-malformed.env"
 result E2c $([ $e2cok = 1 ] && echo PASS || echo FAIL) "$e2c state $(hstate)"
+
+echo "== N1: rollback killed (kill -9, whole process tree) during the catch-up: the database alone shows no session, no frozen, nothing writable; nothing on disk holds a DSN password"
+# QA N1/N2, coco round 4. The stub pauses at its start (drill switch) so the kill
+# lands while release's catch-up session is open; E2 below is the re-run.
+cp "$D/pins.e2-base" "$PINS"; pin_reverse "$DR/fake-reverse.sh" "$D/reverse.env"
+rm -f "$STATE_DIR/reverse-dsn.out"
+stubs() { ps -o pid,args | grep '[f]ake-reverse.sh catch-up' || true; }
+FAKE_REVERSE_PAUSE=90 setsid "$S/rollback.sh" > "$EV/n1-rollback-killed.log" 2>&1 & n1pid=$!
+n1up=0; for i in $(seq 1 120); do [ "$(dactive new-api)" = t ] && stubs | grep -q . && { n1up=1; break; }; sleep 1; done
+n1wd=$(wrows); n1cd=$("$S/cutover.sh" writer-check 2>/dev/null); n1cdrc=$?
+kill -9 -- -$n1pid 2>/dev/null; wait $n1pid 2>/dev/null
+n1s=0; for i in $(seq 1 20); do [ "$(dactive new-api)" = f ] && break; n1s=$i; sleep 0.5; done
+n1c=$("$S/cutover.sh" writer-check 2>/dev/null); n1crc=$?
+n1w=$(wrows); n1nid=$(nsql "select n_user_id from cutover_ro.reverse_scope where n_user_id is not null order by 1 limit 1")
+n1u=$(as "$NEWAPI_PG" cutover_reverse_writer new-api "update users set quota = quota where id = ${n1nid:-0}")
+n1h=$(hof "$(grep '^handover_id=' "$HRECORD" | cut -d= -f2)")
+n1pw=$(sed -nE 's#.*://[^:]+:([^@]+)@.*#\1#p' "$D/reverse.env" | grep -rlF -f - "$STATE_DIR" "$EV" "${TMPDIR:-/tmp}" 2>/dev/null | wc -l)
+n1raw=$(ls -d "${TMPDIR:-/tmp}"/cutover-raw.* 2>/dev/null | wc -l); n1left=$(stubs | grep -c .)
+result N1 $([ $n1up = 1 ] && [ "${n1wd:-0}" -ge 1 ] && [ $n1cdrc = 1 ] && [ "$(dactive new-api)" = f ] && [ $n1crc = 0 ] && echo "$n1c" | grep -q '|catchup_session=false|frozen=false|.*|writer_can_write=false$' \
+  && [ "$n1w" = 0 ] && [ "$n1u" = "UPDATE 0" ] && [ "$n1h" = "new_frozen_inactive:true:false" ] && [ "$n1pw" = 0 ] && [ "$n1raw" = 0 ] && [ "${n1left:-0}" = 0 ] && [ "$(hstate)" = new_frozen ] && echo PASS || echo FAIL) \
+  "during the catch-up: writer sees $n1wd N-old users, writer-check exit $n1cdrc ('$(echo "$n1cd" | cut -d'|' -f4-)'); after kill -9 of the process group: session gone within $(( (n1s + 1) / 2 ))s, writer-check exit $n1crc ('$(echo "$n1c" | cut -d'|' -f2-)'), writer sees $n1w, UPDATE of mapped N-old user ${n1nid:-?} '$n1u', writer state $n1h; files in STATE_DIR, evidence and TMPDIR holding a DSN password: $n1pw, raw directories: $n1raw, stub processes left: ${n1left:-0}; state $(hstate) (E2 below re-runs)"
 
 echo "== E2: correct DSNs: catch-up converges, verifier reruns idempotent, rollback completes"
 verifier_direct "$D/reverse.env" > "$EV/e2-verifier-1.out" 2>&1; v1=$?
@@ -608,7 +704,7 @@ r3as=$(hstate); r3at=$(ctr_state "$T_CTR")
 docker stop "$T_REDIS" >/dev/null
 r3b=0; "$S/rollback.sh" > "$EV/r3-rollback-down.log" 2>&1 || r3b=$?
 r3bs=$(hstate); r3bt=$(ctr_state "$T_CTR")
-docker start "$T_REDIS" >/dev/null; for i in $(seq 1 30); do rcli0=$(docker exec -e REDISCLI_AUTH="$(grep -E '^(REDIS_PASSWORD|T_REDIS_PASSWORD)=' "$T_ENV" | head -1 | cut -d= -f2-)" "$T_REDIS" redis-cli --no-auth-warning PING 2>/dev/null </dev/null); [ "$rcli0" = PONG ] && break; sleep 1; done
+docker start "$T_REDIS" >/dev/null; for i in $(seq 1 30); do rcli0=$(REDISCLI_AUTH="$(grep -E '^(REDIS_PASSWORD|T_REDIS_PASSWORD)=' "$T_ENV" | head -1 | cut -d= -f2-)" docker exec -e REDISCLI_AUTH "$T_REDIS" redis-cli --no-auth-warning PING 2>/dev/null </dev/null); [ "$rcli0" = PONG ] && break; sleep 1; done
 r3pw=$(cat "$EV/r3-rollback-noauth.log" "$EV/r3-rollback-down.log" | grep -cF "$(grep -E '^(REDIS_PASSWORD|T_REDIS_PASSWORD)=' "$T_ENV" | head -1 | cut -d= -f2-)")
 result R3 $([ $r3a = 5 ] && [ "$r3as" = new_frozen ] && echo "$r3at" | grep -q '^running' && grep -q 'in-flight state UNKNOWN' "$EV/r3-rollback-noauth.log" \
   && [ $r3b = 5 ] && [ "$r3bs" = new_frozen ] && echo "$r3bt" | grep -q '^running' && grep -q 'in-flight state UNKNOWN' "$EV/r3-rollback-down.log" && [ "$r3pw" = 0 ] && [ "$rcli0" = PONG ] && echo PASS || echo FAIL) \
@@ -617,7 +713,7 @@ echo "== L1: an admin action on T that leaves every count equal must block a dir
 nid1=$(nsql "select id from users where username='drill1'")
 tsql "update users set status='disabled' where notes='new-api:$nid1'" >/dev/null
 echo "== N6: an in-flight billing key in T's Redis holds the rollback before T is sealed"
-rcli() { docker exec -e REDISCLI_AUTH="$(grep -E '^(REDIS_PASSWORD|T_REDIS_PASSWORD)=' "$T_ENV" | head -1 | cut -d= -f2-)" "$T_REDIS" redis-cli "$@" </dev/null; }
+rcli() { REDISCLI_AUTH="$(grep -E '^(REDIS_PASSWORD|T_REDIS_PASSWORD)=' "$T_ENV" | head -1 | cut -d= -f2-)" docker exec -e REDISCLI_AUTH "$T_REDIS" redis-cli "$@" </dev/null; }   # by name, not in argv
 rcli set billing:inflight:drill-n6 1 EX 600 >/dev/null
 T_DRAIN_WAIT=60 "$S/rollback.sh" > "$EV/l1-rollback-refused.log" 2>&1 &
 rbpid=$!
@@ -680,7 +776,11 @@ bash "$DR/t-up.sh" > "$EV/t-up-r2.log" 2>&1 || echo "t-up failed (R2)"
 apply_reverse_views r2b || echo "reverse views/roles failed (R2)"; write_pins; write_baseline
 "$S/cutover.sh" handover > "$EV/r2-handover.log" 2>&1; r2h=$?
 hid6=$(grep '^handover_id=' "$HRECORD" 2>/dev/null | cut -d= -f2)
+# the kill hook needs the flag and the marker file (security info d857e52); the
+# marker exists for this one call only
+echo archive-before-record > "$STATE_DIR/.drill-kill-at"
 r2k=0; CUTOVER_DRILL_KILL_AT=archive-before-record "$S/rollback.sh" > "$EV/r2-rollback-killed.log" 2>&1 || r2k=$?
+rm -f "$STATE_DIR/.drill-kill-at"
 r2ks=$(hstate); r2live=$(ls "$STATE_DIR" | grep -cx 'handover\.record'); r2lo=$(ls "$STATE_DIR" | grep -vcE '^(handover\.state|handover\.record.*|release\.log|archive\..*)$')
 r2p=0; "$S/cutover.sh" preflight > "$EV/r2-preflight-1.log" 2>&1 || r2p=$?
 r2r=0; "$S/rollback.sh" > "$EV/r2-rollback-rerun.log" 2>&1 || r2r=$?
@@ -726,15 +826,16 @@ av1=0; "$S/cutover.sh" handover > "$EV/av-handover-mismatch.log" 2>&1 || av1=$?
 av1s=$(hstate); avt1=$(tsql "select count(*) from users"); avrc=$(tsql "select count(*) from cutover_import_receipts")   # the T side file creates the table empty
 docker exec -i "$NEWAPI_PG" psql -q -At -U root -d new-api -v ON_ERROR_STOP=1 < "$CUT/sql/source-auth-state-nold.sql" >/dev/null 2>&1
 avq() { docker exec "$NEWAPI_PG" psql -U cutover_import_ro -d new-api -At -c "$1" 2>&1 </dev/null | grep -o 'permission denied[^"]*\|^[0-9]*$' | head -1; }
-avpw=$(avq "select password from users limit 1"); avtok=$(avq "select access_token from users limit 1"); av2fa=$(avq "select secret from two_fas limit 1"); avview=$(avq "select count(*) from cutover_source_auth_state")
+avpw=$(avq "select password from users limit 1"); avtok=$(avq "select access_token from users limit 1"); av2fa=$(avq "select secret from two_fas limit 1"); avset=$(avq "select setting from users limit 1"); avgh=$(avq "select github_id from users limit 1"); avview=$(avq "select count(*) from cutover_source_auth_state")
 # resume the same handover with the right interface; T's Redis read with a wrong password at open
 av2=0; T_ENV=$(badenv "$T_ENV") "$S/cutover.sh" handover > "$EV/av-handover-open-noauth.log" 2>&1 || av2=$?
 av2s=$(hstate); av2mode=$(mode_of_site)
 av3=0; "$S/rollback.sh" > "$EV/av-rollback.log" 2>&1 || av3=$?
 wait_pre
 result AV $([ $av1 = 1 ] && [ "$av1s" = old_frozen ] && grep -q "AUTHSTATE REFUSED: interface is 'fluxgate-authstate/0|fluxgate-newapi-n-old'" "$EV/av-handover-mismatch.log" && [ "$avt1" = "$avt0" ] && [ "$avrc" = 0 ] \
-  && echo "$avpw $avtok $av2fa" | grep -qx 'permission denied for table users permission denied for table users permission denied for table two_fas' && [ "${avview:-0}" -ge 1 ] && echo PASS || echo FAIL) \
-  "interface version fluxgate-authstate/0: handover exit $av1 at import, state $av1s, T users $avt0 -> $avt1, import receipts written: $avrc; cutover_import_ro on N-old: users.password '$avpw', users.access_token '$avtok', two_fas.secret '$av2fa', cutover_source_auth_state rows $avview"
+  && echo "$avpw $avtok $av2fa" | grep -qx 'permission denied for table users permission denied for table users permission denied for table two_fas' \
+  && [ "$avset" = 'permission denied for table users' ] && [ "$avgh" = 'permission denied for table users' ] && [ "${avview:-0}" -ge 1 ] && echo PASS || echo FAIL) \
+  "interface version fluxgate-authstate/0: handover exit $av1 at import, state $av1s, T users $avt0 -> $avt1, import receipts written: $avrc; cutover_import_ro on N-old: users.password '$avpw', users.access_token '$avtok', users.setting '$avset' (M2b), users.github_id '$avgh', two_fas.secret '$av2fa', cutover_source_auth_state rows $avview"
 result R3o $([ $av2 = 1 ] && [ "$av2s" = old_frozen ] && grep -q 'R3: T Redis unreadable, in-flight state UNKNOWN; not opening' "$EV/av-handover-open-noauth.log" && [ "$av2mode" = maintenance ] && [ $av3 = 0 ] && [ "$(hstate)" = old_writable ] && echo PASS || echo FAIL) \
   "same handover resumed with the right interface, T Redis with a wrong password at open: exit $av2, state $av2s, site $av2mode, '$(grep -o 'R3: T Redis unreadable[^,]*' "$EV/av-handover-open-noauth.log" | head -1)'; import passed this time: $(grep -c 'authstate: interface fluxgate-authstate/1' "$EV/av-handover-open-noauth.log"); rollback exit $av3, state $(hstate)"
 cp -r "$STATE_DIR" "$EV/state-round2"

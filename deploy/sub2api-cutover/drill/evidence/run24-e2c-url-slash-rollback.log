@@ -3,7 +3,7 @@
 2026-12-21T23:07:49Z T took business writes since opening (t-writes-since-open.diff): reverse catch-up required
 2026-12-21T23:07:53Z N-old writer state: new_frozen (handover 20261221T225957Z-1715269)
 2026-12-21T23:07:54Z catch-up scope: scope|mapped=3|registered_on_t=1|admin_excluded=0
-2026-12-21T23:07:55Z reverse catch-up: /mnt/f/workbench/fluxgate-release-cutover/deploy/sub2api-cutover/drill/fake-reverse.sh (coverage declared for 21 fields)
+2026-12-21T23:07:55Z reverse catch-up: <repo>/deploy/sub2api-cutover/drill/fake-reverse.sh (coverage declared for 21 fields)
 reverse_users=4
 reverse_out_of_scope=0
 reverse_keys=4

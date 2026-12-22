@@ -1,0 +1,3 @@
+2026-12-22T01:34:42Z N4: state old_writable with a live handover record: completing the archive of an interrupted rollback
+2026-12-22T01:34:43Z N-old writer state: archived (handover 20261222T013253Z-2467647)
+2026-12-22T01:34:44Z handover 20261222T013253Z-2467647 archived to archive.20261222T013253Z-2467647

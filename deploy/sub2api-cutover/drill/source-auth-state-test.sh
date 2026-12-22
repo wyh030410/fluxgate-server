@@ -11,8 +11,10 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 V=$HERE/../sql/source-auth-state-nold.sql
 EXP=$HERE/source-auth-state-expected.txt
 OUT=${AUTHSTATE_TEST_OUT:-$(mktemp)}
+# R1c: pinned by digest (postgres:15 as pulled 2026-12-21); override with PG_IMAGE.
+PG_IMAGE=${PG_IMAGE:-postgres:15@sha256:dc4093953f104054d485ef4829eb20b7e72d7aec8851de75408333d4002f9dcd}
 docker rm -f $C >/dev/null 2>&1
-docker run -d --name $C --network none -e POSTGRES_PASSWORD=x -e POSTGRES_DB=new-api postgres:15 >/dev/null || { echo "FAIL: cannot start postgres:15"; exit 1; }
+docker run -d --name $C --network none -e POSTGRES_PASSWORD=x -e POSTGRES_DB=new-api "$PG_IMAGE" >/dev/null || { echo "FAIL: cannot start $PG_IMAGE"; exit 1; }
 trap 'docker rm -f $C >/dev/null 2>&1' EXIT
 for i in $(seq 1 60); do docker exec $C pg_isready -U postgres -d new-api >/dev/null 2>&1 && break; sleep 1; done
 sleep 2

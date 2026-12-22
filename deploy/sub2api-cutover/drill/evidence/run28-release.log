@@ -1,0 +1,574 @@
+# round 1 (H1 handover under load, kill + re-run; E refused; E2r/E2q/E2a/E2d/E2b/E2c stopped, E2 reverse catch-up + rollback)
+2026-12-22T01:19:45Z RESULT B PASS stop is not a flush (attempt 1): logs charged 6000 quota, users.used_quota moved only 0 (lost 6000)
+2026-12-22T01:19:54Z FATAL: N1: N-old writer state unreadable
+2026-12-22T01:19:54Z RESULT P PASS preflight with no pins and open gates: exit 1
+2026-12-22T01:20:09Z RESULT RO PASS  fgcut95-newapi-pg: cutover_import_ro after SET default_transaction_read_only=off -> 'ERROR:  permission denied for table users'; BEGIN READ WRITE -> 'ERROR:  permission denied for table users'; SELECT users -> 3 rows; CREATE TEMP TABLE (QA N4) -> 'permission denied to create temporary tables in database '; owner with only the session default after SET ...=off -> 'UPDATE 0'; fgcut95-sub2api-pg: cutover_import_ro after SET default_transaction_read_only=off -> 'ERROR:  permission denied for table users'; BEGIN READ WRITE -> 'ERROR:  permission denied for table users'; SELECT users -> 1 rows; CREATE TEMP TABLE (QA N4) -> 'permission denied to create temporary tables in database '; owner with only the session default after SET ...=off -> 'UPDATE 0'; reverse views and SELECT-only roles on T and N-old: ok; the handover's import below reads both sources as cutover_import_ro
+2026-12-22T01:20:18Z RESULT PRIV PASS catalog assertions (has_*_privilege, PUBLIC included): T 0 of 35, N-old 0 of 142, S-old 0 of 7 mismatches; M3: t: fg_app_extra reads 1 of 1 users, temp table 'CREATE TABLE', listed as kept 1; QA N5: TEMPORARY kept by the NOLOGIN group fg_group_extra and the unmanaged cutover_gw_extra 'true,true', listed 1/1; nold: fg_app_extra reads 3 of 3 users, temp table 'CREATE TABLE', listed as kept 1; QA N5: TEMPORARY kept by the NOLOGIN group fg_group_extra and the unmanaged cutover_gw_extra 'true,true', listed 1/1; TEMP came from the database default ('{=Tc/sub2api,sub2api=CTc/sub2api,cutover_catchup_ro=c/sub2api,cutover_reverse_ro=c/sub2api}') and is revoked from PUBLIC: ro on N-old 'SET ERROR:  permission denied to create temporary tables in database "new-api" LINE 1: create temp table x(i int)                           ', ro on T 'SET ERROR:  permission denied to create temporary tables in database "sub2api" LINE 1: create temp table x(i int)                           ', catch-up reader 'SET ERROR:  permission denied to create temporary tables in database "sub2api" LINE 1: create temp table x(i int)                           '; writer UPDATE users.role 'ERROR:  permission denied for table users', UPDATE users.quota 'UPDATE 0', SELECT users.password 'ERROR:  permission denied for table users', DELETE tokens 'ERROR:  permission denied for table tokens'; ro SELECT public.users 'ERROR:  permission denied for table users'; ro reads cutover_n3_keys: '0' rows; ro CREATE in cutover_ro 'SET ERROR:  permission denied for schema cutover_ro LINE 1: create table cutover_ro.x(i int)                      ^'
+2026-12-22T01:20:22Z G4: T isolated (8080/tcp -> 127.0.0.1:18090)
+2026-12-22T01:20:22Z RESULT G4 PASS  T ports: 8080/tcp -> 127.0.0.1:18090 ; listening: 127.0.0.1:18090 ; bridge container -> bridge gateway:18090 CLOSED; N-old network (fgcut95_default) -> T app / T db CLOSED/CLOSED/; host non-loopback address:18090 -> 000; enabled nginx references to :18090: 0; t_isolated ok
+2026-12-22T01:20:31Z writer_check|recorded=-|effective=-|catchup_session=false|frozen=false|scope_rows=0|writer_can_write=false
+2026-12-22T01:20:31Z handover state initialised: old_writable
+2026-12-22T01:20:33Z T .env T_POSTGRES_PASSWORD length=64
+2026-12-22T01:20:33Z T .env T_REDIS_PASSWORD length=64
+2026-12-22T01:20:33Z T .env T_JWT_SECRET length=64
+2026-12-22T01:20:33Z T .env T_TOTP_ENCRYPTION_KEY length=64
+2026-12-22T01:20:33Z T .env T_ADMIN_PASSWORD length=28
+2026-12-22T01:20:36Z G4: T isolated (8080/tcp -> 127.0.0.1:18090)
+2026-12-22T01:20:36Z phase preflight done
+2026-12-22T01:20:36Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.pre-cutover -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
+2026-12-22T01:20:36Z site pool: /root/drill/nginx/sites-available/pool.pre-cutover -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
+2026-12-22T01:20:38Z phase freeze done
+2026-12-22T01:20:40Z drain: no open connection to new-api at 2026-12-22T01:20:40.727746559Z
+2026-12-22T01:20:53Z flush: store empty (silent tick after drain); last batch line: 2026-12-22T01:20:37.985237698Z [SYS] 2026/12/22 - 01:20:37 | batch update finished
+2026-12-22T01:21:02Z sealed: new-api stopped, restart=no; watermark users.sum_quota|148868500 logs.max_id|218
+2026-12-22T01:21:03Z S-old Redis: 0 in-flight reservation/slot keys
+2026-12-22T01:21:08Z S-old sealed: users.sum_balance|997.54300000 usage_logs.max_id|237
+2026-12-22T01:21:08Z handover state old_writable -> old_frozen (20261222T012108Z-2385477)
+2026-12-22T01:21:10Z N-old writer state: old_frozen (handover 20261222T012108Z-2385477)
+2026-12-22T01:21:10Z S-old users: 1 admin, 0 other accounts (baseline)
+2026-12-22T01:21:10Z phase drain done
+2026-12-22T01:21:15Z source snapshot (handover 20261222T012108Z-2385477);newapi consistent=yes created=20261222T012112Z plain_sha256=c1b0a8aeefb07658df83f0c356a3b1638fa3d87f0d3e5fcbd5fa24b5f6c67812;sub2api consistent=yes created=20261222T012114Z plain_sha256=ff8effb44141cfd860078cd2382d29d8cdf0ed2f1b5de1c55621f5ce17bd1fe0;BACKUP_DIR=none (drill);N-old sealed watermark sha256=48fda547fd22fd684161a72234b5b5047e4999636c2028724f31f66c01c67b6f users.sum_quota|148868500 tokens.sum_used_quota|1131500 logs.max_id|218 ;S-old sealed watermark sha256=db3d8840406737bd44576b28a57ad51dae0a2507cca49d2aec5d19534d3f3a4a users.sum_balance|997.54300000 usage_logs.max_id|237 usage_logs.count|237 ;
+2026-12-22T01:21:15Z phase backup done
+2026-12-22T01:21:17Z phase preflight already done, skipping
+2026-12-22T01:21:17Z phase freeze already done, skipping
+2026-12-22T01:21:17Z phase drain already done, skipping
+2026-12-22T01:21:17Z phase backup already done, skipping
+2026-12-22T01:21:18Z G4: T isolated (8080/tcp -> 127.0.0.1:18090)
+2026-12-22T01:21:30Z L11: N-old and S-old unchanged by the import
+2026-12-22T01:21:30Z phase import done
+2026-12-22T01:21:33Z G4: T isolated (8080/tcp -> 127.0.0.1:18090)
+2026-12-22T01:21:34Z reconciliation post-import passed
+2026-12-22T01:21:34Z phase verify done
+2026-12-22T01:21:35Z G4: T isolated (8080/tcp -> 127.0.0.1:18090)
+2026-12-22T01:21:37Z handover state old_frozen -> new_writable (20261222T012108Z-2385477)
+2026-12-22T01:21:38Z N-old writer state: new_writable (handover 20261222T012108Z-2385477)
+2026-12-22T01:21:38Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.maintenance -> /root/drill/nginx/sites-available/fluxgate.sub2api (reloaded)
+2026-12-22T01:21:38Z site pool: /root/drill/nginx/sites-available/pool.maintenance -> /root/drill/nginx/sites-available/pool.hardened (reloaded)
+2026-12-22T01:21:42Z G4: T isolated (8080/tcp -> 127.0.0.1:18090)
+2026-12-22T01:21:42Z phase open done
+2026-12-22T01:21:42Z handover complete: only T is writable
+2026-12-22T01:21:49Z handover already done (20261222T012108Z-2385477); nothing to do
+2026-12-22T01:21:49Z handover already done (20261222T012108Z-2385477); nothing to do
+2026-12-22T01:21:55Z RESULT H1 PASS load: 214 x 200/N, 174 x 200/T, 1132 x 503/-, other=0; run1 killed (exit 137) in state old_frozen after phases: backup drain freeze preflight ; run2 exit 0; run3 exit 2 and preflight exit 2 (2 = already done); state new_writable; records 1 (handover_id lines 1, new_writable_at lines 1); N-old exited restart=no, S-old exited restart=no; served by N-old 214 = N-old log rows 214 = S-old usage rows 214; served by T 174 = T usage rows 174; request_id intersection N-old/T 0, S-old/T 0; last N-old write 01:20:36, last S-old write 01:20:36 <= freeze 01:20:38 < new_writable_at 01:21:37 <= first T write 01:21:39; N-old ledger at seal: logs 1123500 = used_quota 1123500 = quota drop 1123500 = token used 1123500
+2026-12-22T01:21:55Z RESULT R PASS 14 checks OK, 0 failed: users imported (N-old not deleted): 3;enabled keys imported: 3;balance increase USD = N-old (quota+aff)/500000: 297.73700000;negative balances on T: 0;frozen balance increase: 0.00000000;total_recharged increase: 0.00000000;history usage rows imported: 237;usage_billing_dedup new rows: 0;usage_billing_dedup_archive new rows: 0;billing_usage_entries new rows: 0;user_subscriptions new rows: 0;payment_orders new rows: 0;admins on T = S-old admins (+approved N-old: 0): 1;users_pw_backup absent on T (excluded): false;
+2026-12-22T01:21:56Z RESULT G2b PASS 3 imported users compared one by one, 0 differ; T charges since open: 2 users, 174 rows, 1.827000; S-old history on T: 237 rows, owner role admin
+2026-12-22T01:21:58Z RESULT G7 PASS admin host /v1/messages 404, /api/v1/settings/public 200, T admin login via admin host ok; S-old exited restart=no; T ports after open: 8080/tcp -> 127.0.0.1:18090
+2026-12-22T01:22:03Z RESULT C PASS 170 ok, 0 failed (urls.txt)
+2026-12-22T01:22:04Z RESULT F PASS CANARY occurrences in access.log: 0, in error.log: 0 (after limit_req rejections with ?key=:       8 400       7 429 )
+2026-12-22T01:22:04Z RESULT G PASS 25 login attempts:      25 429
+2026-12-22T01:22:04Z RESULT G2 PASS admin host 25 logins:      25 429
+2026-12-22T01:22:05Z RESULT H PASS one CSP header=1, nonce-based=yes, inline scripts without the nonce=0
+2026-12-22T01:22:19Z RESULT N3T PASS  user_concurrency -> reported (n:1 user_concurrency); user_rpm -> reported (n:3 user_rpm); user_group -> reported (n:2 user_group); user_subscriptions -> reported (n:3 user_subscriptions); user_platform_quotas -> reported (n:1 user_platform_quotas); key_limits_t_only -> reported (n:1 key_limits_t_only); registration with concurrency 9 -> reported (t:5 user_concurrency (registered on T, defaults expected)); clean after revert: yes
+2026-12-22T01:22:21Z writer_check|recorded=new_writable:20261222T012108Z-2385477|effective=new_writable|catchup_session=false|frozen=false|scope_rows=0|writer_can_write=false
+2026-12-22T01:22:22Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.sub2api -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
+2026-12-22T01:22:22Z site pool: /root/drill/nginx/sites-available/pool.hardened -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
+2026-12-22T01:22:24Z handover state new_writable -> new_frozen (20261222T012108Z-2385477)
+2026-12-22T01:22:36Z N6: T Redis 0 in-flight keys, usage_logs settled at max_id:count:dedup=411:411:174; sealing T
+2026-12-22T01:22:38Z T took business writes since opening (t-writes-since-open.diff): reverse catch-up required
+2026-12-22T01:22:38Z ROLLBACK REFUSED: T took business writes since opening (t-writes-since-open.diff) and no reverse catch-up tool is pinned (GATE_REVERSE_TOOL, PIN_REVERSE_TOOL_PATH/SHA256); fix forward or deliver the tool. State new_frozen, site in maintenance.
+2026-12-22T01:22:38Z RESULT M PASS maintenance site: /api/v1/desktop/me 503 (503 retryable, desktop must not see a permanent 404), /api/user/self 404, payment callback 503, /v1/messages 503
+2026-12-22T01:22:39Z RESULT E PASS rollback exit 3 (3 = refused); state new_frozen; site mode maintenance; N-old exited restart=no; T rows changed since open: table|api_keys|5 table|usage_billing_dedup|174 table|usage_logs|411 table|users|5 users.total|5 users.not_deleted|5 users.role.user|4 users.sum_balance|297.41000000 api_keys.status.disabled|2 usage_logs.max_id|411 usage_logs.max_created_at_utc|2026-12-22T01:21:48Z usage_logs.sum_actual_cost|4.2840000000 usage_billing_dedup.count|174 usage_logs.count|411 users.fp|cfb9508cfcd87dc1012c2005d290ed34 api_keys.fp|4596c8f4ca9cf0933676efde603877dd
+2026-12-22T01:22:40Z N-old writer state: new_frozen (handover 20261222T012108Z-2385477)
+2026-12-22T01:22:52Z N-old writer state: new_frozen (handover 20261222T012108Z-2385477)
+2026-12-22T01:23:01Z N-old writer state: new_frozen (handover 20261222T012108Z-2385477)
+2026-12-22T01:23:12Z N-old writer state: new_frozen (handover 20261222T012108Z-2385477)
+2026-12-22T01:23:20Z N-old writer state: new_frozen (handover 20261222T012108Z-2385477)
+2026-12-22T01:23:29Z N-old writer state: new_frozen (handover 20261222T012108Z-2385477)
+2026-12-22T01:23:36Z N-old writer state: new_frozen (handover 20261222T012108Z-2385477)
+2026-12-22T01:23:46Z N-old writer state: new_frozen (handover 20261222T012108Z-2385477)
+2026-12-22T01:23:57Z N-old writer state: new_frozen (handover 20261222T012108Z-2385477)
+2026-12-22T01:24:06Z N-old writer state: new_frozen (handover 20261222T012108Z-2385477)
+2026-12-22T01:24:18Z N-old writer state: new_frozen (handover 20261222T012108Z-2385477)
+2026-12-22T01:24:31Z N-old writer state: new_frozen (handover 20261222T012108Z-2385477)
+2026-12-22T01:24:38Z N-old writer state: new_frozen (handover 20261222T012108Z-2385477)
+2026-12-22T01:24:46Z N-old writer state: new_frozen (handover 20261222T012108Z-2385477)
+2026-12-22T01:24:53Z N-old writer state: new_frozen (handover 20261222T012108Z-2385477)
+2026-12-22T01:25:03Z N-old writer state: new_frozen (handover 20261222T012108Z-2385477)
+2026-12-22T01:25:07Z N-old writer state: new_frozen (handover 20261222T012108Z-2385477)
+2026-12-22T01:25:16Z RESULT N3 PASS  control -> reconciles; skip:user_status -> fails (n:2 status); skip:user_balance -> fails (n:1 balance n:2 balance); skip:usage_charges -> fails (n:1 charge_rows n:1 charges n:2 charge_rows n:2 charges); skip:key_value_custom -> fails (n:1 keys); skip:key_revocation -> fails (n:2 keys); skip:key_expiry -> fails (n:3 keys); skip:key_quota -> fails (n:3 keys); skip:key_group -> fails (n:3 keys); skip:key_ip_allowlist -> fails (n:3 keys); skip:user_registration -> fails (t:6 missing_in_nold); break:quota_lower -> fails (n:3 keys); break:extra_key -> fails (n:1 keys); break-as-owner:key_model_limits -> fails (n:1 key_model_limits n:2 key_model_limits n:3 key_model_limits); break-as-owner:user_group -> fails (n:1 user_group_nold n:2 user_group_nold n:3 user_group_nold); break-as-writer:key_model_limits -> refused by the grants (permission denied for table tokens); break-as-writer:user_group -> refused by the grants (permission denied for table users); scratch copies dropped
+2026-12-22T01:25:16Z writer_check|recorded=new_writable:20261222T012108Z-2385477|effective=new_writable|catchup_session=false|frozen=false|scope_rows=0|writer_can_write=false
+2026-12-22T01:25:17Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.maintenance -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
+2026-12-22T01:25:17Z site pool: /root/drill/nginx/sites-available/pool.maintenance -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
+2026-12-22T01:25:21Z T took business writes since opening (t-writes-since-open.diff): reverse catch-up required
+2026-12-22T01:25:21Z ROLLBACK REFUSED: reverse tool cutover-replay-7fd8690 does not declare N3 coverage of: source_reader user_balance user_status user_password user_email user_deletion user_registration usage_charges key_value key_revocation key_expiry key_quota key_group key_ip_allowlist key_limits_t_only key_model_limits user_group user_concurrency user_rpm user_subscriptions user_platform_quotas (REVERSE-SOURCE-CONTRACT.md §3, §4). State new_frozen, site in maintenance.
+2026-12-22T01:25:21Z RESULT E2r PASS rollback exit 3 (3 = refused), state new_frozen; 'does not declare N3 coverage of: source_reader user_balance user_status user_password user_email user_deletion user_registration usage_charges key_value key_revocation key_expiry key_quota key_group key_ip_allowlist key_limits_t_only key_model_limits user_group user_concurrency user_rpm user_subscriptions user_platform_quotas '; N-old not touched (no before-ledger taken): yes
+2026-12-22T01:25:21Z writer_check|recorded=new_writable:20261222T012108Z-2385477|effective=new_writable|catchup_session=false|frozen=false|scope_rows=0|writer_can_write=false
+2026-12-22T01:25:23Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.maintenance -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
+2026-12-22T01:25:23Z site pool: /root/drill/nginx/sites-available/pool.maintenance -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
+2026-12-22T01:25:26Z T took business writes since opening (t-writes-since-open.diff): reverse catch-up required
+2026-12-22T01:25:30Z N-old writer state: new_frozen (handover 20261222T012108Z-2385477)
+2026-12-22T01:25:33Z catch-up scope: scope|mapped=3|registered_on_t=1|admin_excluded=0|receipt_source=new-api
+2026-12-22T01:25:34Z reverse catch-up: <repo>/deploy/sub2api-cutover/drill/fake-reverse.sh (coverage declared for 21 fields)
+2026-12-22T01:25:35Z N1: catch-up session open on N-old
+2026-12-22T01:25:38Z ROLLBACK STOPPED (RECONCILE DIFFERENCE): per-user reconciliation after the reverse catch-up: n:3 keys; (reverse-reconcile.diff). State new_frozen, site in maintenance.
+2026-12-22T01:25:40Z N1: catch-up session closed on N-old
+2026-12-22T01:25:43Z RESULT E2a PASS rollback exit 4 (4 = reconcile difference), state new_frozen; reconcile fields: n:3 keys;; gateway verifier (reconcile, SELECT-only DSNs) exit 1 with 1 'field=quota reason=permission_expanded' line(s): account=n:3 field=quota reason=permission_expanded;
+2026-12-22T01:25:58Z RESULT WR PASS without a catch-up session (QA N1): writer state 'new_frozen_inactive:true:false', writer sees 0 N-old users, UPDATE of a mapped customer 'UPDATE 0'; with the drill's session: N-old writer state 'new_frozen:true:true' (state:current handover:frozen); scope 4 T users, writer sees 4 N-old users; writer UPDATE root (role 100) 'UPDATE 0', admin 'UPDATE 0', unmapped customer 'UPDATE 0'; INSERT a token for root 'ERROR:  new row violates row-level security policy for table "tokens"'; register an imported T user 'register_t_user: T user 2 is not a customer registered on T in the scope of handover 20261'; mapped customer 'UPDATE 1'; an INHERIT member of the writer (H1b): UPDATE root 'UPDATE 0', root/admin/unmapped 'UPDATE 0', privilege check flags the membership: 1, member role dropped: yes; root/admin/unmapped rows unchanged: yes; temporary rows removed; session closed again: writer sees 0, state 'new_frozen_inactive:true:false'
+2026-12-22T01:25:58Z writer_check|recorded=new_frozen:20261222T012108Z-2385477|effective=new_frozen_inactive|catchup_session=false|frozen=false|scope_rows=4|writer_can_write=false
+2026-12-22T01:25:59Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.maintenance -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
+2026-12-22T01:25:59Z site pool: /root/drill/nginx/sites-available/pool.maintenance -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
+2026-12-22T01:26:02Z T took business writes since opening (t-writes-since-open.diff): reverse catch-up required
+2026-12-22T01:26:07Z N-old writer state: new_frozen (handover 20261222T012108Z-2385477)
+2026-12-22T01:26:09Z catch-up scope: scope|mapped=3|registered_on_t=1|admin_excluded=0|receipt_source=new-api
+2026-12-22T01:26:10Z reverse catch-up: <repo>/deploy/sub2api-cutover/drill/fake-reverse.sh (coverage declared for 21 fields)
+2026-12-22T01:26:10Z N1: catch-up session open on N-old
+2026-12-22T01:26:13Z ROLLBACK STOPPED (RECONCILE DIFFERENCE): per-user reconciliation after the reverse catch-up: n:1 keys; (reverse-reconcile.diff). State new_frozen, site in maintenance.
+2026-12-22T01:26:13Z N1: catch-up session closed on N-old
+2026-12-22T01:26:19Z writer_check|recorded=new_frozen:20261222T012108Z-2385477|effective=new_frozen_inactive|catchup_session=false|frozen=false|scope_rows=4|writer_can_write=false
+2026-12-22T01:26:20Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.maintenance -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
+2026-12-22T01:26:20Z site pool: /root/drill/nginx/sites-available/pool.maintenance -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
+2026-12-22T01:26:23Z T took business writes since opening (t-writes-since-open.diff): reverse catch-up required
+2026-12-22T01:26:26Z N-old writer state: new_frozen (handover 20261222T012108Z-2385477)
+2026-12-22T01:26:28Z catch-up scope: scope|mapped=3|registered_on_t=1|admin_excluded=0|receipt_source=new-api
+2026-12-22T01:26:28Z reverse catch-up: <repo>/deploy/sub2api-cutover/drill/fake-reverse.sh (coverage declared for 21 fields)
+2026-12-22T01:26:29Z N1: catch-up session open on N-old
+2026-12-22T01:26:31Z ROLLBACK STOPPED (RECONCILE DIFFERENCE): per-user reconciliation after the reverse catch-up: t:6 missing_in_nold; (reverse-reconcile.diff). State new_frozen, site in maintenance.
+2026-12-22T01:26:32Z N1: catch-up session closed on N-old
+2026-12-22T01:26:39Z writer_check|recorded=new_frozen:20261222T012108Z-2385477|effective=new_frozen_inactive|catchup_session=false|frozen=false|scope_rows=4|writer_can_write=false
+2026-12-22T01:26:41Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.maintenance -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
+2026-12-22T01:26:41Z site pool: /root/drill/nginx/sites-available/pool.maintenance -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
+2026-12-22T01:26:43Z T took business writes since opening (t-writes-since-open.diff): reverse catch-up required
+2026-12-22T01:26:46Z N-old writer state: new_frozen (handover 20261222T012108Z-2385477)
+2026-12-22T01:26:48Z catch-up scope: scope|mapped=3|registered_on_t=1|admin_excluded=0|receipt_source=new-api
+2026-12-22T01:26:49Z reverse catch-up: <repo>/deploy/sub2api-cutover/drill/fake-reverse.sh (coverage declared for 21 fields)
+2026-12-22T01:26:50Z N1: catch-up session open on N-old
+2026-12-22T01:26:54Z ROLLBACK STOPPED (RECONCILE DIFFERENCE): per-user reconciliation after the reverse catch-up: n:3 keys; (reverse-reconcile.diff). State new_frozen, site in maintenance.
+2026-12-22T01:26:55Z N1: catch-up session closed on N-old
+2026-12-22T01:26:58Z writer_check|recorded=new_frozen:20261222T012108Z-2385477|effective=new_frozen_inactive|catchup_session=false|frozen=false|scope_rows=4|writer_can_write=false
+2026-12-22T01:26:59Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.maintenance -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
+2026-12-22T01:26:59Z site pool: /root/drill/nginx/sites-available/pool.maintenance -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
+2026-12-22T01:27:02Z T took business writes since opening (t-writes-since-open.diff): reverse catch-up required
+2026-12-22T01:27:06Z N-old writer state: new_frozen (handover 20261222T012108Z-2385477)
+2026-12-22T01:27:08Z catch-up scope: scope|mapped=3|registered_on_t=1|admin_excluded=0|receipt_source=new-api
+2026-12-22T01:27:09Z reverse catch-up: <repo>/deploy/sub2api-cutover/drill/fake-reverse.sh (coverage declared for 21 fields)
+2026-12-22T01:27:10Z N1: catch-up session open on N-old
+2026-12-22T01:27:13Z ROLLBACK STOPPED (RECONCILE DIFFERENCE): per-user reconciliation after the reverse catch-up: n:1 keys; (reverse-reconcile.diff). State new_frozen, site in maintenance.
+2026-12-22T01:27:14Z N1: catch-up session closed on N-old
+2026-12-22T01:27:17Z RESULT E2q PASS  missing-key: rollback exit 4, new_frozen, fields 'n:1 keys' | verifier (log only) exit 1 'account=n:1 field=key reason=missing;'; missing-user: rollback exit 4, new_frozen, fields 't:6 missing_in_nold' | verifier (log only) exit 1 'account=t:6 field=user reason=missing;'; quota-lower: rollback exit 4, new_frozen, fields 'n:3 keys' | verifier (log only) exit 0 'reconcile_differences=0;'; extra-key: rollback exit 4, new_frozen, fields 'n:1 keys' | verifier (log only) exit 0 'reconcile_differences=0;';
+2026-12-22T01:27:21Z N-old writer state: new_frozen (handover 20261222T012108Z-2385477)
+2026-12-22T01:27:26Z writer_check|recorded=new_frozen:20261222T012108Z-2385477|effective=new_frozen_inactive|catchup_session=false|frozen=false|scope_rows=4|writer_can_write=false
+2026-12-22T01:27:27Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.maintenance -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
+2026-12-22T01:27:27Z site pool: /root/drill/nginx/sites-available/pool.maintenance -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
+2026-12-22T01:27:30Z T took business writes since opening (t-writes-since-open.diff): reverse catch-up required
+2026-12-22T01:27:32Z N-old writer state: new_frozen (handover 20261222T012108Z-2385477)
+2026-12-22T01:27:34Z ROLLBACK REFUSED: the catch-up mapping is missing, ambiguous or conflicting; nothing written to N-old: refuse|t:2|receipts>1; (reverse-scope.txt). State new_frozen, site in maintenance.
+2026-12-22T01:27:37Z writer_check|recorded=new_frozen:20261222T012108Z-2385477|effective=new_frozen_inactive|catchup_session=false|frozen=false|scope_rows=0|writer_can_write=false
+2026-12-22T01:27:37Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.maintenance -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
+2026-12-22T01:27:37Z site pool: /root/drill/nginx/sites-available/pool.maintenance -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
+2026-12-22T01:27:40Z T took business writes since opening (t-writes-since-open.diff): reverse catch-up required
+2026-12-22T01:27:44Z N-old writer state: new_frozen (handover 20261222T012108Z-2385477)
+2026-12-22T01:27:46Z ROLLBACK REFUSED: the catch-up mapping is missing, ambiguous or conflicting; nothing written to N-old: refuse|t:2|key_receipts>1; (reverse-scope.txt). State new_frozen, site in maintenance.
+2026-12-22T01:27:48Z writer_check|recorded=new_frozen:20261222T012108Z-2385477|effective=new_frozen_inactive|catchup_session=false|frozen=false|scope_rows=0|writer_can_write=false
+2026-12-22T01:27:49Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.maintenance -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
+2026-12-22T01:27:49Z site pool: /root/drill/nginx/sites-available/pool.maintenance -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
+2026-12-22T01:27:52Z T took business writes since opening (t-writes-since-open.diff): reverse catch-up required
+2026-12-22T01:27:55Z N-old writer state: new_frozen (handover 20261222T012108Z-2385477)
+2026-12-22T01:27:59Z ROLLBACK REFUSED: the catch-up mapping is missing, ambiguous or conflicting; nothing written to N-old: refuse|t:2|key_owner;refuse|t:3|key_owner; (reverse-scope.txt). State new_frozen, site in maintenance.
+2026-12-22T01:28:01Z writer_check|recorded=new_frozen:20261222T012108Z-2385477|effective=new_frozen_inactive|catchup_session=false|frozen=false|scope_rows=0|writer_can_write=false
+2026-12-22T01:28:02Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.maintenance -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
+2026-12-22T01:28:02Z site pool: /root/drill/nginx/sites-available/pool.maintenance -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
+2026-12-22T01:28:04Z T took business writes since opening (t-writes-since-open.diff): reverse catch-up required
+2026-12-22T01:28:07Z N-old writer state: new_frozen (handover 20261222T012108Z-2385477)
+2026-12-22T01:28:09Z ROLLBACK REFUSED: the catch-up mapping is missing, ambiguous or conflicting; nothing written to N-old: refuse|t:2|key_no_receipt; (reverse-scope.txt). State new_frozen, site in maintenance.
+2026-12-22T01:28:11Z writer_check|recorded=new_frozen:20261222T012108Z-2385477|effective=new_frozen_inactive|catchup_session=false|frozen=false|scope_rows=0|writer_can_write=false
+2026-12-22T01:28:12Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.maintenance -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
+2026-12-22T01:28:12Z site pool: /root/drill/nginx/sites-available/pool.maintenance -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
+2026-12-22T01:28:16Z T took business writes since opening (t-writes-since-open.diff): reverse catch-up required
+2026-12-22T01:28:18Z N-old writer state: new_frozen (handover 20261222T012108Z-2385477)
+2026-12-22T01:28:21Z ROLLBACK REFUSED: the catch-up mapping is missing, ambiguous or conflicting; nothing written to N-old: refuse|nt:1|token_mapped_twice;refuse|t:3|key_owner; (reverse-scope.txt). State new_frozen, site in maintenance.
+2026-12-22T01:28:26Z writer_check|recorded=new_frozen:20261222T012108Z-2385477|effective=new_frozen_inactive|catchup_session=false|frozen=false|scope_rows=0|writer_can_write=false
+2026-12-22T01:28:26Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.maintenance -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
+2026-12-22T01:28:26Z site pool: /root/drill/nginx/sites-available/pool.maintenance -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
+2026-12-22T01:28:29Z T took business writes since opening (t-writes-since-open.diff): reverse catch-up required
+2026-12-22T01:28:32Z N-old writer state: new_frozen (handover 20261222T012108Z-2385477)
+2026-12-22T01:28:32Z ROLLBACK REFUSED: the catch-up mapping is missing, ambiguous or conflicting; nothing written to N-old: refuse|-|receipt_type; (reverse-scope.txt). State new_frozen, site in maintenance.
+2026-12-22T01:28:34Z RESULT MAP PASS squatter 't2a-6' on N-old and T notes 'new-api:1': stub exit 0, squatter and N-old id 1 unchanged: yes, T user 6 registered as 't2a-6-1b7bac' (ledger by id); duplicate user receipt for t:2: rollback exit 3 (3 = refused), state new_frozen, 'ROLLBACK REFUSED: the catch-up mapping is missing, ambiguous or conflicting; nothing written to N-old: refuse|t:2|receipts>1; ', scope rows for this handover 0, writer sees 0 N-old users; receipt removed; key receipts: duplicate: exit 3 (refuse|t:2|key_receipts>1), scope 0, writer 0; cross-account: exit 3 (refuse|t:2|key_owner), scope 0, writer 0; missing: exit 3 (refuse|t:2|key_no_receipt), scope 0, writer 0; token-twice: exit 3 (refuse|nt:1|token_mapped_twice), scope 0, writer 0; other-type: exit 3 (refuse|-|receipt_type), scope 0, writer 0; receipts restored: 2 of 2, primary key restored: 1
+2026-12-22T01:28:36Z writer_check|recorded=new_frozen:20261222T012108Z-2385477|effective=new_frozen_inactive|catchup_session=false|frozen=false|scope_rows=0|writer_can_write=false
+2026-12-22T01:28:38Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.maintenance -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
+2026-12-22T01:28:38Z site pool: /root/drill/nginx/sites-available/pool.maintenance -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
+2026-12-22T01:28:41Z ROLLBACK STOPPED (READ ERROR): T database unreadable or empty result (sub2api-counts.sql, psql exit 1). State new_frozen, site in maintenance.
+2026-12-22T01:28:44Z writer_check|unreadable
+2026-12-22T01:28:44Z N1: N-old catch-up scope not readable at start (nothing is writable without a catch-up session)
+2026-12-22T01:28:44Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.maintenance -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
+2026-12-22T01:28:44Z site pool: /root/drill/nginx/sites-available/pool.maintenance -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
+2026-12-22T01:28:48Z T took business writes since opening (t-writes-since-open.diff): reverse catch-up required
+2026-12-22T01:28:52Z ROLLBACK STOPPED (READ ERROR): N-old database unreadable (reverse interface check). State new_frozen, site in maintenance.
+2026-12-22T01:28:53Z RESULT E2d PASS T database stopped: rollback exit 5, state new_frozen ('ROLLBACK STOPPED (READ ERROR): T database unreadable or empty result (sub2api-counts'); N-old database stopped: rollback exit 5, state new_frozen ('ROLLBACK STOPPED (READ ERROR): N-old database unreadable (reverse interface check)'); both restarted
+2026-12-22T01:28:53Z writer_check|recorded=new_frozen:20261222T012108Z-2385477|effective=new_frozen_inactive|catchup_session=false|frozen=false|scope_rows=0|writer_can_write=false
+2026-12-22T01:28:53Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.maintenance -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
+2026-12-22T01:28:54Z site pool: /root/drill/nginx/sites-available/pool.maintenance -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
+2026-12-22T01:28:56Z T took business writes since opening (t-writes-since-open.diff): reverse catch-up required
+2026-12-22T01:29:00Z N-old writer state: new_frozen (handover 20261222T012108Z-2385477)
+2026-12-22T01:29:03Z catch-up scope: scope|mapped=3|registered_on_t=1|admin_excluded=0|receipt_source=new-api
+2026-12-22T01:29:04Z reverse catch-up: <repo>/deploy/sub2api-cutover/drill/fake-reverse.sh (coverage declared for 21 fields)
+2026-12-22T01:29:05Z N1: catch-up session open on N-old
+2026-12-22T01:29:08Z N-old writer state: new_frozen (handover 20261222T012108Z-2385477)
+2026-12-22T01:29:11Z N1: catch-up session closed on N-old
+2026-12-22T01:29:11Z ROLLBACK STOPPED (VERIFIER FAILED): verifier exit 1, category auth_failed (no difference line; raw output not kept) (reverse-verifier.out). State new_frozen, site in maintenance.
+2026-12-22T01:29:16Z RESULT E2b PASS wrong source password: rollback exit 6 (6 = verifier failed), state new_frozen ('ROLLBACK STOPPED (VERIFIER FAILED): verifier exit 1, category auth_failed'); SELECT on the target's cutover_n3_users revoked: verifier exit 1 ('permission denied for view cutover_n3_users'), grant restored; state new_frozen
+2026-12-22T01:29:20Z writer_check|recorded=new_frozen:20261222T012108Z-2385477|effective=new_frozen_inactive|catchup_session=false|frozen=false|scope_rows=4|writer_can_write=false
+2026-12-22T01:29:20Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.maintenance -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
+2026-12-22T01:29:20Z site pool: /root/drill/nginx/sites-available/pool.maintenance -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
+2026-12-22T01:29:23Z T took business writes since opening (t-writes-since-open.diff): reverse catch-up required
+2026-12-22T01:29:23Z ROLLBACK REFUSED: reverse DSN CUTOVER_SOURCE_DSN is not of the form postgres://user:password@host[:port]/db[?params] (category dsn_invalid; no tool or verifier started; value not logged). State new_frozen, site in maintenance.
+2026-12-22T01:29:32Z writer_check|recorded=new_frozen:20261222T012108Z-2385477|effective=new_frozen_inactive|catchup_session=false|frozen=false|scope_rows=4|writer_can_write=false
+2026-12-22T01:29:32Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.maintenance -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
+2026-12-22T01:29:32Z site pool: /root/drill/nginx/sites-available/pool.maintenance -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
+2026-12-22T01:29:35Z T took business writes since opening (t-writes-since-open.diff): reverse catch-up required
+2026-12-22T01:29:35Z ROLLBACK REFUSED: reverse DSN CUTOVER_SOURCE_DSN is not of the form postgres://user:password@host[:port]/db[?params] (category dsn_invalid; no tool or verifier started; value not logged). State new_frozen, site in maintenance.
+2026-12-22T01:29:44Z writer_check|recorded=new_frozen:20261222T012108Z-2385477|effective=new_frozen_inactive|catchup_session=false|frozen=false|scope_rows=4|writer_can_write=false
+2026-12-22T01:29:44Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.maintenance -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
+2026-12-22T01:29:44Z site pool: /root/drill/nginx/sites-available/pool.maintenance -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
+2026-12-22T01:29:47Z T took business writes since opening (t-writes-since-open.diff): reverse catch-up required
+2026-12-22T01:29:47Z ROLLBACK REFUSED: reverse DSN CUTOVER_SOURCE_DSN is not of the form postgres://user:password@host[:port]/db[?params] (category dsn_invalid; no tool or verifier started; value not logged). State new_frozen, site in maintenance.
+2026-12-22T01:29:55Z writer_check|recorded=new_frozen:20261222T012108Z-2385477|effective=new_frozen_inactive|catchup_session=false|frozen=false|scope_rows=4|writer_can_write=false
+2026-12-22T01:29:56Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.maintenance -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
+2026-12-22T01:29:56Z site pool: /root/drill/nginx/sites-available/pool.maintenance -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
+2026-12-22T01:29:59Z T took business writes since opening (t-writes-since-open.diff): reverse catch-up required
+2026-12-22T01:29:59Z ROLLBACK REFUSED: reverse DSN CUTOVER_SOURCE_DSN is not of the form postgres://user:password@host[:port]/db[?params] (category dsn_invalid; no tool or verifier started; value not logged). State new_frozen, site in maintenance.
+2026-12-22T01:30:05Z writer_check|recorded=new_frozen:20261222T012108Z-2385477|effective=new_frozen_inactive|catchup_session=false|frozen=false|scope_rows=4|writer_can_write=false
+2026-12-22T01:30:06Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.maintenance -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
+2026-12-22T01:30:06Z site pool: /root/drill/nginx/sites-available/pool.maintenance -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
+2026-12-22T01:30:08Z T took business writes since opening (t-writes-since-open.diff): reverse catch-up required
+2026-12-22T01:30:08Z ROLLBACK REFUSED: reverse DSN CUTOVER_SOURCE_DSN is not of the form postgres://user:password@host[:port]/db[?params] (category dsn_invalid; no tool or verifier started; value not logged). State new_frozen, site in maintenance.
+2026-12-22T01:30:13Z writer_check|recorded=new_frozen:20261222T012108Z-2385477|effective=new_frozen_inactive|catchup_session=false|frozen=false|scope_rows=4|writer_can_write=false
+2026-12-22T01:30:14Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.maintenance -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
+2026-12-22T01:30:14Z site pool: /root/drill/nginx/sites-available/pool.maintenance -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
+2026-12-22T01:30:17Z T took business writes since opening (t-writes-since-open.diff): reverse catch-up required
+2026-12-22T01:30:17Z ROLLBACK REFUSED: reverse DSN CUTOVER_SOURCE_DSN is not of the form postgres://user:password@host[:port]/db[?params] (category dsn_invalid; no tool or verifier started; value not logged). State new_frozen, site in maintenance.
+2026-12-22T01:30:18Z RESULT E2c PASS  url: the verifier run directly by the drill (outside the evidence) echoes the password 1 time(s); rollback exit 3 (3 = refused), category dsn_invalid, tool or session started: 0, files under STATE_DIR (release.log included), evidence and TMPDIR containing it: 0, raw directories: 0; scheme-less: the verifier run directly by the drill (outside the evidence) echoes the password 1 time(s); rollback exit 3 (3 = refused), category dsn_invalid, tool or session started: 0, files under STATE_DIR (release.log included), evidence and TMPDIR containing it: 0, raw directories: 0; url-at: the verifier run directly by the drill (outside the evidence) echoes the password 0 time(s); rollback exit 3 (3 = refused), category dsn_invalid, tool or session started: 0, files under STATE_DIR (release.log included), evidence and TMPDIR containing it: 0, raw directories: 0; scheme-less-slash: the verifier run directly by the drill (outside the evidence) echoes the password 1 time(s); rollback exit 3 (3 = refused), category dsn_invalid, tool or session started: 0, files under STATE_DIR (release.log included), evidence and TMPDIR containing it: 0, raw directories: 0; scheme-less-space: the verifier run directly by the drill (outside the evidence) echoes the password 1 time(s); rollback exit 3 (3 = refused), category dsn_invalid, tool or session started: 0, files under STATE_DIR (release.log included), evidence and TMPDIR containing it: 0, raw directories: 0; url-slash: the verifier run directly by the drill (outside the evidence) echoes the password 1 time(s); rollback exit 3 (3 = refused), category dsn_invalid, tool or session started: 0, files under STATE_DIR (release.log included), evidence and TMPDIR containing it: 0, raw directories: 0; state new_frozen
+2026-12-22T01:30:19Z writer_check|recorded=new_frozen:20261222T012108Z-2385477|effective=new_frozen_inactive|catchup_session=false|frozen=false|scope_rows=4|writer_can_write=false
+2026-12-22T01:30:19Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.maintenance -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
+2026-12-22T01:30:20Z site pool: /root/drill/nginx/sites-available/pool.maintenance -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
+2026-12-22T01:30:23Z T took business writes since opening (t-writes-since-open.diff): reverse catch-up required
+2026-12-22T01:30:27Z N-old writer state: new_frozen (handover 20261222T012108Z-2385477)
+2026-12-22T01:30:29Z catch-up scope: scope|mapped=3|registered_on_t=1|admin_excluded=0|receipt_source=new-api
+2026-12-22T01:30:29Z reverse catch-up: <repo>/deploy/sub2api-cutover/drill/fake-reverse.sh (coverage declared for 21 fields)
+2026-12-22T01:30:30Z N1: catch-up session open on N-old
+2026-12-22T01:30:36Z RESULT N1 PASS during the catch-up: writer sees 4 N-old users, writer-check exit 1 ('catchup_session=true|frozen=true|scope_rows=4|writer_can_write=true'); after kill -9 of the process group: session gone within 0s, writer-check exit 0 ('recorded=new_frozen:20261222T012108Z-2385477|effective=new_frozen_inactive|catchup_session=false|frozen=false|scope_rows=4|writer_can_write=false'), writer sees 0, UPDATE of mapped N-old user 1 'UPDATE 0', writer state new_frozen_inactive:true:false; files in STATE_DIR, evidence and TMPDIR holding a DSN password: 0, raw directories: 0, stub processes left: 0; state new_frozen (E2 below re-runs)
+2026-12-22T01:30:44Z writer_check|recorded=new_frozen:20261222T012108Z-2385477|effective=new_frozen_inactive|catchup_session=false|frozen=false|scope_rows=4|writer_can_write=false
+2026-12-22T01:30:46Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.maintenance -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
+2026-12-22T01:30:46Z site pool: /root/drill/nginx/sites-available/pool.maintenance -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
+2026-12-22T01:30:50Z T took business writes since opening (t-writes-since-open.diff): reverse catch-up required
+2026-12-22T01:30:55Z N-old writer state: new_frozen (handover 20261222T012108Z-2385477)
+2026-12-22T01:30:56Z catch-up scope: scope|mapped=3|registered_on_t=1|admin_excluded=0|receipt_source=new-api
+2026-12-22T01:30:57Z reverse catch-up: <repo>/deploy/sub2api-cutover/drill/fake-reverse.sh (coverage declared for 21 fields)
+2026-12-22T01:30:58Z N1: catch-up session open on N-old
+2026-12-22T01:31:01Z N-old writer state: new_frozen (handover 20261222T012108Z-2385477)
+2026-12-22T01:31:06Z N1: catch-up session closed on N-old
+2026-12-22T01:31:06Z per-user reconciliation OK: 4 customers (balance, status, enabled keys of every format with expiry, quota, group and IP allow-list, password, charges); T-only fields unchanged since opening; N-old-only fields untouched; verifier: reconcile_differences=0
+2026-12-22T01:31:17Z S-old data equals its sealed watermark
+2026-12-22T01:31:18Z N-old writer state: released (handover 20261222T012108Z-2385477)
+2026-12-22T01:31:19Z writer_check|recorded=released:20261222T012108Z-2385477|effective=released|catchup_session=false|frozen=false|scope_rows=0|writer_can_write=false
+2026-12-22T01:31:26Z N-old data equals its baseline newapi-caughtup.txt
+2026-12-22T01:31:26Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.maintenance -> /root/drill/nginx/sites-available/fluxgate.pre-cutover (reloaded)
+2026-12-22T01:31:26Z site pool: /root/drill/nginx/sites-available/pool.maintenance -> /root/drill/nginx/sites-available/pool.pre-cutover (reloaded)
+2026-12-22T01:31:28Z handover state new_frozen -> old_writable (20261222T012108Z-2385477)
+2026-12-22T01:31:29Z N-old writer state: archived (handover 20261222T012108Z-2385477)
+2026-12-22T01:31:29Z handover 20261222T012108Z-2385477 archived to archive.20261222T012108Z-2385477
+2026-12-22T01:31:29Z rolled back to N-old + S-old (handover 20261222T012108Z-2385477, after reverse catch-up and per-user reconciliation; files in archive.20261222T012108Z-2385477)
+2026-12-22T01:31:35Z handover state is old_writable: nothing to roll back
+2026-12-22T01:31:35Z RESULT E2 PASS N-old writer state after the archive 'archived:true:false' (cutover_writer_handoff.frozen false), catch-up writer sees 0 N-old users; verifier on the caught-up state (new_frozen) twice: exit 0/0, 'reconcile_differences=0', outputs and N-old per-user ledger identical across the reruns: yes; rollback (stub catch-up run a third time) exit 0, N-old per-user ledger identical to the E2b run: yes; verifier inside rollback: 'reconcile_differences=0'; state old_writable; per-user reconciliation of 4 customers: diff empty; T charges since opening 174 = N-old reverse consume logs 174; drill customers' N-old quota 147955000 = T balance units 147955000; disabled-on-T customer N-old status 2 (2 = disabled); key expiry set on T carried: true; custom key made on T present and enabled on N-old: 1; relay after rollback 200 served by N-old; re-run exit 0 (nothing to roll back); live record 0
+# round 2 (D handover, R3 Redis unknown, N6 drain, L1 refused, direct rollback; L2; L3; N4; R2 killed archive; R3d; SU; AV; R3o)
+2026-12-22T01:32:12Z writer_check|recorded=archived:20261222T012108Z-2385477|effective=archived|catchup_session=false|frozen=false|scope_rows=0|writer_can_write=false
+2026-12-22T01:32:12Z handover state initialised: old_writable
+2026-12-22T01:32:16Z T .env T_POSTGRES_PASSWORD length=64
+2026-12-22T01:32:16Z T .env T_REDIS_PASSWORD length=64
+2026-12-22T01:32:16Z T .env T_JWT_SECRET length=64
+2026-12-22T01:32:16Z T .env T_TOTP_ENCRYPTION_KEY length=64
+2026-12-22T01:32:16Z T .env T_ADMIN_PASSWORD length=28
+2026-12-22T01:32:20Z G4: T isolated (8080/tcp -> 127.0.0.1:18090)
+2026-12-22T01:32:20Z phase preflight done
+2026-12-22T01:32:20Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.pre-cutover -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
+2026-12-22T01:32:20Z site pool: /root/drill/nginx/sites-available/pool.pre-cutover -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
+2026-12-22T01:32:22Z phase freeze done
+2026-12-22T01:32:25Z drain: no open connection to new-api at 2026-12-22T01:32:25.668714670Z
+2026-12-22T01:32:38Z flush: store empty (silent tick after drain); last batch line: 2026-12-22T01:31:36.412703290Z [SYS] 2026/12/22 - 01:31:36 | batch update finished
+2026-12-22T01:32:48Z sealed: new-api stopped, restart=no; watermark users.sum_quota|148699750 logs.max_id|393
+2026-12-22T01:32:49Z S-old Redis: 0 in-flight reservation/slot keys
+2026-12-22T01:32:53Z S-old sealed: users.sum_balance|997.53250000 usage_logs.max_id|238
+2026-12-22T01:32:53Z handover state old_writable -> old_frozen (20261222T013253Z-2467647)
+2026-12-22T01:32:53Z N-old writer state: old_frozen (handover 20261222T013253Z-2467647)
+2026-12-22T01:32:53Z S-old users: 1 admin, 0 other accounts (baseline)
+2026-12-22T01:32:53Z phase drain done
+2026-12-22T01:32:57Z source snapshot (handover 20261222T013253Z-2467647);newapi consistent=yes created=20261222T013255Z plain_sha256=ba8d74c7eeeb50761675d29ac9375c463360ff4a7454ea4302bb1b656856843c;sub2api consistent=yes created=20261222T013257Z plain_sha256=fe3b95566fbbd4af956c3594168b475b15792305786e7c9736f1e3568d48c231;BACKUP_DIR=none (drill);N-old sealed watermark sha256=ac4db0c9962826e21305cc70a2e91956ecda1e9dd6bea27c21b0a486cac20d05 users.sum_quota|148699750 tokens.sum_used_quota|1136750 logs.max_id|393 ;S-old sealed watermark sha256=4c759a3379eb136084c45e456f8b686a17646e1f35c6d9b555c6849b94dcd45e users.sum_balance|997.53250000 usage_logs.max_id|238 usage_logs.count|238 ;
+2026-12-22T01:32:57Z phase backup done
+2026-12-22T01:32:59Z G4: T isolated (8080/tcp -> 127.0.0.1:18090)
+2026-12-22T01:33:15Z L11: N-old and S-old unchanged by the import
+2026-12-22T01:33:15Z phase import done
+2026-12-22T01:33:17Z G4: T isolated (8080/tcp -> 127.0.0.1:18090)
+2026-12-22T01:33:18Z reconciliation post-import passed
+2026-12-22T01:33:18Z phase verify done
+2026-12-22T01:33:20Z G4: T isolated (8080/tcp -> 127.0.0.1:18090)
+2026-12-22T01:33:21Z handover state old_frozen -> new_writable (20261222T013253Z-2467647)
+2026-12-22T01:33:22Z N-old writer state: new_writable (handover 20261222T013253Z-2467647)
+2026-12-22T01:33:22Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.maintenance -> /root/drill/nginx/sites-available/fluxgate.sub2api (reloaded)
+2026-12-22T01:33:22Z site pool: /root/drill/nginx/sites-available/pool.maintenance -> /root/drill/nginx/sites-available/pool.hardened (reloaded)
+2026-12-22T01:33:27Z G4: T isolated (8080/tcp -> 127.0.0.1:18090)
+2026-12-22T01:33:27Z phase open done
+2026-12-22T01:33:27Z handover complete: only T is writable
+2026-12-22T01:33:27Z writer_check|recorded=new_writable:20261222T013253Z-2467647|effective=new_writable|catchup_session=false|frozen=false|scope_rows=0|writer_can_write=false
+2026-12-22T01:33:28Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.sub2api -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
+2026-12-22T01:33:28Z site pool: /root/drill/nginx/sites-available/pool.hardened -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
+2026-12-22T01:33:30Z handover state new_writable -> new_frozen (20261222T013253Z-2467647)
+2026-12-22T01:33:32Z R3: Redis sub2api-t-redis unreadable (PING exit 0: AUTH failed: WRONGPASS invalid username-password pair or user is disabled.); in-flight state UNKNOWN
+2026-12-22T01:33:32Z ROLLBACK STOPPED (READ ERROR): R3: T Redis unreadable, in-flight state UNKNOWN; T not sealed. State new_frozen, site in maintenance.
+2026-12-22T01:33:33Z writer_check|recorded=new_writable:20261222T013253Z-2467647|effective=new_writable|catchup_session=false|frozen=false|scope_rows=0|writer_can_write=false
+2026-12-22T01:33:34Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.maintenance -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
+2026-12-22T01:33:34Z site pool: /root/drill/nginx/sites-available/pool.maintenance -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
+2026-12-22T01:33:37Z R3: Redis sub2api-t-redis unreadable (PING exit 1: Error response from daemon: container c67efa2f6287cd20e738c372690786b861adb037b8); in-flight state UNKNOWN
+2026-12-22T01:33:37Z ROLLBACK STOPPED (READ ERROR): R3: T Redis unreadable, in-flight state UNKNOWN; T not sealed. State new_frozen, site in maintenance.
+2026-12-22T01:33:39Z RESULT R3 PASS wrong Redis password: rollback exit 5 (5 = read error), state new_frozen, T running restart=unless-stopped, 'R3: Redis sub2api-t-redis unreadable (PING exit 0: AUTH failed: WRONGPASS invalid username-password pair or us'; T Redis stopped: rollback exit 5, state new_frozen, T running restart=unless-stopped, 'R3: Redis sub2api-t-redis unreadable (PING exit 1: Error response from daemon: container c67efa2f6287cd20e738c'; Redis password in logs: 0; Redis back: PONG
+2026-12-22T01:33:43Z writer_check|recorded=new_writable:20261222T013253Z-2467647|effective=new_writable|catchup_session=false|frozen=false|scope_rows=0|writer_can_write=false
+2026-12-22T01:33:44Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.maintenance -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
+2026-12-22T01:33:44Z site pool: /root/drill/nginx/sites-available/pool.maintenance -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
+2026-12-22T01:33:47Z N6: T Redis holds 1 in-flight billing/concurrency keys; waiting before sealing T
+2026-12-22T01:33:50Z N6: T Redis holds 1 in-flight billing/concurrency keys; waiting before sealing T
+2026-12-22T01:34:05Z N6: T Redis 0 in-flight keys, usage_logs settled at max_id:count:dedup=238:238:0; sealing T
+2026-12-22T01:34:11Z T took business writes since opening (t-writes-since-open.diff): reverse catch-up required
+2026-12-22T01:34:11Z ROLLBACK REFUSED: T took business writes since opening (t-writes-since-open.diff) and no reverse catch-up tool is pinned (GATE_REVERSE_TOOL, PIN_REVERSE_TOOL_PATH/SHA256); fix forward or deliver the tool. State new_frozen, site in maintenance.
+2026-12-22T01:34:11Z RESULT N6 PASS in-flight key set in T's Redis: rollback logged the wait (1), state new_frozen, T running restart=unless-stopped while waiting; key removed: 'N6: T Redis 0 in-flight keys, usage_logs settled at max_id:count:dedup=238:238:0; sealing T'; T exited restart=no; this rollback then hits L1 below (exit 3)
+2026-12-22T01:34:11Z RESULT L1 PASS customer disabled on T (counts and totals unchanged): rollback exit 3 (3 = refused), state new_frozen, changed watermark lines: users.fp ; status restored, rollback below must pass
+2026-12-22T01:34:12Z writer_check|recorded=new_writable:20261222T013253Z-2467647|effective=new_writable|catchup_session=false|frozen=false|scope_rows=0|writer_can_write=false
+2026-12-22T01:34:12Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.maintenance -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
+2026-12-22T01:34:12Z site pool: /root/drill/nginx/sites-available/pool.maintenance -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
+2026-12-22T01:34:14Z no T business write since opening: rollback allowed
+2026-12-22T01:34:22Z S-old data equals its sealed watermark
+2026-12-22T01:34:24Z N-old writer state: released (handover 20261222T013253Z-2467647)
+2026-12-22T01:34:25Z writer_check|recorded=released:20261222T013253Z-2467647|effective=released|catchup_session=false|frozen=false|scope_rows=0|writer_can_write=false
+2026-12-22T01:34:33Z N-old data equals its baseline newapi-sealed.txt
+2026-12-22T01:34:33Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.maintenance -> /root/drill/nginx/sites-available/fluxgate.pre-cutover (reloaded)
+2026-12-22T01:34:33Z site pool: /root/drill/nginx/sites-available/pool.maintenance -> /root/drill/nginx/sites-available/pool.pre-cutover (reloaded)
+2026-12-22T01:34:35Z handover state new_frozen -> old_writable (20261222T013253Z-2467647)
+2026-12-22T01:34:36Z N-old writer state: archived (handover 20261222T013253Z-2467647)
+2026-12-22T01:34:36Z handover 20261222T013253Z-2467647 archived to archive.20261222T013253Z-2467647
+2026-12-22T01:34:36Z rolled back to N-old + S-old (handover 20261222T013253Z-2467647; files in archive.20261222T013253Z-2467647)
+2026-12-22T01:34:42Z RESULT D PASS N-old writer state after the handover 'new_writable:true:false', after the rollback 'archived:true:false'; handover exit 0; rollback exit 0; state old_writable; record archived as handover.record.20261222T013253Z-2467647 (1), live record 0; S-old and N-old equal their sealed watermarks: yes; relay after rollback 200 served by N-old; N-old running restart=always, S-old running restart=unless-stopped, T exited restart=no
+2026-12-22T01:34:42Z phase preflight already done, skipping
+2026-12-22T01:34:42Z phase freeze already done, skipping
+2026-12-22T01:34:42Z phase drain already done, skipping
+2026-12-22T01:34:42Z phase backup already done, skipping
+2026-12-22T01:34:42Z phase import already done, skipping
+2026-12-22T01:34:42Z phase verify already done, skipping
+2026-12-22T01:34:42Z phase open already done, skipping
+2026-12-22T01:34:42Z FATAL: handover loop ended but state is old_writable (stale phase markers?); not complete
+2026-12-22T01:34:42Z RESULT L2 PASS all phase markers present, state old_writable: handover exit 1 (1 = refused: state is old_writable); state old_writable; site still pre-cutover
+2026-12-22T01:34:42Z FATAL: no handover state file /root/drill/state/handover.state (wrong STATE_DIR or state lost); refusing
+2026-12-22T01:34:42Z L3: /root/drill/state/handover.state is missing but handover records, markers or watermarks exist in /root/drill/state
+2026-12-22T01:34:42Z FATAL: handover state is not trustworthy (L3); refusing
+2026-12-22T01:34:42Z RESULT L3 PASS state file removed (records and archive present): rollback exit 1, preflight exit 1, status 'state=missing'; empty STATE_DIR: rollback exit 1; state file restored: old_writable
+2026-12-22T01:34:42Z FATAL: N4: handover record 20261222T013253Z-2467647 from an earlier attempt is still live; run rollback.sh to archive it first
+2026-12-22T01:34:42Z N4: state old_writable with a live handover record: completing the archive of an interrupted rollback
+2026-12-22T01:34:43Z N-old writer state: archived (handover 20261222T013253Z-2467647)
+2026-12-22T01:34:44Z handover 20261222T013253Z-2467647 archived to archive.20261222T013253Z-2467647
+2026-12-22T01:35:15Z writer_check|recorded=archived:20261222T013253Z-2467647|effective=archived|catchup_session=false|frozen=false|scope_rows=0|writer_can_write=false
+2026-12-22T01:35:17Z T .env T_POSTGRES_PASSWORD length=64
+2026-12-22T01:35:17Z T .env T_REDIS_PASSWORD length=64
+2026-12-22T01:35:17Z T .env T_JWT_SECRET length=64
+2026-12-22T01:35:17Z T .env T_TOTP_ENCRYPTION_KEY length=64
+2026-12-22T01:35:17Z T .env T_ADMIN_PASSWORD length=28
+2026-12-22T01:35:19Z G4: T isolated (8080/tcp -> 127.0.0.1:18090)
+2026-12-22T01:35:19Z phase preflight done
+2026-12-22T01:35:19Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.pre-cutover -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
+2026-12-22T01:35:19Z site pool: /root/drill/nginx/sites-available/pool.pre-cutover -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
+2026-12-22T01:35:21Z phase freeze done
+2026-12-22T01:35:24Z drain: no open connection to new-api at 2026-12-22T01:35:24.417986237Z
+2026-12-22T01:35:38Z flush: store empty (silent tick after drain); last batch line: 2026-12-22T01:34:42.969837268Z [SYS] 2026/12/22 - 01:34:42 | batch update finished
+2026-12-22T01:35:48Z sealed: new-api stopped, restart=no; watermark users.sum_quota|148694500 logs.max_id|394
+2026-12-22T01:35:49Z S-old Redis: 0 in-flight reservation/slot keys
+2026-12-22T01:35:51Z S-old sealed: users.sum_balance|997.52200000 usage_logs.max_id|239
+2026-12-22T01:35:51Z handover state old_writable -> old_frozen (20261222T013551Z-2482407)
+2026-12-22T01:35:52Z N-old writer state: old_frozen (handover 20261222T013551Z-2482407)
+2026-12-22T01:35:52Z S-old users: 1 admin, 0 other accounts (baseline)
+2026-12-22T01:35:52Z phase drain done
+2026-12-22T01:35:55Z source snapshot (handover 20261222T013551Z-2482407);newapi consistent=yes created=20261222T013553Z plain_sha256=35126e800480e27dd7b73d86b3c0ce26a1a2a82746051cd0f1a288aed871c1f7;sub2api consistent=yes created=20261222T013555Z plain_sha256=ec4304e3e5e3c14a096cf18cf20ff221488bfcc58b1ba1773050ce2df66355df;BACKUP_DIR=none (drill);N-old sealed watermark sha256=9eacbd6b9f26315b38574159c71587d040f0de9f7034e024ac40cac4062481c3 users.sum_quota|148694500 tokens.sum_used_quota|1142000 logs.max_id|394 ;S-old sealed watermark sha256=40ce3bac7c7e59f9a543a01fa55849501048027d7aa4ad0525ca628002a0129f users.sum_balance|997.52200000 usage_logs.max_id|239 usage_logs.count|239 ;
+2026-12-22T01:35:55Z phase backup done
+2026-12-22T01:35:59Z G4: T isolated (8080/tcp -> 127.0.0.1:18090)
+2026-12-22T01:36:15Z L11: N-old and S-old unchanged by the import
+2026-12-22T01:36:15Z phase import done
+2026-12-22T01:36:17Z G4: T isolated (8080/tcp -> 127.0.0.1:18090)
+2026-12-22T01:36:18Z reconciliation post-import passed
+2026-12-22T01:36:18Z phase verify done
+2026-12-22T01:36:18Z G4: T isolated (8080/tcp -> 127.0.0.1:18090)
+2026-12-22T01:36:20Z handover state old_frozen -> new_writable (20261222T013551Z-2482407)
+2026-12-22T01:36:21Z N-old writer state: new_writable (handover 20261222T013551Z-2482407)
+2026-12-22T01:36:21Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.maintenance -> /root/drill/nginx/sites-available/fluxgate.sub2api (reloaded)
+2026-12-22T01:36:21Z site pool: /root/drill/nginx/sites-available/pool.maintenance -> /root/drill/nginx/sites-available/pool.hardened (reloaded)
+2026-12-22T01:36:24Z G4: T isolated (8080/tcp -> 127.0.0.1:18090)
+2026-12-22T01:36:24Z phase open done
+2026-12-22T01:36:24Z handover complete: only T is writable
+2026-12-22T01:36:25Z writer_check|recorded=new_writable:20261222T013551Z-2482407|effective=new_writable|catchup_session=false|frozen=false|scope_rows=0|writer_can_write=false
+2026-12-22T01:36:26Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.sub2api -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
+2026-12-22T01:36:26Z site pool: /root/drill/nginx/sites-available/pool.hardened -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
+2026-12-22T01:36:28Z handover state new_writable -> new_frozen (20261222T013551Z-2482407)
+2026-12-22T01:36:41Z N6: T Redis 0 in-flight keys, usage_logs settled at max_id:count:dedup=239:239:0; sealing T
+2026-12-22T01:36:44Z no T business write since opening: rollback allowed
+2026-12-22T01:36:50Z S-old data equals its sealed watermark
+2026-12-22T01:36:51Z N-old writer state: released (handover 20261222T013551Z-2482407)
+2026-12-22T01:36:51Z writer_check|recorded=released:20261222T013551Z-2482407|effective=released|catchup_session=false|frozen=false|scope_rows=0|writer_can_write=false
+2026-12-22T01:37:00Z N-old data equals its baseline newapi-sealed.txt
+2026-12-22T01:37:00Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.maintenance -> /root/drill/nginx/sites-available/fluxgate.pre-cutover (reloaded)
+2026-12-22T01:37:00Z site pool: /root/drill/nginx/sites-available/pool.maintenance -> /root/drill/nginx/sites-available/pool.pre-cutover (reloaded)
+2026-12-22T01:37:02Z handover state new_frozen -> old_writable (20261222T013551Z-2482407)
+2026-12-22T01:37:03Z N-old writer state: archived (handover 20261222T013551Z-2482407)
+2026-12-22T01:37:03Z handover 20261222T013551Z-2482407 archived to archive.20261222T013551Z-2482407
+2026-12-22T01:37:03Z rolled back to N-old + S-old (handover 20261222T013551Z-2482407; files in archive.20261222T013551Z-2482407)
+2026-12-22T01:37:06Z RESULT N4 PASS N-old writer state after the completed archive 'archived:true:false', after the next handover's rollback 'archived:true:false'; old_writable with a live record: preflight exit 1 (N4: handover record 20261222T013253Z-2467647 from an earlier attempt is still live); rollback exit 0, record archived (1), live record 0, archive dir kept: yes; new handover exit 0 with a new id (yes); its rollback exit 0; state old_writable
+2026-12-22T01:37:35Z writer_check|recorded=archived:20261222T013551Z-2482407|effective=archived|catchup_session=false|frozen=false|scope_rows=0|writer_can_write=false
+2026-12-22T01:37:37Z T .env T_POSTGRES_PASSWORD length=64
+2026-12-22T01:37:37Z T .env T_REDIS_PASSWORD length=64
+2026-12-22T01:37:37Z T .env T_JWT_SECRET length=64
+2026-12-22T01:37:37Z T .env T_TOTP_ENCRYPTION_KEY length=64
+2026-12-22T01:37:37Z T .env T_ADMIN_PASSWORD length=28
+2026-12-22T01:37:39Z G4: T isolated (8080/tcp -> 127.0.0.1:18090)
+2026-12-22T01:37:39Z phase preflight done
+2026-12-22T01:37:39Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.pre-cutover -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
+2026-12-22T01:37:39Z site pool: /root/drill/nginx/sites-available/pool.pre-cutover -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
+2026-12-22T01:37:41Z phase freeze done
+2026-12-22T01:37:44Z drain: no open connection to new-api at 2026-12-22T01:37:44.870258738Z
+2026-12-22T01:37:57Z flush: store empty (silent tick after drain); last batch line: 2026-12-22T01:34:42.969837268Z [SYS] 2026/12/22 - 01:34:42 | batch update finished
+2026-12-22T01:38:05Z sealed: new-api stopped, restart=no; watermark users.sum_quota|148694500 logs.max_id|394
+2026-12-22T01:38:07Z S-old Redis: 0 in-flight reservation/slot keys
+2026-12-22T01:38:12Z S-old sealed: users.sum_balance|997.52200000 usage_logs.max_id|239
+2026-12-22T01:38:12Z handover state old_writable -> old_frozen (20261222T013812Z-2493708)
+2026-12-22T01:38:13Z N-old writer state: old_frozen (handover 20261222T013812Z-2493708)
+2026-12-22T01:38:13Z S-old users: 1 admin, 0 other accounts (baseline)
+2026-12-22T01:38:13Z phase drain done
+2026-12-22T01:38:16Z source snapshot (handover 20261222T013812Z-2493708);newapi consistent=yes created=20261222T013815Z plain_sha256=e1806964fd69edca21e01ada2c6c98734ceb62ab3f28ebee26d6b97eef13acb2;sub2api consistent=yes created=20261222T013816Z plain_sha256=a631dc980d310d94b220d4de9875fc4abcda2856d83234e3a7911b1dcaab619b;BACKUP_DIR=none (drill);N-old sealed watermark sha256=63669395234093b11ccb164d5233763b4080224b121a2d8f7e8bf6250a69fe6a users.sum_quota|148694500 tokens.sum_used_quota|1142000 logs.max_id|394 ;S-old sealed watermark sha256=7df0b6399f429113fa9507fe502ecc267b072cb750d467e40b24660e6cb19765 users.sum_balance|997.52200000 usage_logs.max_id|239 usage_logs.count|239 ;
+2026-12-22T01:38:16Z phase backup done
+2026-12-22T01:38:17Z G4: T isolated (8080/tcp -> 127.0.0.1:18090)
+2026-12-22T01:38:29Z L11: N-old and S-old unchanged by the import
+2026-12-22T01:38:29Z phase import done
+2026-12-22T01:38:30Z G4: T isolated (8080/tcp -> 127.0.0.1:18090)
+2026-12-22T01:38:31Z reconciliation post-import passed
+2026-12-22T01:38:31Z phase verify done
+2026-12-22T01:38:32Z G4: T isolated (8080/tcp -> 127.0.0.1:18090)
+2026-12-22T01:38:34Z handover state old_frozen -> new_writable (20261222T013812Z-2493708)
+2026-12-22T01:38:35Z N-old writer state: new_writable (handover 20261222T013812Z-2493708)
+2026-12-22T01:38:35Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.maintenance -> /root/drill/nginx/sites-available/fluxgate.sub2api (reloaded)
+2026-12-22T01:38:35Z site pool: /root/drill/nginx/sites-available/pool.maintenance -> /root/drill/nginx/sites-available/pool.hardened (reloaded)
+2026-12-22T01:38:38Z G4: T isolated (8080/tcp -> 127.0.0.1:18090)
+2026-12-22T01:38:38Z phase open done
+2026-12-22T01:38:38Z handover complete: only T is writable
+2026-12-22T01:38:39Z writer_check|recorded=new_writable:20261222T013812Z-2493708|effective=new_writable|catchup_session=false|frozen=false|scope_rows=0|writer_can_write=false
+2026-12-22T01:38:39Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.sub2api -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
+2026-12-22T01:38:39Z site pool: /root/drill/nginx/sites-available/pool.hardened -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
+2026-12-22T01:38:41Z handover state new_writable -> new_frozen (20261222T013812Z-2493708)
+2026-12-22T01:38:53Z N6: T Redis 0 in-flight keys, usage_logs settled at max_id:count:dedup=239:239:0; sealing T
+2026-12-22T01:38:55Z no T business write since opening: rollback allowed
+2026-12-22T01:39:02Z S-old data equals its sealed watermark
+2026-12-22T01:39:03Z N-old writer state: released (handover 20261222T013812Z-2493708)
+2026-12-22T01:39:04Z writer_check|recorded=released:20261222T013812Z-2493708|effective=released|catchup_session=false|frozen=false|scope_rows=0|writer_can_write=false
+2026-12-22T01:39:12Z N-old data equals its baseline newapi-sealed.txt
+2026-12-22T01:39:12Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.maintenance -> /root/drill/nginx/sites-available/fluxgate.pre-cutover (reloaded)
+2026-12-22T01:39:12Z site pool: /root/drill/nginx/sites-available/pool.maintenance -> /root/drill/nginx/sites-available/pool.pre-cutover (reloaded)
+2026-12-22T01:39:14Z handover state new_frozen -> old_writable (20261222T013812Z-2493708)
+2026-12-22T01:39:16Z N-old writer state: archived (handover 20261222T013812Z-2493708)
+2026-12-22T01:39:17Z drill: killed between moving the files and renaming the record
+2026-12-22T01:39:17Z FATAL: N4: handover record 20261222T013812Z-2493708 from an earlier attempt is still live; run rollback.sh to archive it first
+2026-12-22T01:39:17Z N4: state old_writable with a live handover record: completing the archive of an interrupted rollback
+2026-12-22T01:39:18Z N-old writer state: archived (handover 20261222T013812Z-2493708)
+2026-12-22T01:39:19Z handover 20261222T013812Z-2493708 archived to archive.20261222T013812Z-2493708
+2026-12-22T01:39:19Z FATAL: R2: files of an earlier handover are still in /root/drill/state (newapi-sealed.txt sold-sealed.txt ); run rollback.sh to archive them first
+2026-12-22T01:39:19Z R2: state old_writable, no live record, but files of an earlier handover remain (newapi-sealed.txt sold-sealed.txt ): archiving them
+2026-12-22T01:39:21Z N-old writer state: archived (handover norecord-20261222T013919Z)
+2026-12-22T01:39:21Z handover norecord-20261222T013919Z archived to archive.norecord-20261222T013919Z
+2026-12-22T01:39:22Z writer_check|recorded=archived:norecord-20261222T013919Z|effective=archived|catchup_session=false|frozen=false|scope_rows=0|writer_can_write=false
+2026-12-22T01:39:25Z T .env T_POSTGRES_PASSWORD length=64
+2026-12-22T01:39:25Z T .env T_REDIS_PASSWORD length=64
+2026-12-22T01:39:25Z T .env T_JWT_SECRET length=64
+2026-12-22T01:39:25Z T .env T_TOTP_ENCRYPTION_KEY length=64
+2026-12-22T01:39:25Z T .env T_ADMIN_PASSWORD length=28
+2026-12-22T01:39:26Z G4: sub2api-t publishes no port
+2026-12-22T01:39:28Z FATAL: T is not isolated (G4)
+2026-12-22T01:39:28Z RESULT R2 PASS N-old writer state after the re-run archive 'archived:true:false', after the leftovers archive 'archived:false'; handover exit 0; rollback killed after moving the files (exit 137), state old_writable, live record 1, loose files 0; preflight exit 1 ('N4: handover record 20261222T013812Z-2493708 from an earlier attempt is still live'); rollback re-run exit 0, record archived (1), live 0; old-order leftovers (sealed watermarks put back): preflight exit 1 ('R2: files of an earlier handover are still in /root/drill/state (newapi-sealed.txt sold-sealed.txt )'), rollback re-run exit 0, loose files after 0; preflight then has no N4/R2 refusal (exit 1); state old_writable
+2026-12-22T01:39:54Z writer_check|recorded=archived:norecord-20261222T013919Z|effective=archived|catchup_session=false|frozen=false|scope_rows=0|writer_can_write=false
+2026-12-22T01:39:56Z T .env T_POSTGRES_PASSWORD length=64
+2026-12-22T01:39:56Z T .env T_REDIS_PASSWORD length=64
+2026-12-22T01:39:56Z T .env T_JWT_SECRET length=64
+2026-12-22T01:39:56Z T .env T_TOTP_ENCRYPTION_KEY length=64
+2026-12-22T01:39:56Z T .env T_ADMIN_PASSWORD length=28
+2026-12-22T01:39:58Z G4: T isolated (8080/tcp -> 127.0.0.1:18090)
+2026-12-22T01:39:58Z phase preflight done
+2026-12-22T01:39:58Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.pre-cutover -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
+2026-12-22T01:39:59Z site pool: /root/drill/nginx/sites-available/pool.pre-cutover -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
+2026-12-22T01:40:01Z phase freeze done
+2026-12-22T01:40:04Z drain: no open connection to new-api at 2026-12-22T01:40:04.107226429Z
+2026-12-22T01:40:16Z flush: store empty (silent tick after drain); last batch line: 2026-12-22T01:34:42.969837268Z [SYS] 2026/12/22 - 01:34:42 | batch update finished
+2026-12-22T01:40:25Z sealed: new-api stopped, restart=no; watermark users.sum_quota|148694500 logs.max_id|394
+2026-12-22T01:40:25Z R3: Redis fgcut95-sub2api-redis unreadable (PING exit 0: AUTH failed: WRONGPASS invalid username-password pair or user is disabled.); in-flight state UNKNOWN
+2026-12-22T01:40:25Z FATAL: R3: S-old Redis unreadable, in-flight state UNKNOWN; drain stopped, state old_writable
+2026-12-22T01:40:26Z RESULT R3d PASS S-old Redis with a wrong password at drain: handover exit 1, state old_writable, live record 0, S-old running restart=unless-stopped (not sealed), 'R3: S-old Redis unreadable, in'
+2026-12-22T01:40:26Z phase preflight already done, skipping
+2026-12-22T01:40:26Z phase freeze already done, skipping
+2026-12-22T01:40:31Z N-old already sealed; sealed watermark verified
+2026-12-22T01:40:34Z S-old Redis: 0 in-flight reservation/slot keys
+2026-12-22T01:40:36Z S-old sealed: users.sum_balance|1995.04400000 usage_logs.max_id|239
+2026-12-22T01:40:36Z handover state old_writable -> old_frozen (20261222T014036Z-2508510)
+2026-12-22T01:40:37Z N-old writer state: old_frozen (handover 20261222T014036Z-2508510)
+2026-12-22T01:40:37Z FATAL: S-old USERS DIFFER from the baseline (1 admin, 0 other): admins 1, other accounts 1 (ids: 2); by role (active|deleted): admin|1|0 user|1|0 - state stays old_frozen; decide the mapping first (README §2)
+2026-12-22T01:40:37Z writer_check|recorded=old_frozen:20261222T014036Z-2508510|effective=old_frozen|catchup_session=false|frozen=false|scope_rows=0|writer_can_write=false
+2026-12-22T01:40:38Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.maintenance -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
+2026-12-22T01:40:38Z site pool: /root/drill/nginx/sites-available/pool.maintenance -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
+2026-12-22T01:40:51Z S-old data equals its sealed watermark
+2026-12-22T01:40:52Z N-old writer state: released (handover 20261222T014036Z-2508510)
+2026-12-22T01:40:52Z writer_check|recorded=released:20261222T014036Z-2508510|effective=released|catchup_session=false|frozen=false|scope_rows=0|writer_can_write=false
+2026-12-22T01:41:01Z N-old data equals its baseline newapi-sealed.txt
+2026-12-22T01:41:01Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.maintenance -> /root/drill/nginx/sites-available/fluxgate.pre-cutover (reloaded)
+2026-12-22T01:41:01Z site pool: /root/drill/nginx/sites-available/pool.maintenance -> /root/drill/nginx/sites-available/pool.pre-cutover (reloaded)
+2026-12-22T01:41:03Z handover state old_frozen -> old_writable (20261222T014036Z-2508510)
+2026-12-22T01:41:04Z N-old writer state: archived (handover 20261222T014036Z-2508510)
+2026-12-22T01:41:04Z handover 20261222T014036Z-2508510 archived to archive.20261222T014036Z-2508510
+2026-12-22T01:41:04Z rolled back to N-old + S-old (handover 20261222T014036Z-2508510; files in archive.20261222T014036Z-2508510)
+2026-12-22T01:41:07Z RESULT SU PASS S-old normal user id 2 added: handover exit 1, state old_frozen, site mode maintenance, backup/import started: no, 'S-old USERS DIFFER from the baseline (1 admin, 0 other): admins 1, other accounts 1 (ids: 2); by role (active|deleted): admin|1|0 user|1|0 - state stays old_frozen; decide the mapping first (README §2)'; name or e-mail in logs: 0; rollback exit 0, state old_writable; S-old users after removing it: 1
+2026-12-22T01:41:38Z writer_check|recorded=archived:20261222T014036Z-2508510|effective=archived|catchup_session=false|frozen=false|scope_rows=0|writer_can_write=false
+2026-12-22T01:41:39Z T .env T_POSTGRES_PASSWORD length=64
+2026-12-22T01:41:39Z T .env T_REDIS_PASSWORD length=64
+2026-12-22T01:41:39Z T .env T_JWT_SECRET length=64
+2026-12-22T01:41:39Z T .env T_TOTP_ENCRYPTION_KEY length=64
+2026-12-22T01:41:39Z T .env T_ADMIN_PASSWORD length=28
+2026-12-22T01:41:41Z G4: T isolated (8080/tcp -> 127.0.0.1:18090)
+2026-12-22T01:41:41Z phase preflight done
+2026-12-22T01:41:41Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.pre-cutover -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
+2026-12-22T01:41:41Z site pool: /root/drill/nginx/sites-available/pool.pre-cutover -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
+2026-12-22T01:41:43Z phase freeze done
+2026-12-22T01:41:46Z drain: no open connection to new-api at 2026-12-22T01:41:46.006681450Z
+2026-12-22T01:41:58Z flush: store empty (silent tick after drain); last batch line: 2026-12-22T01:34:42.969837268Z [SYS] 2026/12/22 - 01:34:42 | batch update finished
+2026-12-22T01:42:07Z sealed: new-api stopped, restart=no; watermark users.sum_quota|148694500 logs.max_id|394
+2026-12-22T01:42:08Z S-old Redis: 0 in-flight reservation/slot keys
+2026-12-22T01:42:11Z S-old sealed: users.sum_balance|997.52200000 usage_logs.max_id|239
+2026-12-22T01:42:11Z handover state old_writable -> old_frozen (20261222T014211Z-2514185)
+2026-12-22T01:42:12Z N-old writer state: old_frozen (handover 20261222T014211Z-2514185)
+2026-12-22T01:42:12Z S-old users: 1 admin, 0 other accounts (baseline)
+2026-12-22T01:42:12Z phase drain done
+2026-12-22T01:42:15Z source snapshot (handover 20261222T014211Z-2514185);newapi consistent=yes created=20261222T014213Z plain_sha256=2042cda5b184a46c0d6f9c52266d77768c6fb0c4a60e4f30b027a783986b6cad;sub2api consistent=yes created=20261222T014215Z plain_sha256=8113002bbc452938ca8ae59192790ef4822f6f863524b7fad3651b1e438af0b6;BACKUP_DIR=none (drill);N-old sealed watermark sha256=125d9823f0a7335a12eac9584838e10da8d3501b39f9c4208eacc6ce82702618 users.sum_quota|148694500 tokens.sum_used_quota|1142000 logs.max_id|394 ;S-old sealed watermark sha256=cf69199f45bab344ae9ed72dc3e4925964b6409a3f0625cec87b5ae414c222a8 users.sum_balance|997.52200000 usage_logs.max_id|239 usage_logs.count|239 ;
+2026-12-22T01:42:15Z phase backup done
+2026-12-22T01:42:16Z G4: T isolated (8080/tcp -> 127.0.0.1:18090)
+2026-12-22T01:42:21Z phase preflight already done, skipping
+2026-12-22T01:42:21Z phase freeze already done, skipping
+2026-12-22T01:42:21Z phase drain already done, skipping
+2026-12-22T01:42:21Z phase backup already done, skipping
+2026-12-22T01:42:23Z G4: T isolated (8080/tcp -> 127.0.0.1:18090)
+2026-12-22T01:42:34Z L11: N-old and S-old unchanged by the import
+2026-12-22T01:42:34Z phase import done
+2026-12-22T01:42:35Z G4: T isolated (8080/tcp -> 127.0.0.1:18090)
+2026-12-22T01:42:35Z reconciliation post-import passed
+2026-12-22T01:42:35Z phase verify done
+2026-12-22T01:42:37Z G4: T isolated (8080/tcp -> 127.0.0.1:18090)
+2026-12-22T01:42:37Z R3: Redis sub2api-t-redis unreadable (PING exit 0: AUTH failed: WRONGPASS invalid username-password pair or user is disabled.); in-flight state UNKNOWN
+2026-12-22T01:42:37Z FATAL: R3: T Redis unreadable, in-flight state UNKNOWN; not opening, state old_frozen
+2026-12-22T01:42:37Z writer_check|recorded=old_frozen:20261222T014211Z-2514185|effective=old_frozen|catchup_session=false|frozen=false|scope_rows=0|writer_can_write=false
+2026-12-22T01:42:38Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.maintenance -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
+2026-12-22T01:42:38Z site pool: /root/drill/nginx/sites-available/pool.maintenance -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
+2026-12-22T01:42:50Z S-old data equals its sealed watermark
+2026-12-22T01:42:52Z N-old writer state: released (handover 20261222T014211Z-2514185)
+2026-12-22T01:42:52Z writer_check|recorded=released:20261222T014211Z-2514185|effective=released|catchup_session=false|frozen=false|scope_rows=0|writer_can_write=false
+2026-12-22T01:42:59Z N-old data equals its baseline newapi-sealed.txt
+2026-12-22T01:42:59Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.maintenance -> /root/drill/nginx/sites-available/fluxgate.pre-cutover (reloaded)
+2026-12-22T01:42:59Z site pool: /root/drill/nginx/sites-available/pool.maintenance -> /root/drill/nginx/sites-available/pool.pre-cutover (reloaded)
+2026-12-22T01:43:01Z handover state old_frozen -> old_writable (20261222T014211Z-2514185)
+2026-12-22T01:43:02Z N-old writer state: archived (handover 20261222T014211Z-2514185)
+2026-12-22T01:43:03Z handover 20261222T014211Z-2514185 archived to archive.20261222T014211Z-2514185
+2026-12-22T01:43:03Z rolled back to N-old + S-old (handover 20261222T014211Z-2514185; files in archive.20261222T014211Z-2514185)
+2026-12-22T01:43:05Z RESULT AV PASS interface version fluxgate-authstate/0: handover exit 1 at import, state old_frozen, T users 1 -> 1, import receipts written: 0; cutover_import_ro on N-old: users.password 'permission denied for table users', users.access_token 'permission denied for table users', users.setting 'permission denied for table users' (M2b), users.github_id 'permission denied for table users', two_fas.secret 'permission denied for table two_fas', cutover_source_auth_state rows 4
+2026-12-22T01:43:05Z RESULT R3o PASS same handover resumed with the right interface, T Redis with a wrong password at open: exit 1, state old_frozen, site maintenance, 'R3: T Redis unreadable'; import passed this time: 1; rollback exit 0, state old_writable

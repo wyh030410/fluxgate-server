@@ -1,0 +1,9 @@
+Error response from daemon: container 9104f7a3312de07857b30f26e662ca7695dc02e59c43dbb1336f0e6655d663cc is not running
+2026-12-22T01:28:44Z writer_check|unreadable
+Error response from daemon: container 9104f7a3312de07857b30f26e662ca7695dc02e59c43dbb1336f0e6655d663cc is not running
+2026-12-22T01:28:44Z N1: N-old catch-up scope not readable at start (nothing is writable without a catch-up session)
+2026-12-22T01:28:44Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.maintenance -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
+2026-12-22T01:28:44Z site pool: /root/drill/nginx/sites-available/pool.maintenance -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
+2026-12-22T01:28:48Z T took business writes since opening (t-writes-since-open.diff): reverse catch-up required
+Error response from daemon: container 9104f7a3312de07857b30f26e662ca7695dc02e59c43dbb1336f0e6655d663cc is not running
+2026-12-22T01:28:52Z ROLLBACK STOPPED (READ ERROR): N-old database unreadable (reverse interface check). State new_frozen, site in maintenance.

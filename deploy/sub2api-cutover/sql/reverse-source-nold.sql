@@ -1,7 +1,9 @@
 -- REVERSE-SOURCE-CONTRACT.md §1: N-old (new-api) side of the reverse catch-up and
 -- of the N3 verifier interface. Isolated drill only; in production the owner
 -- approves the schema, the roles and the PUBLIC changes first (README §9-18).
--- Run as N-old's database owner, then sql/cutover-n3-interface.sql.
+-- Run as N-old's database owner, then sql/cutover-n3-interface.sql. The owner of the
+-- database and of users, tokens and logs with CREATEROLE is enough; a superuser is
+-- not needed (security info d857e52; README §9-18). PostgreSQL 15 (N-old's version).
 --   cutover_ro.n_*          N-old's per-customer state (staging, owner only)
 --   cutover_ro.n3_*_src     staging for the shared N3 views (interface file)
 --   cutover_reverse_ro      the verifier's role: created and granted by the
@@ -19,7 +21,8 @@
 --                   expired_time, remain_quota, unlimited_quota, group, allow_ips
 --     logs   SELECT request_id;  INSERT the consume-log columns; no UPDATE
 --     rows   users: id in cutover_ro.reverse_scope_ids(); tokens and logs: user_id
---            in it. The set is empty unless N-old's handover_state is new_frozen,
+--            in it. The set is empty unless N-old's handover_state is new_frozen
+--            (release's catch-up session alive, QA N1),
 --            and holds only N-old users with role < 10 (never admin 10 or root
 --            100; new-api's root is role 100, id 1 is not assumed) that release
 --            mapped for that handover id (reverse_scope, by receipt) or that
@@ -46,8 +49,39 @@
 -- and superusers are not subject to RLS. In production this is an owner decision
 -- (README §9-18).
 create schema if not exists cutover_ro;
-create table if not exists cutover_ro.handover_state (
+-- QA N1 / coco (PR #45 round 4): the writer's scope and the freeze proof exist only
+-- while release's catch-up session is alive. Release (rollback.sh) holds the
+-- advisory lock (8095, 1) on N-old in a session of a superuser or of cutover_ro's
+-- owner for the catch-up and the verifier, and nothing else; the session ends with
+-- the rollback.sh process (also on SIGKILL: its stdin closes within a second), and
+-- with it the lock. The record of release's writer state is handover_state_rec;
+-- handover_state is a view that shows new_frozen only while that session holds the
+-- lock (new_frozen_inactive otherwise), so cutover_writer_handoff.frozen (interface
+-- file, unchanged) and reverse_scope_ids() are true or non-empty only then. Anyone
+-- can check it from the database alone (cutover.sh writer-check).
+create table if not exists cutover_ro.handover_state_rec (
   source_instance text primary key, state text not null, handover_id text not null, at timestamptz not null default now());
+do $$ begin
+  -- earlier versions kept the record in a table named handover_state: move it
+  if exists (select 1 from pg_class c where c.oid = to_regclass('cutover_ro.handover_state') and c.relkind = 'r') then
+    insert into cutover_ro.handover_state_rec(source_instance, state, handover_id, at)
+      select source_instance, state, handover_id, at from cutover_ro.handover_state on conflict (source_instance) do nothing;
+    drop table cutover_ro.handover_state cascade;   -- its dependent views are recreated below and by the interface file
+  end if;
+end $$;
+create or replace function cutover_ro.catchup_active() returns boolean
+  language sql stable set search_path = pg_catalog, pg_temp as $f$
+  select exists (
+    select 1 from pg_locks l join pg_stat_activity a on a.pid = l.pid join pg_roles r on r.rolname = a.usename
+     where l.locktype = 'advisory' and l.classid = 8095 and l.objid = 1 and l.objsubid = 2 and l.granted
+       and l.database = (select d.oid from pg_database d where d.datname = current_database())
+       and (r.rolsuper or r.oid = (select n.nspowner from pg_namespace n where n.nspname = 'cutover_ro')))
+$f$;
+create or replace view cutover_ro.handover_state as
+select r.source_instance,
+       case when r.state = 'new_frozen' and not cutover_ro.catchup_active() then 'new_frozen_inactive' else r.state end as state,
+       r.handover_id, r.at
+  from cutover_ro.handover_state_rec r;
 create table if not exists cutover_ro.reverse_scope (
   handover_id text not null, t_user_id bigint not null, n_user_id bigint,
   primary key (handover_id, t_user_id));
@@ -104,6 +138,43 @@ do $$ begin
   end if;
 end $$;
 alter role cutover_reverse_definer nologin;
+-- H1b (security, d857e52): the row policies exclude every member of the writer and of
+-- the definer, and the two roles are normalised: no superuser, no BYPASSRLS, no
+-- INHERIT, no role creation, no replication. Neither may have members or belong to
+-- another role; the file stops here otherwise (remove the membership first; release
+-- does not revoke other roles' memberships on its own).
+-- Superuser, BYPASSRLS and replication can only be changed by a superuser (PostgreSQL
+-- 15); a non-superuser runner checks them and stops if one is set.
+alter role cutover_reverse_writer noinherit nocreatedb nocreaterole;
+alter role cutover_reverse_definer noinherit nocreatedb nocreaterole;
+alter role cutover_reverse_ro noinherit nocreatedb nocreaterole;
+do $$
+declare m text; su boolean := (select rolsuper from pg_roles where rolname = current_user);
+begin
+  if su then
+    alter role cutover_reverse_writer nosuperuser nobypassrls noreplication;
+    alter role cutover_reverse_definer nosuperuser nobypassrls noreplication;
+    alter role cutover_reverse_ro nosuperuser nobypassrls noreplication;
+  else
+    select string_agg(rolname, ', ') into m from pg_roles
+     where rolname in ('cutover_reverse_writer', 'cutover_reverse_definer', 'cutover_reverse_ro')
+       and (rolsuper or rolbypassrls or rolreplication);
+    if m is not null then
+      raise exception 'H1b: % has SUPERUSER, BYPASSRLS or REPLICATION; a superuser must remove it first; nothing changed', m;
+    end if;
+    -- a leftover of an interrupted earlier run of this file (see the function owner below)
+    if exists (select 1 from pg_auth_members a where a.roleid = 'cutover_reverse_definer'::regrole and a.member = current_user::regrole) then
+      execute format('revoke cutover_reverse_definer from %I', current_user);
+    end if;
+  end if;
+  select string_agg(format('%s in %s', mr.rolname, gr.rolname), ', ' order by gr.rolname, mr.rolname) into m
+    from pg_auth_members a join pg_roles gr on gr.oid = a.roleid join pg_roles mr on mr.oid = a.member
+   where gr.rolname in ('cutover_reverse_writer', 'cutover_reverse_definer')
+      or mr.rolname in ('cutover_reverse_writer', 'cutover_reverse_definer');
+  if m is not null then
+    raise exception 'H1b: the writer and the definer must have no members and belong to no role (found: %); nothing changed', m;
+  end if;
+end $$;
 -- start from nothing (earlier versions granted table-wide rights)
 revoke all on all tables in schema cutover_ro from cutover_reverse_ro, cutover_reverse_writer, cutover_reverse_definer;
 revoke all on schema cutover_ro from cutover_reverse_writer, cutover_reverse_definer;
@@ -133,6 +204,17 @@ grant select, insert on cutover_ro.reverse_registered to cutover_reverse_definer
 -- (mapped by receipt, or created by register_t_user for this handover id), never
 -- role >= 10 (admin 10, root 100). Empty in any other state, so a finished
 -- or archived handover gives the writer nothing (coco/gateway (b)).
+-- The functions belong to the definer. A non-superuser runner (N-old's database and
+-- table owner with CREATEROLE, security info d857e52) may only give an object to a
+-- role it is a member of, and the definer needs CREATE on cutover_ro to own a
+-- function there: both are granted for the next statements only and revoked again
+-- right after the function grants, so the definer ends with no member and no CREATE.
+do $$ begin
+  if not (select rolsuper from pg_roles where rolname = current_user) then
+    execute format('grant cutover_reverse_definer to %I', current_user);
+  end if;
+end $$;
+grant create on schema cutover_ro to cutover_reverse_definer;
 create or replace function cutover_ro.reverse_scope_ids() returns setof bigint
   language sql stable security definer set search_path = pg_catalog, pg_temp as $f$
   select u.id::bigint from public.users u
@@ -188,9 +270,21 @@ revoke all on function cutover_ro.reverse_scope_ids() from public;
 revoke all on function cutover_ro.register_t_user(text, bigint, text, text, text, integer, text, bigint, bigint) from public;
 grant execute on function cutover_ro.reverse_scope_ids() to cutover_reverse_writer;
 grant execute on function cutover_ro.register_t_user(text, bigint, text, text, text, integer, text, bigint, bigint) to cutover_reverse_writer;
+-- only now (the function ACLs above are changed as a member of the owner; as a
+-- non-member they would be silently skipped)
+revoke create on schema cutover_ro from cutover_reverse_definer;
+do $$ begin
+  if exists (select 1 from pg_auth_members a where a.roleid = 'cutover_reverse_definer'::regrole and a.member = current_user::regrole) then
+    execute format('revoke cutover_reverse_definer from %I', current_user);
+  end if;
+end $$;
 
--- Row-level security on the three tables the writer touches. Every role other than
--- the writer and the definer keeps all rows (fluxgate_cutover_others).
+-- Row-level security on the three tables the writer touches. Every role that is not
+-- a member of the writer or of the definer keeps all rows (fluxgate_cutover_others).
+-- H1b: "member", not "named": a role granted the writer (INHERIT or SET ROLE) gets
+-- the writer's policies only, never the others' policy (pg_has_role MEMBER counts
+-- direct and indirect membership). Superusers, BYPASSRLS roles and the table owner
+-- are not subject to RLS at all (M3b: see README §9-18 for backups).
 alter table users enable row level security;
 alter table tokens enable row level security;
 alter table logs enable row level security;
@@ -204,8 +298,8 @@ drop policy if exists fluxgate_cutover_writer on tokens;
 drop policy if exists fluxgate_cutover_others on logs;
 drop policy if exists fluxgate_cutover_writer on logs;
 create policy fluxgate_cutover_others on users
-  using (current_user not in ('cutover_reverse_writer', 'cutover_reverse_definer'))
-  with check (current_user not in ('cutover_reverse_writer', 'cutover_reverse_definer'));
+  using (not pg_has_role(current_user, 'cutover_reverse_writer', 'MEMBER') and not pg_has_role(current_user, 'cutover_reverse_definer', 'MEMBER'))
+  with check (not pg_has_role(current_user, 'cutover_reverse_writer', 'MEMBER') and not pg_has_role(current_user, 'cutover_reverse_definer', 'MEMBER'));
 create policy fluxgate_cutover_writer_select on users for select to cutover_reverse_writer
   using (id::bigint in (select cutover_ro.reverse_scope_ids()));
 create policy fluxgate_cutover_writer_update on users for update to cutover_reverse_writer
@@ -213,13 +307,13 @@ create policy fluxgate_cutover_writer_update on users for update to cutover_reve
 create policy fluxgate_cutover_definer_select on users for select to cutover_reverse_definer using (true);
 create policy fluxgate_cutover_definer_insert on users for insert to cutover_reverse_definer with check (role < 10);
 create policy fluxgate_cutover_others on tokens
-  using (current_user not in ('cutover_reverse_writer', 'cutover_reverse_definer'))
-  with check (current_user not in ('cutover_reverse_writer', 'cutover_reverse_definer'));
+  using (not pg_has_role(current_user, 'cutover_reverse_writer', 'MEMBER') and not pg_has_role(current_user, 'cutover_reverse_definer', 'MEMBER'))
+  with check (not pg_has_role(current_user, 'cutover_reverse_writer', 'MEMBER') and not pg_has_role(current_user, 'cutover_reverse_definer', 'MEMBER'));
 create policy fluxgate_cutover_writer on tokens to cutover_reverse_writer
   using (user_id::bigint in (select cutover_ro.reverse_scope_ids())) with check (user_id::bigint in (select cutover_ro.reverse_scope_ids()));
 create policy fluxgate_cutover_others on logs
-  using (current_user not in ('cutover_reverse_writer', 'cutover_reverse_definer'))
-  with check (current_user not in ('cutover_reverse_writer', 'cutover_reverse_definer'));
+  using (not pg_has_role(current_user, 'cutover_reverse_writer', 'MEMBER') and not pg_has_role(current_user, 'cutover_reverse_definer', 'MEMBER'))
+  with check (not pg_has_role(current_user, 'cutover_reverse_writer', 'MEMBER') and not pg_has_role(current_user, 'cutover_reverse_definer', 'MEMBER'));
 create policy fluxgate_cutover_writer on logs to cutover_reverse_writer
   using (user_id::bigint in (select cutover_ro.reverse_scope_ids())) with check (user_id::bigint in (select cutover_ro.reverse_scope_ids()));
 
@@ -228,24 +322,37 @@ do $$ begin
   execute format('grant temporary on database %I to cutover_reverse_writer', current_database());
 end $$;
 -- PUBLIC (QA M3, PR #45): CONNECT on the database, USAGE on schema public and
--- EXECUTE on functions are left as they are, so no application, monitoring or
--- backup role loses access. Only TEMPORARY and CREATE on the database and CREATE on
--- schema public are revoked from PUBLIC, and only after every existing login role
--- (other than the cutover roles) that has them today got them explicitly. The block
--- then compares each such role's CONNECT, TEMPORARY, CREATE, schema USAGE and schema
--- CREATE before and after and aborts (nothing changed) if any role lost one.
+-- EXECUTE on functions are left as they are. Only TEMPORARY and CREATE on the
+-- database and CREATE on schema public are revoked from PUBLIC, and only after every
+-- existing role that has them today got them explicitly: every non-superuser role,
+-- login roles and NOLOGIN group roles alike (a group is what SET ROLE reaches), other
+-- than pg_* and the five cutover roles release manages by name (QA N5: other cutover_*
+-- roles, e.g. gateway's, are included). The block then compares each such role's
+-- effective CONNECT, TEMPORARY, CREATE, schema USAGE and schema CREATE (inherited
+-- membership included) before and after, and raises if any lost one. The apply
+-- output (public_acl_*, other_login_roles, other_group_roles) is the snapshot; the
+-- caller writes it to a temporary file and renames it (atomic, README §9-18).
+-- M3b (security d857e52):
+--   - The raise undoes the PUBLIC block only. This file is not one transaction:
+--     what ran before the block (schema, roles, grants, functions, row-level security)
+--     stays applied; fix the cause and re-run the file (it is re-runnable).
+--   - Row-level security (above) is a separate matter: a role that is not the table
+--     owner, not a superuser and has no BYPASSRLS gets an error from a plain pg_dump
+--     of users, tokens or logs; it needs pg_dump --enable-row-security (README §9-18).
 select 'public_acl_before|database|' || coalesce(datacl::text, 'NULL (built-in default: PUBLIC CONNECT, TEMPORARY)') from pg_database where datname = current_database();
 select 'public_acl_before|schema public|' || coalesce(nspacl::text, 'NULL') from pg_namespace where nspname = 'public';
 select 'other_login_roles|' || coalesce(string_agg(rolname, ',' order by rolname), '-') from pg_roles
- where rolcanlogin and not rolsuper and rolname not like 'cutover\_%' and rolname <> current_user;
+ where rolcanlogin and not rolsuper and rolname !~ '^pg_' and rolname not in ('cutover_reverse_ro', 'cutover_reverse_writer', 'cutover_reverse_definer', 'cutover_catchup_ro', 'cutover_import_ro') and rolname <> current_user;
+select 'other_group_roles|' || coalesce(string_agg(rolname, ',' order by rolname), '-') from pg_roles
+ where not rolcanlogin and not rolsuper and rolname !~ '^pg_' and rolname not in ('cutover_reverse_ro', 'cutover_reverse_writer', 'cutover_reverse_definer', 'cutover_catchup_ro', 'cutover_import_ro');
 do $$
 declare r record; db text := current_database(); before text; after text; lost text := '';
 begin
   select string_agg(rolname || ':' || has_database_privilege(oid, db, 'CONNECT') || has_database_privilege(oid, db, 'TEMPORARY')
                     || has_database_privilege(oid, db, 'CREATE') || has_schema_privilege(oid, 'public', 'USAGE')
                     || has_schema_privilege(oid, 'public', 'CREATE'), ',' order by rolname) into before
-    from pg_roles where rolcanlogin and not rolsuper and rolname not like 'cutover\_%';
-  for r in select oid, rolname from pg_roles where rolcanlogin and not rolsuper and rolname not like 'cutover\_%' loop
+    from pg_roles where not rolsuper and rolname !~ '^pg_' and rolname not in ('cutover_reverse_ro', 'cutover_reverse_writer', 'cutover_reverse_definer', 'cutover_catchup_ro', 'cutover_import_ro');
+  for r in select oid, rolname from pg_roles where not rolsuper and rolname !~ '^pg_' and rolname not in ('cutover_reverse_ro', 'cutover_reverse_writer', 'cutover_reverse_definer', 'cutover_catchup_ro', 'cutover_import_ro') loop
     if has_database_privilege(r.oid, db, 'TEMPORARY') then execute format('grant temporary on database %I to %I', db, r.rolname); end if;
     if has_database_privilege(r.oid, db, 'CREATE') then execute format('grant create on database %I to %I', db, r.rolname); end if;
     if has_schema_privilege(r.oid, 'public', 'CREATE') then execute format('grant create on schema public to %I', r.rolname); end if;
@@ -255,7 +362,7 @@ begin
   select string_agg(rolname || ':' || has_database_privilege(oid, db, 'CONNECT') || has_database_privilege(oid, db, 'TEMPORARY')
                     || has_database_privilege(oid, db, 'CREATE') || has_schema_privilege(oid, 'public', 'USAGE')
                     || has_schema_privilege(oid, 'public', 'CREATE'), ',' order by rolname) into after
-    from pg_roles where rolcanlogin and not rolsuper and rolname not like 'cutover\_%';
+    from pg_roles where not rolsuper and rolname !~ '^pg_' and rolname not in ('cutover_reverse_ro', 'cutover_reverse_writer', 'cutover_reverse_definer', 'cutover_catchup_ro', 'cutover_import_ro');
   if coalesce(before, '') <> coalesce(after, '') then
     raise exception 'M3: the PUBLIC lockdown would change the access of existing login roles (before %, after %); nothing changed', before, after;
   end if;

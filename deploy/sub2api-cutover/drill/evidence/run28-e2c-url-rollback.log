@@ -1,0 +1,5 @@
+2026-12-22T01:29:20Z writer_check|recorded=new_frozen:20261222T012108Z-2385477|effective=new_frozen_inactive|catchup_session=false|frozen=false|scope_rows=4|writer_can_write=false
+2026-12-22T01:29:20Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.maintenance -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
+2026-12-22T01:29:20Z site pool: /root/drill/nginx/sites-available/pool.maintenance -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
+2026-12-22T01:29:23Z T took business writes since opening (t-writes-since-open.diff): reverse catch-up required
+2026-12-22T01:29:23Z ROLLBACK REFUSED: reverse DSN CUTOVER_SOURCE_DSN is not of the form postgres://user:password@host[:port]/db[?params] (category dsn_invalid; no tool or verifier started; value not logged). State new_frozen, site in maintenance.

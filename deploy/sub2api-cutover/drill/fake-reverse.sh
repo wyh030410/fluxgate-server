@@ -42,6 +42,8 @@
 #       drill passes the owner only to show release's own checks catch the two
 #       forbidden writes even without the grants)
 #   FAKE_REVERSE_UNDECLARE=field    leave one field out of `capabilities`
+#   FAKE_REVERSE_PAUSE=seconds      sleep at the start of catch-up (drill N1 kills
+#       rollback.sh while release's catch-up session is open)
 #   NEWAPI_DB                       N-old database name (default new-api; the drill
 #                                   points it at a scratch copy for counterexamples)
 #   fake-reverse.sh capabilities | catch-up --state <dir>
@@ -52,6 +54,7 @@ if [ "${1:-}" = capabilities ]; then
 fi
 [ "${1:-}" = catch-up ] && [ "${2:-}" = --state ] && [ -d "${3:-}" ] || { echo "usage: $0 capabilities | catch-up --state DIR"; exit 2; }
 state=$3
+[ -n "${FAKE_REVERSE_PAUSE:-}" ] && sleep "$FAKE_REVERSE_PAUSE"
 hid=${REVERSE_HANDOVER_ID:-}
 printf '%s' "$hid" | grep -qE '^[0-9A-Za-z-]+$' || { echo "refused: REVERSE_HANDOVER_ID missing or malformed"; exit 3; }
 : "${DOCKER:=docker}" "${NEWAPI_PG:?}" "${T_PG:?}" "${NEWAPI_DB:=new-api}"

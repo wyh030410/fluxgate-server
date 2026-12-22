@@ -5,7 +5,7 @@
 2026-12-21T19:06:58Z RESULT RO PASS  fgcut95-newapi-pg: cutover_import_ro after SET default_transaction_read_only=off -> 'ERROR:  permission denied for table users'; BEGIN READ WRITE -> 'ERROR:  permission denied for table users'; SELECT users -> 3 rows; owner with only the session default after SET ...=off -> 'UPDATE 0'; fgcut95-sub2api-pg: cutover_import_ro after SET default_transaction_read_only=off -> 'ERROR:  permission denied for table users'; BEGIN READ WRITE -> 'ERROR:  permission denied for table users'; SELECT users -> 1 rows; owner with only the session default after SET ...=off -> 'UPDATE 0'; reverse views and SELECT-only roles on T and N-old: ok; the handover's import below reads both sources as cutover_import_ro
 2026-12-21T19:07:06Z RESULT PRIV PASS catalog assertions (has_*_privilege, PUBLIC included): T 0 of 37, N-old 0 of 72 mismatches; TEMP came from the database default ('NULL (built-in default: PUBLIC CONNECT, TEMPORARY)') and is revoked from PUBLIC: ro on N-old 'SET ERROR:  permission denied to create temporary tables in database "new-api" LINE 1: create temp table x(i int)                           ', ro on T 'SET ERROR:  permission denied to create temporary tables in database "sub2api" LINE 1: create temp table x(i int)                           ', catch-up reader 'SET ERROR:  permission denied to create temporary tables in database "sub2api" LINE 1: create temp table x(i int)                           '; writer UPDATE users.role 'ERROR:  permission denied for table users', UPDATE users.quota 'UPDATE 0', SELECT users.password 'ERROR:  permission denied for table users', DELETE tokens 'ERROR:  permission denied for table tokens'; ro SELECT public.users 'ERROR:  permission denied for schema public LINE 1: select count(*) from public.users                              ^'; ro reads cutover_n3_keys: '0' rows; ro CREATE in cutover_ro 'SET ERROR:  permission denied for schema cutover_ro LINE 1: create table cutover_ro.x(i int)                      ^'
 2026-12-21T19:07:12Z G4: T isolated (8080/tcp -> 127.0.0.1:18090)
-2026-12-21T19:07:12Z RESULT G4 PASS  T ports: 8080/tcp -> 127.0.0.1:18090 ; listening: 127.0.0.1:18090 ; bridge container -> 172.17.0.1:18090 CLOSED; N-old network (fgcut95_default) -> T app / T db CLOSED/CLOSED/; host non-loopback <drill-host-ip>:18090 -> 000; enabled nginx references to :18090: 0; t_isolated ok
+2026-12-21T19:07:12Z RESULT G4 PASS  T ports: 8080/tcp -> 127.0.0.1:18090 ; listening: 127.0.0.1:18090 ; bridge container -> <drill-ip>:18090 CLOSED; N-old network (fgcut95_default) -> T app / T db CLOSED/CLOSED/; host non-loopback <drill-host-ip>:18090 -> 000; enabled nginx references to :18090: 0; t_isolated ok
 2026-12-21T19:07:20Z T .env T_POSTGRES_PASSWORD length=64
 2026-12-21T19:07:20Z T .env T_REDIS_PASSWORD length=64
 2026-12-21T19:07:20Z T .env T_JWT_SECRET length=64
@@ -71,28 +71,28 @@
 2026-12-21T19:10:55Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.maintenance -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
 2026-12-21T19:10:55Z site pool: /root/drill/nginx/sites-available/pool.maintenance -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
 2026-12-21T19:10:58Z T took business writes since opening (t-writes-since-open.diff): reverse catch-up required
-2026-12-21T19:11:02Z reverse catch-up: /mnt/f/workbench/fluxgate-release-cutover/deploy/sub2api-cutover/drill/fake-reverse.sh (coverage declared for 21 fields)
+2026-12-21T19:11:02Z reverse catch-up: <repo>/deploy/sub2api-cutover/drill/fake-reverse.sh (coverage declared for 21 fields)
 2026-12-21T19:11:05Z ROLLBACK STOPPED (RECONCILE DIFFERENCE): per-user reconciliation after the reverse catch-up: n:3 keys; (reverse-reconcile.diff). State new_frozen, site in maintenance.
 2026-12-21T19:11:08Z RESULT E2a PASS rollback exit 4 (4 = reconcile difference), state new_frozen; reconcile fields: n:3 keys;; gateway verifier (reconcile, SELECT-only DSNs) exit 1 with 1 'field=quota reason=permission_expanded' line(s): account=n:3 field=quota reason=permission_expanded;
 2026-12-21T19:11:09Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.maintenance -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
 2026-12-21T19:11:09Z site pool: /root/drill/nginx/sites-available/pool.maintenance -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
 2026-12-21T19:11:12Z T took business writes since opening (t-writes-since-open.diff): reverse catch-up required
-2026-12-21T19:11:13Z reverse catch-up: /mnt/f/workbench/fluxgate-release-cutover/deploy/sub2api-cutover/drill/fake-reverse.sh (coverage declared for 21 fields)
+2026-12-21T19:11:13Z reverse catch-up: <repo>/deploy/sub2api-cutover/drill/fake-reverse.sh (coverage declared for 21 fields)
 2026-12-21T19:11:16Z ROLLBACK STOPPED (RECONCILE DIFFERENCE): per-user reconciliation after the reverse catch-up: n:1 keys; (reverse-reconcile.diff). State new_frozen, site in maintenance.
 2026-12-21T19:11:20Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.maintenance -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
 2026-12-21T19:11:20Z site pool: /root/drill/nginx/sites-available/pool.maintenance -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
 2026-12-21T19:11:23Z T took business writes since opening (t-writes-since-open.diff): reverse catch-up required
-2026-12-21T19:11:25Z reverse catch-up: /mnt/f/workbench/fluxgate-release-cutover/deploy/sub2api-cutover/drill/fake-reverse.sh (coverage declared for 21 fields)
+2026-12-21T19:11:25Z reverse catch-up: <repo>/deploy/sub2api-cutover/drill/fake-reverse.sh (coverage declared for 21 fields)
 2026-12-21T19:11:28Z ROLLBACK STOPPED (RECONCILE DIFFERENCE): per-user reconciliation after the reverse catch-up: t:6 missing_in_nold; (reverse-reconcile.diff). State new_frozen, site in maintenance.
 2026-12-21T19:11:31Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.maintenance -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
 2026-12-21T19:11:31Z site pool: /root/drill/nginx/sites-available/pool.maintenance -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
 2026-12-21T19:11:33Z T took business writes since opening (t-writes-since-open.diff): reverse catch-up required
-2026-12-21T19:11:35Z reverse catch-up: /mnt/f/workbench/fluxgate-release-cutover/deploy/sub2api-cutover/drill/fake-reverse.sh (coverage declared for 21 fields)
+2026-12-21T19:11:35Z reverse catch-up: <repo>/deploy/sub2api-cutover/drill/fake-reverse.sh (coverage declared for 21 fields)
 2026-12-21T19:11:39Z ROLLBACK STOPPED (RECONCILE DIFFERENCE): per-user reconciliation after the reverse catch-up: n:3 keys; (reverse-reconcile.diff). State new_frozen, site in maintenance.
 2026-12-21T19:11:44Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.maintenance -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
 2026-12-21T19:11:44Z site pool: /root/drill/nginx/sites-available/pool.maintenance -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
 2026-12-21T19:11:47Z T took business writes since opening (t-writes-since-open.diff): reverse catch-up required
-2026-12-21T19:11:50Z reverse catch-up: /mnt/f/workbench/fluxgate-release-cutover/deploy/sub2api-cutover/drill/fake-reverse.sh (coverage declared for 21 fields)
+2026-12-21T19:11:50Z reverse catch-up: <repo>/deploy/sub2api-cutover/drill/fake-reverse.sh (coverage declared for 21 fields)
 2026-12-21T19:11:52Z ROLLBACK STOPPED (RECONCILE DIFFERENCE): per-user reconciliation after the reverse catch-up: n:1 keys; (reverse-reconcile.diff). State new_frozen, site in maintenance.
 2026-12-21T19:11:55Z RESULT E2q PASS  missing-key: rollback exit 4, new_frozen, fields 'n:1 keys' | verifier (log only) exit 1 'account=n:1 field=key reason=missing;'; missing-user: rollback exit 4, new_frozen, fields 't:6 missing_in_nold' | verifier (log only) exit 1 'account=t:6 field=user reason=missing;'; quota-lower: rollback exit 4, new_frozen, fields 'n:3 keys' | verifier (log only) exit 0 'reconcile_differences=0;'; extra-key: rollback exit 4, new_frozen, fields 'n:1 keys' | verifier (log only) exit 0 'reconcile_differences=0;';
 2026-12-21T19:11:57Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.maintenance -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
@@ -106,24 +106,24 @@
 2026-12-21T19:12:07Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.maintenance -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
 2026-12-21T19:12:07Z site pool: /root/drill/nginx/sites-available/pool.maintenance -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
 2026-12-21T19:12:09Z T took business writes since opening (t-writes-since-open.diff): reverse catch-up required
-2026-12-21T19:12:11Z reverse catch-up: /mnt/f/workbench/fluxgate-release-cutover/deploy/sub2api-cutover/drill/fake-reverse.sh (coverage declared for 21 fields)
+2026-12-21T19:12:11Z reverse catch-up: <repo>/deploy/sub2api-cutover/drill/fake-reverse.sh (coverage declared for 21 fields)
 2026-12-21T19:12:17Z ROLLBACK STOPPED (VERIFIER FAILED): verifier exit 1, output classified as a read or database error (no difference line): cutover replay failed: pq: password authentication failed for user "cutover_reverse_ro"; (reverse-verifier.out). State new_frozen, site in maintenance.
 2026-12-21T19:12:21Z RESULT E2b PASS wrong source password: rollback exit 6 (6 = verifier failed), state new_frozen ('ROLLBACK STOPPED (VERIFIER FAILED): verifier exit 1, output classified as a read or database error (no difference line): cutover replay failed: pq: password authentication failed for user "cutover_reverse_ro"; '); SELECT on the target's cutover_n3_users revoked: verifier exit 1 ('permission denied for view cutover_n3_users'), grant restored; state new_frozen
 2026-12-21T19:12:24Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.maintenance -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
 2026-12-21T19:12:24Z site pool: /root/drill/nginx/sites-available/pool.maintenance -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
 2026-12-21T19:12:27Z T took business writes since opening (t-writes-since-open.diff): reverse catch-up required
-2026-12-21T19:12:28Z reverse catch-up: /mnt/f/workbench/fluxgate-release-cutover/deploy/sub2api-cutover/drill/fake-reverse.sh (coverage declared for 21 fields)
+2026-12-21T19:12:28Z reverse catch-up: <repo>/deploy/sub2api-cutover/drill/fake-reverse.sh (coverage declared for 21 fields)
 2026-12-21T19:12:32Z ROLLBACK STOPPED (VERIFIER FAILED): verifier exit 1, output classified as a read or database error (no difference line): cutover replay failed: parse "postgres://***@sub2api-t-postgres:notaport/sub2api": invalid port ":notaport" after host; (reverse-verifier.out). State new_frozen, site in maintenance.
 2026-12-21T19:12:35Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.maintenance -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
 2026-12-21T19:12:35Z site pool: /root/drill/nginx/sites-available/pool.maintenance -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
 2026-12-21T19:12:38Z T took business writes since opening (t-writes-since-open.diff): reverse catch-up required
-2026-12-21T19:12:40Z reverse catch-up: /mnt/f/workbench/fluxgate-release-cutover/deploy/sub2api-cutover/drill/fake-reverse.sh (coverage declared for 21 fields)
+2026-12-21T19:12:40Z reverse catch-up: <repo>/deploy/sub2api-cutover/drill/fake-reverse.sh (coverage declared for 21 fields)
 2026-12-21T19:12:46Z ROLLBACK STOPPED (VERIFIER FAILED): verifier exit 1, output classified as a read or database error (no difference line): cutover replay failed: missing "=" after "cutover_reverse_ro:***@sub2api-t-postgres/sub2api" in connection info string"; (reverse-verifier.out). State new_frozen, site in maintenance.
 2026-12-21T19:12:46Z RESULT E2c PASS  url: raw verifier output contains the password 1 time(s); rollback exit 6, files under STATE_DIR and evidence containing it: 0, logged as 'VERIFIER FAILED): verifier exit 1, output classified as a read or database error '; scheme-less: raw verifier output contains the password 1 time(s); rollback exit 6, files under STATE_DIR and evidence containing it: 0, logged as 'VERIFIER FAILED): verifier exit 1, output classified as a read or database error '; state new_frozen
 2026-12-21T19:12:55Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.maintenance -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
 2026-12-21T19:12:55Z site pool: /root/drill/nginx/sites-available/pool.maintenance -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
 2026-12-21T19:12:58Z T took business writes since opening (t-writes-since-open.diff): reverse catch-up required
-2026-12-21T19:13:00Z reverse catch-up: /mnt/f/workbench/fluxgate-release-cutover/deploy/sub2api-cutover/drill/fake-reverse.sh (coverage declared for 21 fields)
+2026-12-21T19:13:00Z reverse catch-up: <repo>/deploy/sub2api-cutover/drill/fake-reverse.sh (coverage declared for 21 fields)
 2026-12-21T19:13:07Z per-user reconciliation OK: 4 customers (balance, status, enabled keys of every format with expiry, quota, group and IP allow-list, password, charges); T-only fields unchanged since opening; N-old-only fields untouched; verifier: reconcile_differences=0
 2026-12-21T19:13:16Z S-old data equals its sealed watermark
 2026-12-21T19:13:23Z N-old data equals its baseline newapi-caughtup.txt

@@ -2,7 +2,7 @@
 2026-12-21T16:12:48Z RESULT B PASS stop is not a flush (attempt 1): logs charged 6000 quota, users.used_quota moved only 0 (lost 6000)
 2026-12-21T16:12:55Z RESULT P PASS preflight with no pins and open gates: exit 1
 2026-12-21T16:13:01Z G4: T isolated (8080/tcp -> 127.0.0.1:18090)
-2026-12-21T16:13:01Z RESULT G4 PASS  T ports: 8080/tcp -> 127.0.0.1:18090 ; listening: 127.0.0.1:18090 ; bridge container -> 172.17.0.1:18090 CLOSED; N-old network (fgcut95_default) -> T app / T db CLOSED/CLOSED/; host non-loopback 172.29.112.137:18090 -> 000; enabled nginx references to :18090: 0; t_isolated ok
+2026-12-21T16:13:01Z RESULT G4 PASS  T ports: 8080/tcp -> 127.0.0.1:18090 ; listening: 127.0.0.1:18090 ; bridge container -> <drill-ip>:18090 CLOSED; N-old network (fgcut95_default) -> T app / T db CLOSED/CLOSED/; host non-loopback <drill-ip>:18090 -> 000; enabled nginx references to :18090: 0; t_isolated ok
 2026-12-21T16:13:09Z T .env T_POSTGRES_PASSWORD length=64
 2026-12-21T16:13:09Z T .env T_REDIS_PASSWORD length=64
 2026-12-21T16:13:09Z T .env T_JWT_SECRET length=64

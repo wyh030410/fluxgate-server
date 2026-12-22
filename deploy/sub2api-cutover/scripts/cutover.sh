@@ -13,6 +13,9 @@
 #   cutover.sh handover   all remaining phases in order; resumes after a kill;
 #                         exits 2 ("already done") once new_writable
 #   cutover.sh status     handover state, record and completed phases
+#   cutover.sh writer-check  N-old's catch-up writer from the database alone (QA N1):
+#                         one writer_check| line; exit 1 if the writer could write or
+#                         frozen is true, 5 if N-old is unreadable. Read-only.
 set -Eeuo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
@@ -34,6 +37,15 @@ p_preflight() {
   # reverse.done ...) must never be reused. Only this phase's own marker may exist.
   lo=$(handover_leftovers | grep -vx 'phase.preflight.done' | tr '\n' ' ' || true)
   [ -z "$lo" ] || die "R2: files of an earlier handover are still in $STATE_DIR ($lo); run rollback.sh to archive them first"
+  # QA N1 / coco: before a new handover N-old has no catch-up scope, no session and
+  # no freeze proof. Stale scope rows go; a writer state left by an earlier handover
+  # (no live record any more) is archived; then the database must say so.
+  nold_scope_clear || die "N1: N-old catch-up scope could not be cleared"
+  rec=$(newapi_sql -c "select coalesce((select state from cutover_ro.handover_state_rec where source_instance = 'fluxgate-sub2api-t'), '-') where to_regclass('cutover_ro.handover_state_rec') is not null" </dev/null) \
+    || die "N1: N-old writer state unreadable"
+  case "${rec:--}" in -|archived) ;; *) log "N1: N-old writer state '$rec' left by an earlier handover; archiving it"; nold_writer_state archived "preflight-$(date -u +%Y%m%dT%H%M%SZ)" || die "N1: N-old writer state could not be archived" ;; esac
+  wcl=$(writer_check) || die "N1: N-old shows a writable catch-up scope or frozen=true ($wcl)"
+  log "$wcl"
   # First handover in this STATE_DIR: write the state explicitly (L3).
   [ -e "$HSTATE" ] || { printf 'old_writable\n' > "$HSTATE.tmp" && mv -f "$HSTATE.tmp" "$HSTATE"; log "handover state initialised: old_writable"; }
   . "$PINS"
@@ -200,6 +212,8 @@ p_open() {
   done_ open
 }
 
+# writer-check is read-only and must also work while a rollback holds the lock
+if [ "$phase" = writer-check ]; then rc=0; writer_check || rc=$?; exit $rc; fi
 take_lock
 [ "$phase" = status ] || state_sane || die "handover state is not trustworthy (L3); refusing"
 # Done = T is the writer AND the sites point to it. new_writable without
