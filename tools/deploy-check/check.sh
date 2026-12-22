@@ -232,7 +232,11 @@ grep -q '倍率 1，' "$ROOT/deploy/sub2api/PLAN.md" && bad "PLAN: the productio
 # step 1 split: the worker's admin-config.sh only uses the admin API with the owner's key file,
 # never accepts the commitment, never manages keys, never writes the database
 AC="$ROOT/deploy/sub2api/ops/admin-config.sh"
-grep -Eq 'compliance/accept|admin-api-key|psql|docker' "$AC" && bad "admin-config.sh: must not accept the commitment, manage admin keys or touch the database"
+grep -Eiq 'admin-api-key|psql|docker' "$AC" && bad "admin-config.sh: must not manage admin keys or touch the database"
+# no ops script may call the accept endpoint (case-insensitive; ops/test only names it as the
+# forbidden pattern it checks for)
+acc=$(grep -rliE 'compliance/+accept' "$ROOT/deploy/sub2api/ops" --exclude-dir=test || true)
+[ -z "$acc" ] || bad "ops scripts must never call the compliance accept endpoint: $acc"
 [ "$(grep -o 'api [A-Z]* /api/v1/admin/compliance[^ "]*' "$AC")" = "api GET /api/v1/admin/compliance" ] || bad "admin-config.sh: the only compliance call is the GET status check"
 grep -Eq 'POST /api/v1/admin/accounts|DELETE ' "$AC" && bad "admin-config.sh: must not create or delete accounts or delete anything"
 grep -q 'x-api-key: %s.*head -1 "\$KEYF"' "$AC" && grep -q -- '-K -' "$AC" || bad "admin-config.sh: the key must go through a curl config on stdin"

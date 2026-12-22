@@ -65,18 +65,19 @@ sudo rm -f /etc/nginx/sites-enabled/fluxgate-admin-tunnel /etc/nginx/conf.d/flux
 worker（在主机上，只用 curl 和 jq，不编译）：
 6. 填好业主定的倍率：`ops/owner-decisions.env` 的 `GROUP_RATE_MULTIPLIER` 由业主的决定经评审提交，部署目录里是这个提交的版本。
 7. **（有闸门）复制代理凭据：只有 coco 确认业主批准的上线确认单上有“worker 从 S-old 库复制代理凭据”这一行，才运行；在那之前谁都不读这份凭据，只读也不行。** `sudo bash ops/sold-proxy-copy.sh --sheet-approved`：在 S-old 的 postgres 容器里做一次 SELECT，把代理写进 `/root/fluxgate-proxy.json`（0600），不打印任何值。业主已在第 5 项建了条目时不运行。
-8. `sudo bash ops/admin-config.sh plan` 核对，然后 `sudo bash ops/admin-config.sh apply`（第一遍）：设置 PLAN §14 的全部设置项（第 1–5、9、11、13、14、16 项；第 12 项在业主给了文字时用 `CONTACT_INFO='...'` 传入）、过载冷却（第 17 项）、分组（第 6 项，倍率取自 `owner-decisions.env`）、渠道和价卡（第 8 项），并准备代理条目 `s-old-socks5`（已有就照用，没有就从第 7 项的文件建，到期回退为“不回退”）。这时还没有上游账号，脚本以退出码 3 停下，提示业主录入账号。分组 `default` 和「内测」不动。脚本每次请求都写进 `audit_logs`（`admin.api_key.request`），回滚保护能看到。
+8. `sudo bash ops/admin-config.sh plan` 核对，然后 `sudo bash ops/admin-config.sh apply`（第一遍）：设置 PLAN §14 的全部设置项（第 1–5、9、11、13、14、16 项；第 12 项在业主给了文字时用 `CONTACT_INFO='...'` 传入）、过载冷却（第 17 项）、分组（第 6 项，倍率取自 `owner-decisions.env`）、渠道和价卡（第 8 项），并准备代理条目 `s-old-socks5`（已有就照用，没有就从第 7 项的文件建，到期回退为“不回退”，建好后脚本立即删掉那个文件）。每遍 `apply` 都先经 `POST /api/v1/admin/proxies/:id/test` 对 `s-old-socks5` 探测一次，然后才做其他写入（只打印成功与否和耗时，不打印出口地址）；所以业主做 OAuth 之前就知道代理可用。**探测失败就停下报告，不把账号改成直连。** 这时还没有上游账号，脚本以退出码 3 停下，提示业主录入账号。分组 `default` 和「内测」不动。脚本每次请求都写进 `audit_logs`（`admin.api_key.request`），回滚保护能看到。
 
 业主本人：
-9. 录入上游账号：平台 anthropic，代理选 `s-old-socks5`，按后台向导完成 OAuth 授权（业主自己的 Anthropic 登录）。分组和模型白名单不用填。
+9. 录入上游账号：平台 anthropic，**先选代理 `s-old-socks5`，再做 OAuth 授权**（业主自己的 Anthropic 登录）。分组和模型白名单不用填。如果忘了选代理就做了授权，这次 OAuth 是直连出去的：停下，告诉 coco，不要继续，也不要自己补选代理；由 coco 决定怎么处理。
 
 worker：
-10. `sudo bash ops/admin-config.sh apply`（第二遍）：先经 `POST /api/v1/admin/proxies/:id/test` 对 `s-old-socks5` 探测一次（只打印成功与否和耗时，不打印出口地址）。**探测失败就停下报告，不把账号改成直连。** 通过后把账号挂到这个分组、设好 9 个模型的白名单、代理设为 `s-old-socks5`（第 7 项；响应里的凭据已脱敏，送回时 sub2api 保留原有密钥，凭据不经过脚本）。
+10. `sudo bash ops/admin-config.sh apply`（第二遍）：同样先探测一次（失败就停，不改直连）。账号的代理如果不是 `s-old-socks5`（没选或选了别的），脚本停下报告，不会默默补上，由 coco 决定。通过后把账号挂到这个分组、设好 9 个模型的白名单（第 7 项；响应里的凭据已脱敏，送回时 sub2api 保留原有密钥，凭据不经过脚本）。
+    已知残留风险（上游行为，不打补丁）：0.2.31 做 OAuth 换令牌时，如果读代理记录出错，会按没有代理继续（`oauth_service.go:156-161`、`313-318`）。概率很低；脚本和切换前检查看不到这种一次性的直连。
 11. `sudo bash ops/check-models.sh`。除了“已撤销密钥”一项，其余都应是 ok（包括每个启用的上游账号都用 `s-old-socks5`）。
 
 收尾（当天）：
 12. 业主在同一页面把 `step1-worker` 永久撤销；worker 删除两个文件：`sudo rm -f /root/fluxgate-step1.key /root/fluxgate-proxy.json`。
-13. 再跑一次 `sudo bash ops/check-models.sh`，应输出 `check-models OK`（第 7 项检查没有仍可用的管理密钥）。之后按第 7 节做其余切换前检查。
+13. 核对两个文件都不在：`sudo ls -l /root/fluxgate-step1.key /root/fluxgate-proxy.json` 应对两个都报 `No such file or directory`。再跑一次 `sudo bash ops/check-models.sh`，应输出 `check-models OK`（第 7 项检查没有未撤销的管理密钥：过期或停用但没撤销的也算失败）。之后按第 7 节做其余切换前检查。
 
 第 10 项 Google 登录是可选的：要开的话，业主在 Google 控制台登记回调，在后台自己填 client secret（凭据由业主本人录入）。
 

@@ -14,8 +14,8 @@
 #   6. the overload cooldown (G2) is set in the admin console to enabled, 1 minute: the settings
 #      row overload_cooldown_settings must exist with exactly that (no row means sub2api's built-in
 #      enabled-with-10-minutes value, which fails);
-#   7. no admin API key is usable any more: the step 1 access key (ops/admin-config.sh) is revoked
-#      or expired and no legacy admin_api_key is set (RUNBOOK section 1, step 1);
+#   7. no admin API key is left: every access key is revoked (expired or disabled is not enough)
+#      and no legacy admin_api_key is set (RUNBOOK section 1, step 1);
 #   8. every active upstream account uses the proxy entry s-old-socks5, which is active with
 #      fallback none, so it never goes direct (PLAN section 8). Address and credentials are not read.
 # Exit 1 on any mismatch. Prints model names and counts only.
@@ -79,9 +79,11 @@ if [ -z "$cd_row" ]; then no "overload cooldown: no settings row (built-in 10 mi
 elif printf '%s' "$cd_row" | jq -e '.enabled == true and .cooldown_minutes == 1' >/dev/null 2>&1; then ok "overload cooldown: enabled, 1 minute"
 else no "overload cooldown: $(printf '%s' "$cd_row" | jq -c '{enabled, cooldown_minutes}' 2>/dev/null || echo unreadable), want enabled, 1 minute"; fi
 # 7. the step 1 key is gone (counts only; key material is never selected)
-keys=$(q "select count(*) from scoped_admin_api_keys where deleted_at is null and revoked_at is null and enabled and (expires_at is null or expires_at > now())") || keys=err
+# any key not revoked fails, even if expired or disabled: those can be turned back on, and only
+# a revocation shows the owner revoked it the same day (security review of f59fb59, item 4)
+keys=$(q "select count(*) from scoped_admin_api_keys where revoked_at is null") || keys=err
 legacy=$(q "select count(*) from settings where key = 'admin_api_key' and coalesce(value, '') <> ''") || legacy=err
-[ "$keys" = 0 ] && ok "no usable admin access key" || no "admin access keys still usable: $keys (the owner revokes the step 1 key in the console)"
+[ "$keys" = 0 ] && ok "no unrevoked admin access key" || no "admin access keys not revoked: $keys (the owner revokes the step 1 key in the console)"
 [ "$legacy" = 0 ] && ok "no legacy admin API key" || no "legacy admin API key set: $legacy"
 # 8. upstream proxy s-old-socks5 on every active account (only names, ids and counts are selected)
 px=$(q "select count(*) from proxies where deleted_at is null and name = 's-old-socks5' and status = 'active' and coalesce(fallback_mode, 'none') = 'none'") || px=err

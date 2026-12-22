@@ -22,8 +22,10 @@
 # Upstream proxy s-old-socks5 (coco 2026-12-22): if an entry with that name exists (the owner typed
 # it in the console) it is used as it is; otherwise it is created from PROXY_FILE (default
 # /root/fluxgate-proxy.json, 0600, written only by the gated step in RUNBOOK section 1, step 1).
-# Run apply once before the owner adds the account (it stops with exit 3 after the proxy), then
-# again after; the second run probes the proxy once and binds the account(s) to it.
+# Every apply probes the proxy once before any other write and stops if the probe fails. Run apply
+# once before the owner adds the account (it stops with exit 3), then again after. An account
+# whose proxy is not s-old-socks5 stops the run for coco to decide (its OAuth may have gone direct).
+set +x              # never trace: the key passes through a command substitution
 set -euo pipefail   # an API error inside a pipeline or assignment stops the script too
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 mode=${1:-}
@@ -43,7 +45,7 @@ if ! printf '%s' "$rate" | grep -Eqx '[0-9]+(\.[0-9]+)?' || ! awk -v r="$rate" '
   echo "GROUP_RATE_MULTIPLIER in ops/owner-decisions.env is '${rate:-missing}': the owner has not decided; stopping" >&2; exit 1
 fi
 models=$(grep -v '^#' "$here/priced-models.txt" | grep . | jq -R . | jq -sc 'map({(.): .}) | add')
-work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
+work=$(mktemp -d); trap 'rm -rf "$work"' EXIT; trap 'exit 129' HUP INT TERM   # the proxy list holds credentials
 
 api() { # method path [body-file] -> response on stdout; exits on HTTP or API error
   local out="$work/resp" code
@@ -78,7 +80,7 @@ if [ -n "$pid" ]; then
   echo "proxy $PROXY: exists (id $pid), used as it is"
 elif [ -f "$PROXYF" ]; then
   [ "$(stat -c '%a %u' "$PROXYF")" = "600 $(id -u)" ] || { echo "$PROXYF must be mode 600 and owned by the user running this" >&2; exit 1; }
-  ( umask 077; jq --arg n "$PROXY" '{name: $n, protocol, host, port: (.port | tonumber), username, password, fallback_mode: "none"}' "$PROXYF" > "$work/p.put" ) ||
+  ( umask 077; jq --arg n "$PROXY" '{name: $n, protocol, host, port: (.port | tonumber), username, password, fallback_mode: "none"}' "$PROXYF" > "$work/p.put" 2>/dev/null ) ||
     { echo "$PROXYF is not the expected JSON; stopping" >&2; exit 1; }
   echo "proxy $PROXY: missing, will be created from $PROXYF"
   write POST /api/v1/admin/proxies "$work/p.put" "create proxy $PROXY"
@@ -87,10 +89,18 @@ elif [ -f "$PROXYF" ]; then
     api GET /api/v1/admin/proxies/all > "$work/p.all"
     pid=$(jq -r --arg n "$PROXY" '.data | (if type == "object" then .items else . end)[] | select(.name == $n) | .id' "$work/p.all")
     [ -n "$pid" ] || { echo "proxy $PROXY not found after creating it" >&2; exit 1; }
+    rm -f "$PROXYF" && echo "deleted $PROXYF"
   fi
 else
   echo "no proxy entry $PROXY and no $PROXYF: the owner creates the entry in the console (OWNER-GUIDE A), or the gated copy runs (RUNBOOK section 1, step 1); stopping" >&2; exit 1
 fi
+# one probe through the proxy before any other write; on failure stop, never go direct
+if [ "$mode" = apply ]; then
+  echo '{}' > "$work/empty"
+  api POST "/api/v1/admin/proxies/${pid:?}/test" "$work/empty" > "$work/p.test"
+  if jq -e '.data.success == true' "$work/p.test" > /dev/null; then echo "proxy $PROXY probe: ok ($(jq -r '.data.latency_ms // "?"' "$work/p.test") ms)"
+  else echo "proxy $PROXY probe FAILED: stopping; report it, do not switch the account to direct egress" >&2; exit 1; fi
+else echo "plan: would probe proxy $PROXY once (apply only)"; fi
 
 # 2. settings (PLAN section 14 rows 1-5, 9, 11, 13, 14, 16): GET, change only these, PUT back
 api GET /api/v1/admin/settings | jq '.data' > "$work/s.before"
@@ -166,16 +176,15 @@ accts=$(jq -r '.data | (if type == "object" then .items else . end)[] | select(.
 if [ -z "$accts" ]; then
   echo "no active anthropic upstream account yet: the owner adds it now with proxy $PROXY, then run apply again" >&2; exit 3
 fi
-# one probe through the proxy before any account is bound to it; on failure stop, never go direct
-if [ "$mode" = apply ]; then
-  echo '{}' > "$work/empty"
-  api POST "/api/v1/admin/proxies/$pid/test" "$work/empty" > "$work/p.test"
-  if jq -e '.data.success == true' "$work/p.test" > /dev/null; then echo "proxy $PROXY probe: ok ($(jq -r '.data.latency_ms // "?"' "$work/p.test") ms)"
-  else echo "proxy $PROXY probe FAILED: stopping; report it, do not switch the account to direct egress" >&2; exit 1; fi
-else echo "plan: would probe proxy $PROXY once (apply only)"; fi
+p=${pid:-0}; [ "$mode" = apply ] && p=${pid:?}
 for a in $accts; do
   api GET "/api/v1/admin/accounts/$a" | jq '.data' > "$work/a.before"
-  jq --argjson g "${gid:-0}" --argjson m "$models" --argjson p "${pid:-0}" '{credentials: (.credentials + {model_mapping: $m}), group_ids: [$g], proxy_id: $p}' "$work/a.before" > "$work/a.put"
+  # the owner picks s-old-socks5 when adding the account; anything else means its OAuth may have
+  # gone direct: stop for coco, never fill it in silently
+  if [ -n "$pid" ] && ! jq -e --argjson p "$pid" '.proxy_id == $p' "$work/a.before" > /dev/null; then
+    echo "account $a uses proxy '$(jq -r '.proxy_id // "none"' "$work/a.before")', not $PROXY (id $pid): its OAuth may have gone direct; stopping, report it to coco" >&2; exit 1
+  fi
+  jq --argjson g "${gid:-0}" --argjson m "$models" --argjson p "$p" '{credentials: (.credentials + {model_mapping: $m}), group_ids: [$g], proxy_id: $p}' "$work/a.before" > "$work/a.put"
   changed "account $a" "$(jq -c '{model_mapping: .credentials.model_mapping, group_ids, proxy_id}' "$work/a.before")" "$(jq -c '{model_mapping: .credentials.model_mapping, group_ids, proxy_id}' "$work/a.put")" &&
   write PUT "/api/v1/admin/accounts/$a" "$work/a.put" "account $a"
 done
