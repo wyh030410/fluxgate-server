@@ -92,8 +92,17 @@ func LogTaskConsumption(c *gin.Context, info *relaycommon.RelayInfo, task *model
 		Group:     info.UsingGroup,
 		Other:     other,
 	})
-	model.UpdateUserUsedQuotaAndRequestCount(info.UserId, info.PriceData.Quota)
-	model.UpdateChannelUsedQuota(info.ChannelId, info.PriceData.Quota)
+	// A task can be replayed after a process restart.  Cumulative counters must
+	// therefore use the persisted task row rather than the batching helpers,
+	// which have no durable replay key.  "consume" is the submission-time
+	// accounting event; later legitimate adjustments use their own event.
+	if task == nil || task.ID == 0 {
+		logger.LogError(c, common.LogText("cannot record task accounting without a persisted task id"))
+		return
+	}
+	if err := model.ApplyTaskAccountingEvent(task.ID, "consume", info.UserId, info.ChannelId, info.PriceData.Quota, 1); err != nil {
+		logger.LogError(c, common.LogText("failed to record task accounting for task %s: %s", task.TaskID, err.Error()))
+	}
 }
 
 // ---------------------------------------------------------------------------

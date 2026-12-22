@@ -51,6 +51,7 @@ func TestMain(m *testing.M) {
 
 	if err := db.AutoMigrate(
 		&model.Task{},
+		&model.TaskAccountingReceipt{},
 		&model.User{},
 		&model.Token{},
 		&model.Log{},
@@ -77,6 +78,7 @@ func truncate(t *testing.T) {
 	t.Helper()
 	t.Cleanup(func() {
 		model.DB.Exec("DELETE FROM tasks")
+		model.DB.Exec("DELETE FROM task_accounting_receipts")
 		model.DB.Exec("DELETE FROM users")
 		model.DB.Exec("DELETE FROM tokens")
 		model.DB.Exec("DELETE FROM logs")
@@ -304,6 +306,45 @@ func callLogTaskConsumption(t *testing.T, info *relaycommon.RelayInfo, task *mod
 	log := getLastLog(t)
 	require.NotNil(t, log)
 	return log
+}
+
+func TestLogTaskConsumptionUsesDurableTaskAccountingReceipt(t *testing.T) {
+	truncate(t)
+	const userID, channelID = 49, 49
+	seedUser(t, userID, 10_000)
+	seedChannel(t, channelID)
+
+	makeInfo := func() *relaycommon.RelayInfo {
+		return &relaycommon.RelayInfo{
+			UserId: userID, OriginModelName: "test-model", UsingGroup: "default",
+			ChannelMeta:   &relaycommon.ChannelMeta{ChannelId: channelID},
+			TaskRelayInfo: &relaycommon.TaskRelayInfo{Action: "GENERATE"},
+			PriceData:     types.PriceData{ModelPrice: 0.02, Quota: 125_000, GroupRatioInfo: types.GroupRatioInfo{GroupRatio: 1}},
+		}
+	}
+	first := makeTask(userID, channelID, 125_000, 0, BillingSourceWallet, 0)
+	first.TaskID = "durable-accounting-first"
+	second := makeTask(userID, channelID, 125_000, 0, BillingSourceWallet, 0)
+	second.TaskID = "durable-accounting-second"
+	require.NoError(t, model.DB.Create(first).Error)
+	require.NoError(t, model.DB.Create(second).Error)
+
+	callLogTaskConsumption(t, makeInfo(), first)
+	callLogTaskConsumption(t, makeInfo(), second)
+	// The same persisted task event is a restart-safe replay and must not
+	// increment either cumulative counter a second time.
+	callLogTaskConsumption(t, makeInfo(), first)
+
+	var user model.User
+	var channel model.Channel
+	var receipts int64
+	require.NoError(t, model.DB.First(&user, userID).Error)
+	require.NoError(t, model.DB.First(&channel, channelID).Error)
+	require.NoError(t, model.DB.Model(&model.TaskAccountingReceipt{}).Count(&receipts).Error)
+	require.Equal(t, 250_000, user.UsedQuota)
+	require.Equal(t, 2, user.RequestCount)
+	require.Equal(t, int64(250_000), channel.UsedQuota)
+	require.Equal(t, int64(2), receipts)
 }
 
 func TestLogTaskConsumptionIncludesTieredSnapshotUsageFacts(t *testing.T) {
