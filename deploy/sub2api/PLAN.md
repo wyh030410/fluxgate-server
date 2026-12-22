@@ -97,12 +97,12 @@
   | 路由 | zone | 速率 / 突发 |
   | --- | --- | --- |
   | `POST /api/v1/auth/login`（密码登录） | `fg_auth` + `fg_login` | 10/分钟、突发 10；且 5/分钟、突发 5 |
-  | `/api/v1/auth/me`、`/auth/refresh`、`/auth/logout`、`/auth/revoke-all-sessions`、`/auth/oauth/bind-token`（登录后的会话路由，需要有效令牌；控制台自己频繁调用） | `fg_api` | 20/秒、突发 40 |
+  | `/api/v1/auth/me`、`/auth/refresh`、`/auth/logout`、`/auth/revoke-all-sessions`、`/auth/oauth/bind-token`（控制台自己调用的会话路由。只有 `me` 是只读；`refresh` 换发令牌，`logout` 和 `revoke-all-sessions` 撤销令牌，`bind-token` 写 cookie。除 `logout` 外都要有效令牌，都不接受密码或验证码） | `fg_api` | 20/秒、突发 40 |
   | `/api/v1/auth/` 其余全部（`login/2fa`、passkey 登录、`register`、`send-verify-code`、`forgot-password`、`reset-password`、邀请码和优惠码校验、OAuth 各路由） | `fg_auth` | 10/分钟、突发 10 |
   | `/api/v1/admin/`（只在管理域名上；公网主机 404） | `fg_admin` | 5/秒、突发 20 |
   | `/api/v1/` 其余、`/api/v1/keys`、退订链接 | `fg_api` | 20/秒、突发 40 |
 
-  改动原因：`/auth/me` 原来在 `fg_auth` 下，控制台每个页面都会调用它，QA 经生产 nginx 配置三次看到仪表盘空白；同一出口地址后面的几个用户会互相把对方的仪表盘弄空。sub2api 自己对这些路由也有限流（例如 refresh 每分钟 30 次）。
+  改动原因：`/auth/me` 原来在 `fg_auth` 下，控制台每个页面都会调用它，QA 经生产 nginx 配置三次看到仪表盘空白；同一出口地址后面的几个用户会互相把对方的仪表盘弄空。sub2api 自己对 refresh 有限流（每个地址每分钟 30 次，Redis 出错时拒绝）。`logout` 不需要令牌，空请求也返回 200，应用自己不限流，每次写一条审计记录；同一地址的上限因此从每分钟 10 次变成每秒 20 次。**`logout` 不单独设更低的速率**：能造成的只是多出审计行（保留 180 天，不影响回滚保护，它只看管理接口），而控制台退出时被 429 挡住反而会让用户以为没退出；这个决定写在这里，以后要收紧就给它单独一个 location 和更低的 zone（安全复核 58f99bf 第 7 项）。
 - **隔离栈和 PR 唯一有意的差别：没有 `fg_login` 那几行**（QA 的所有登录都来自 127.0.0.1，会互相触发 429）。同步脚本只删掉 `limit_req zone=fg_login` 这一行（`fluxgate-sub2api.conf` 和 `pool.hardened.conf` 各一行），其余文件逐字节相同，同步后用 cmp 核对。选这种做法而不是在 QA 上用 geo/map 豁免 127.0.0.1：那样要改限流 key，`fluxgate-limits.conf` 就和生产不一样了；删一行的差别更小，也更容易核对。登录限速本身由 deploy-check 的测试 nginx 实测（上表）。
 - PostgreSQL：`log_statement=none`，`log_parameter_max_length_on_error=0`（默认值，出错时不记参数）。应用日志用默认的 info 级别，不记录请求体和 Authorization（QA 两次日志导出核对过）。
 
