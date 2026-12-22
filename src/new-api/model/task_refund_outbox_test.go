@@ -144,3 +144,92 @@ func TestExecuteWalletTaskRefundMissingUserRollsBack(t *testing.T) {
 	require.Equal(t, "pending", obligation.State)
 	require.Zero(t, outbox)
 }
+
+// TestApplyTaskAccountingEventFileDatabaseContracts exercises the receipt as a
+// real cross-connection contract.  In particular, a duplicate key is only
+// idempotent for the exact event that originally owned it.
+func TestApplyTaskAccountingEventFileDatabaseContracts(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "task-accounting.db")
+	db, err := gorm.Open(sqlite.Open(path), &gorm.Config{})
+	require.NoError(t, err)
+	primarySQL, err := db.DB()
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&User{}, &Channel{}, &TaskAccountingReceipt{}))
+	old := DB
+	DB = db
+	t.Cleanup(func() {
+		DB = old
+		_ = primarySQL.Close()
+	})
+
+	userOne := &User{Username: "accounting-u1", Password: "password", AffCode: "accounting-aff-1", UsedQuota: 1_000, RequestCount: 3}
+	userTwo := &User{Username: "accounting-u2", Password: "password", AffCode: "accounting-aff-2", UsedQuota: 3_000, RequestCount: 7}
+	channelOne := &Channel{Name: "accounting-c1", Key: "key-1", UsedQuota: 2_000}
+	channelTwo := &Channel{Name: "accounting-c2", Key: "key-2", UsedQuota: 4_000}
+	for _, record := range []any{userOne, userTwo, channelOne, channelTwo} {
+		require.NoError(t, db.Create(record).Error)
+	}
+
+	other, err := gorm.Open(sqlite.Open(path), &gorm.Config{})
+	require.NoError(t, err)
+	otherSQL, err := other.DB()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = otherSQL.Close() })
+
+	type ledger struct {
+		userOne, userTwo       User
+		channelOne, channelTwo Channel
+		receipts               int64
+	}
+	readLedger := func() ledger {
+		var got ledger
+		require.NoError(t, other.First(&got.userOne, userOne.Id).Error)
+		require.NoError(t, other.First(&got.userTwo, userTwo.Id).Error)
+		require.NoError(t, other.First(&got.channelOne, channelOne.Id).Error)
+		require.NoError(t, other.First(&got.channelTwo, channelTwo.Id).Error)
+		require.NoError(t, other.Model(&TaskAccountingReceipt{}).Count(&got.receipts).Error)
+		return got
+	}
+	requireLedgerEqual := func(want, got ledger) {
+		require.Equal(t, want.userOne.UsedQuota, got.userOne.UsedQuota)
+		require.Equal(t, want.userOne.RequestCount, got.userOne.RequestCount)
+		require.Equal(t, want.userTwo.UsedQuota, got.userTwo.UsedQuota)
+		require.Equal(t, want.userTwo.RequestCount, got.userTwo.RequestCount)
+		require.Equal(t, want.channelOne.UsedQuota, got.channelOne.UsedQuota)
+		require.Equal(t, want.channelTwo.UsedQuota, got.channelTwo.UsedQuota)
+		require.Equal(t, want.receipts, got.receipts)
+	}
+
+	require.NoError(t, ApplyTaskAccountingEvent(41, "settled", userOne.Id, channelOne.Id, 125_000, 2))
+	afterFirst := readLedger()
+	require.Equal(t, 126_000, afterFirst.userOne.UsedQuota)
+	require.Equal(t, 5, afterFirst.userOne.RequestCount)
+	require.Equal(t, int64(127_000), afterFirst.channelOne.UsedQuota)
+	require.Equal(t, 3_000, afterFirst.userTwo.UsedQuota)
+	require.Equal(t, 7, afterFirst.userTwo.RequestCount)
+	require.Equal(t, int64(4_000), afterFirst.channelTwo.UsedQuota)
+	require.Equal(t, int64(1), afterFirst.receipts)
+
+	require.NoError(t, ApplyTaskAccountingEvent(41, "settled", userOne.Id, channelOne.Id, 125_000, 2))
+	requireLedgerEqual(afterFirst, readLedger())
+
+	for _, test := range []struct {
+		name                        string
+		userID, channelID, quota, n int
+	}{
+		{name: "user", userID: userTwo.Id, channelID: channelOne.Id, quota: 125_000, n: 2},
+		{name: "channel", userID: userOne.Id, channelID: channelTwo.Id, quota: 125_000, n: 2},
+		{name: "quota", userID: userOne.Id, channelID: channelOne.Id, quota: 125_001, n: 2},
+		{name: "request-count", userID: userOne.Id, channelID: channelOne.Id, quota: 125_000, n: 3},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			err := ApplyTaskAccountingEvent(41, "settled", test.userID, test.channelID, test.quota, test.n)
+			require.EqualError(t, err, "task accounting event conflicts with existing receipt")
+			requireLedgerEqual(afterFirst, readLedger())
+		})
+	}
+
+	err = ApplyTaskAccountingEvent(42, "settled", userOne.Id, 987654, 500, 1)
+	require.EqualError(t, err, "task accounting channel not found")
+	requireLedgerEqual(afterFirst, readLedger())
+}
