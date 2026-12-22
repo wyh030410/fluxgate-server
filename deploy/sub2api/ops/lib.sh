@@ -5,7 +5,7 @@ stack=${STACK_DIR:-$(dirname "$here")}
 DC=(docker compose --project-directory "$stack" -f "$stack/compose.yml")
 envval() { sed -nE "s/^$1=(.*)$/\1/p" "$stack/.env" | tail -1; }
 log() { echo "$(date -u +%FT%TZ) $*"; }
-die() { log "FAILED: $*" >&2; bash "$here/alert.sh" "sub2api $(basename "$0"): $*" >/dev/null 2>&1 || true; exit 1; }
+die() { log "FAILED: $*" >&2; bash "$here/alert.sh" "$(basename "$0" .sh)" FAILED "$*" >/dev/null 2>&1 || true; exit 1; }
 # A pinned reference: weishaw/sub2api:<tag>@sha256:<64 hex> (the official upstream image;
 # there are no local builds, PLAN.md §2).
 pinned_ref() { [[ "$1" =~ ^weishaw/sub2api:[0-9][0-9A-Za-z.-]*@sha256:[0-9a-f]{64}$ ]]; }

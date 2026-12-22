@@ -17,9 +17,12 @@ label=${1:-daily}
 case "$label" in daily|pre-upgrade|manual) ;; *) echo "label: daily|pre-upgrade|manual" >&2; exit 2 ;; esac
 envval() { sed -nE "s/^$1=(.*)$/\1/p" "$stack/.env" | tail -1; }
 fpr=$(envval BACKUP_GPG_FPR); dir=$(envval BACKUP_DIR); keep=$(envval BACKUP_KEEP_DAYS); pub=$(envval BACKUP_GPG_PUBKEY)
+# BACKUP_PULL_GROUP: the group of the SSH account the workstation pulls with (ops/pull-backups.sh).
+# Encrypted files and the manifest become group-readable (0640); nothing else changes.
+pullgrp=$(envval BACKUP_PULL_GROUP)
 dir=${dir:-/var/backups/fluxgate-sub2api}; keep=${keep:-14}; pub=${pub:-$here/backup-pubkey.asc}
 DC="docker compose --project-directory $stack -f $stack/compose.yml"
-fail() { echo "backup FAILED: $*" >&2; bash "$here/alert.sh" "sub2api backup FAILED ($label): $*" || true; exit 1; }
+fail() { echo "backup FAILED: $*" >&2; bash "$here/alert.sh" backup FAILED "$label: $*" || true; exit 1; }
 [ -n "$fpr" ] || fail "BACKUP_GPG_FPR is empty"
 # one ops command at a time (an upgrade stops the app); upgrade.sh already holds the lock
 if [ "${FLOCK_HELD:-}" != 1 ]; then
@@ -29,6 +32,7 @@ if [ "${FLOCK_HELD:-}" != 1 ]; then
 fi
 umask 077
 mkdir -p "$dir"; chmod 0700 "$dir"
+if [ -n "$pullgrp" ]; then chgrp "$pullgrp" "$dir" && chmod 0750 "$dir" || fail "cannot give group $pullgrp read access to $dir"; fi
 # a throwaway keyring with only the public key; no private key can exist in it
 gh=$(mktemp -d); trap 'rm -rf "$gh"' EXIT
 gpg --homedir "$gh" --batch -q --import "$pub" 2>/dev/null || fail "cannot import $pub"
@@ -55,6 +59,7 @@ for f in "$base.db.dump.gpg" "$base.appdata.tgz.gpg"; do
   printf '%s %s size=%s sha256=%s keyid=%s\n' "$ts" "$(basename "$f")" "$(stat -c %s "$f")" "$(sha256sum "$f" | cut -d' ' -f1)" "$kid" >> "$dir/MANIFEST"
 done
 chmod 0600 "$base".* "$dir/MANIFEST"
+if [ -n "$pullgrp" ]; then chgrp "$pullgrp" "$base".* "$dir/MANIFEST" && chmod 0640 "$base".* "$dir/MANIFEST" || fail "chgrp $pullgrp failed"; fi
 # 4. retention: only this script's files, never the newest 3 database backups
 newest=$(ls -1t "$dir"/sub2api-*.db.dump.gpg 2>/dev/null | head -3)
 find "$dir" -maxdepth 1 -type f \( -name 'sub2api-*.db.dump.gpg' -o -name 'sub2api-*.appdata.tgz.gpg' -o -name 'sub2api-*.counts' \) -mtime +"$keep" | while read -r f; do

@@ -37,8 +37,8 @@ state="$stack/.monitor-state"
 now=${fails[*]:-ok}
 prev=$(cat "$state" 2>/dev/null || echo ok)
 if [ "$now" != "$prev" ]; then
-  if [ "$now" = ok ]; then bash "$here/alert.sh" "sub2api RECOVERED (was: $prev)"
-  else bash "$here/alert.sh" "sub2api PROBLEM: $now"; fi
+  if [ "$now" = ok ]; then bash "$here/alert.sh" monitor RECOVERED "was: $prev"
+  else bash "$here/alert.sh" monitor PROBLEM "$now"; fi
   printf '%s\n' "$now" > "$state"
 fi
 echo "$(date -u +%FT%TZ) monitor: $now"
