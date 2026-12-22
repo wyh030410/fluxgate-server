@@ -25,7 +25,7 @@ GET	/usage-logs	302	sub2api	-	-> /usage
 GET	/oauth/oidc	302	sub2api	-	old OIDC callback -> /login
 GET	/oauth/desktop/authorize?client_id=fluxgate-agent&state=x	200	sub2api	hdr:^content-type: *text/html; charset=utf-8	old desktop client sign-in: static upgrade page, no redirect (temporary, switch day + 30; compat-check.sh)
 GET	/login	200	sub2api	hdr:^content-security-policy:.*nonce-	sub2api SPA with its own nonce CSP (L6)
-GET	/login	200	sub2api	hdr:^content-security-policy: script-src 'self' 'unsafe-inline' https://static.airwallex.com	second console CSP from nginx (security item 4), enforcing
+GET	/login	200	sub2api	hdr:^content-security-policy: script-src 'self' 'unsafe-inline'; style-src	second console CSP from nginx (security item 4), enforcing, third-party scripts blocked
 GET	/register	200	sub2api	-	sub2api SPA (registration flag decides)
 GET	/dashboard	200	sub2api	-	sub2api SPA
 GET	/api/user/self	404	sub2api	not_found	retired new-api API, never SPA 200

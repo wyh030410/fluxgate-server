@@ -185,7 +185,7 @@ done
 awk '/^ *location /{loc=$0} /^[^#]*add_header[[:space:]]+Content-Security-Policy/{ if (loc !~ /location = \/oauth\/desktop\/authorize / && !(FILENAME ~ /fluxgate-sub2api\.conf$/ && loc ~ /^    location \/ \{/)) { print FILENAME": "loc; bad=1 } } END{exit bad}' "$CUT/nginx/fluxgate-sub2api.conf" "$PH" >/dev/null || bad "nginx adds a CSP on a sub2api site outside the console's location / (second CSP)"
 # Second console CSP (security item 4): exactly this line, whole-line compare, in fluxgate-sub2api.conf
 # location / and in the QA front's location /; never on the admin hostname.
-csp2_line='add_header Content-Security-Policy "script-src '\''self'\'' '\''unsafe-inline'\'' https://static.airwallex.com https://checkout.airwallex.com; style-src '\''self'\'' '\''unsafe-inline'\'' https://fonts.googleapis.com; frame-src '\''self'\'' https://checkout.airwallex.com; connect-src '\''self'\'' wss://fluxgate.tech; img-src '\''self'\'' data: blob:; font-src '\''self'\'' data: https://fonts.gstatic.com; object-src '\''none'\''; base-uri '\''self'\''; form-action '\''self'\''; frame-ancestors '\''none'\''" always;'
+csp2_line='add_header Content-Security-Policy "script-src '\''self'\'' '\''unsafe-inline'\''; style-src '\''self'\'' '\''unsafe-inline'\'' https://fonts.googleapis.com; frame-src '\''self'\''; connect-src '\''self'\'' wss://fluxgate.tech; img-src '\''self'\'' data: blob:; font-src '\''self'\'' data: https://fonts.gstatic.com; object-src '\''none'\''; base-uri '\''self'\''; form-action '\''self'\''; frame-ancestors '\''none'\''" always;'
 [ "$(grep -cxF "        $csp2_line" "$CUT/nginx/fluxgate-sub2api.conf")" = 1 ] || bad "fluxgate-sub2api.conf: second console CSP missing or changed"
 [ "$(grep -cxF "    $csp2_line" "$ROOT/deploy/sub2api/qa/front-server.inc")" = 1 ] || bad "QA front: second console CSP differs from fluxgate-sub2api.conf"
 grep -Eqi '^[^#]*proxy_hide_header[[:space:]]+Content-Security-Policy' "$CUT/nginx/fluxgate-sub2api.conf" "$PH" && bad "nginx hides sub2api's own CSP"
@@ -360,7 +360,7 @@ grep -q '^    /api/v1/settings/email-unsubscribe 0;' "$CUT/nginx/fluxgate-limits
 CW="$WORK/compat"; mkdir -p "$CW/www/compat" "$CW/www/download" "$CW/stub"; cp "$CUT/compat/desktop-upgrade.html" "$CW/www/compat/"; chmod -R a+rX "$CW"
 # stand-in for sub2api on 127.0.0.1:18090 inside the container, so proxied paths answer 200 (no 502
 # lines in error_log) and the log assertion sees only what nginx itself writes
-printf 'server {\n    listen 127.0.0.1:18090;\n    access_log off;\n    location / { default_type text/html; return 200 "<html>stub</html>"; }\n    location = /api/v1/fg-force-502 { return 444; }\n}\n' > "$CW/stub/zz-stub-upstream.conf"
+printf 'server {\n    listen 127.0.0.1:18090;\n    access_log off;\n    location / { default_type text/html; return 200 "<html>stub</html>"; }\n    location = /api/v1/fg-force-502 { return 444; }\n    location = /login { add_header Content-Security-Policy "default-src '"'"'self'"'"'; script-src '"'"'self'"'"' '"'"'nonce-stub'"'"' https://static.airwallex.com" always; default_type text/html; return 200 "<html>stub login</html>"; }\n}\n' > "$CW/stub/zz-stub-upstream.conf"
 mkfifo "$CW/www/download/fg-test-fifo"   # request-scoped crit message, the known residual
 cc=$(docker run -d -p 127.0.0.1::443 \
   -v "$CW/stub/zz-stub-upstream.conf:/etc/nginx/conf.d/zz-stub-upstream.conf:ro" \

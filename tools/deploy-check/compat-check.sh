@@ -19,6 +19,10 @@
 #   7. With FIFO_PATH set (a test-only FIFO under a static location), one request-scoped crit
 #      message ("is not a regular file") is triggered with its own canary: that message still
 #      carries the request line. Reported as the known residual (PLAN section 17), not a failure.
+#   8. The console (/login) carries nginx's second CSP (script-src 'self' 'unsafe-inline';
+#      no third-party host) next to sub2api's nonce CSP, and no airwallex host appears in it
+#      (coco 2026-12-22: Airwallex blocked; sub2api's own CSP still lists it, the browser
+#      enforces both, so the load is refused).
 # Exit 1 on any mismatch.
 set -u
 base=${1:?base url}; shift
@@ -109,4 +113,9 @@ if [ "${LOGIN_LIMIT_TEST:-0}" = 1 ]; then   # only where nobody else logs in fro
   codes=""; for i in 1 2 3 4 5 6 7 8; do codes="$codes $(req POST /api/v1/auth/login -H 'Content-Type: application/json' --data-binary '{}' "$@")"; done
   case "$codes" in *429*) ok "POST /api/v1/auth/login x8 in a burst:$codes (429 after the burst)" ;; *) no "login rate limit: no 429 in$codes" ;; esac
 fi
+s=$(req GET /login "$@")
+csp2=$(grep -i "^content-security-policy: script-src 'self' 'unsafe-inline'; " "$tmp/h" | head -1)
+if [ "$s" = 200 ] && [ -n "$csp2" ] && ! printf '%s' "$csp2" | grep -qi airwallex && grep -qi "^content-security-policy:.*nonce-" "$tmp/h"; then
+  ok "GET /login: nginx's second CSP present, no airwallex host in it; sub2api's nonce CSP kept"
+else no "GET /login: status $s, second CSP '$(printf '%s' "$csp2" | cut -c1-80)' (must exist without airwallex, next to the nonce CSP)"; fi
 [ "$fail" = 0 ] && echo "compat-check OK" || { echo "compat-check FAILED" >&2; exit 1; }

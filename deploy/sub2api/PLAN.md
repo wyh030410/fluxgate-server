@@ -2,7 +2,7 @@
 
 状态：2026-12-22，方案和隔离 QA 栈已就绪，生产未动。官网和操练场从 main 560ff4b 构建。命令都在 [RUNBOOK.md](RUNBOOK.md)。
 
-**结论**：在生产机上新建一个 sub2api 栈，用上游官方镜像，不改代码。不把 S-old 提升为唯一网关（理由见 §7）。不做反向追平，默认不导入老用户（§10）。余额为负和售价已由业主决定，不再阻塞上线（§12）。所有管理后台操作都要等业主本人先在后台接受管理员合规承诺（§13，步骤见 [OWNER-GUIDE.md](OWNER-GUIDE.md)）。
+**结论**：在生产机上新建一个 sub2api 栈，用上游官方镜像，不改代码。不把 S-old 提升为唯一网关（理由见 §7）。不做反向追平，默认不导入老用户（§10）。余额为负和售价已由 coco 决定，不再阻塞上线（§12；决定的归属见 §19）。所有管理后台操作都要等业主本人先在后台接受管理员合规承诺（§13，步骤见 [OWNER-GUIDE.md](OWNER-GUIDE.md)）。
 
 ## 1. 架构与配置
 
@@ -37,7 +37,7 @@
   - 只换镜像：`--image-only`。
 - QA 已演练：0.2.26→0.2.31 升级（迁移 305→307），回滚回 0.2.26，第二次回滚被拒绝，再次升级 13 秒后健康。演练中发现快照名大小写的问题，已修复后重测。
 
-## 4. 备份、异机副本与恢复演练（已定，默认开启）
+## 4. 备份、异机副本与恢复演练（coco 决定，默认开启）
 
 - **服务器上加密**：每天 03:17 UTC 运行 `ops/backup.sh daily`（`cron.example`）。
   - `pg_dump -Fc` 和 app-data 先用 gpg **公钥**加密，再写入 `/var/backups/fluxgate-sub2api`。这个目录不在容器卷里。
@@ -84,7 +84,7 @@
   - Redis 带密码 `PING`（Redis 挂了单独告警）；
   - 访问日志里新增的 429（nginx 限流）达到阈值就告警（error_log 改成 crit 之后，限流拒绝不再进 error.log）。
 - 每天一次负余额汇总（`ops/negative-balance.sh`，只有用户 id 和金额），处理步骤见 RUNBOOK §8。
-- 只在状态变化时告警（已定）：`ops/alert.sh` 从 0600 的 `.env` 读取唯一的 `ALERT_WEBHOOK_URL`，POST 一段 JSON：`{"host","check","state","time","text"}`，内容里没有任何密钥。
+- 只在状态变化时告警（coco 决定）：`ops/alert.sh` 从 0600 的 `.env` 读取唯一的 `ALERT_WEBHOOK_URL`，POST 一段 JSON：`{"host","check","state","time","text"}`，内容里没有任何密钥。
 - 生产环境用 release bot（fluxgate-release）的 Orca webhook，由协调人转发到业主的聊天，不需要业主新开账号。URL 在部署生产时通过 0600 文件给我们。
 - 隔离栈用本地的测试接收端。QA 已验证收到的 JSON 格式正确。
 - QA 测试：先报 PROBLEM，同一故障不重复告警，恢复后报 RECOVERED，webhook 共收到 2 次。
@@ -95,7 +95,7 @@
 
 ## 6. 回退
 
-- 切换后，new-api 和 S-old 只**停止**、不删除，保留 **30 天**（已定）。到期后的清理另行确认。nginx 用 `switch-site.sh` 指回旧站点即可回退。
+- 切换后，new-api 和 S-old 只**停止**、不删除，保留 **30 天**（coco 决定）。到期后的清理另行确认。nginx 用 `switch-site.sh` 指回旧站点即可回退。
 - **不做反向追平。** 切换后在新栈上发生的一切（注册、key、充值、用量、余额）回退后都会丢失，也不会写回旧系统。回退之前要先导出新栈的这些数据，供人工核对。
 
 ## 7. 新建与提升 S-old 的比较
@@ -118,13 +118,13 @@ S-old 在 new-api 下线之前保持原样。下线后**停用**（不删除）�
   - 分组：改名为 `fluxgate-anthropic`，倍率 1，`claude_code_only=false`；
   - 上游账号：anthropic；
   - 必要的设置。
-- 上游凭据由业主本人在新后台录入，不经过文件或邮件。S-old 账号原来用的 socks5 代理，是否保留由业主决定。
+- 上游凭据由业主本人在新后台录入，不经过文件或邮件。S-old 账号原来用的 socks5 代理，是否保留由 coco 决定。
 - 合规承诺不能带过来，必须重新接受（§13）。
 
 S-old 残留清理清单（恢复副本只读核对的结果）。原则是能停用就不删除；每一次删除或重新初始化都是单独的一步，需要业主确认；加密备份一律保留：
 
 1. new-api 上游 key（id 1）：new-api 下线后**停用**。
-2. 管理员 1 的测试余额和兑换码：停用兑换码；余额是否清零由业主决定。
+2. 管理员 1 的测试余额和兑换码：停用兑换码；余额是否清零由 coco 决定。
 3. 表 `users_pw_backup`、`groups_video_price_backup_220`、`scheduled_test_*`：保持不动。如要删，先由业主确认，再单独删除。
 4. 重新初始化 S-old：会失去分组、渠道、设置和 12-08 的合规确认记录，**不建议**。
 
@@ -150,7 +150,7 @@ S-old 残留清理清单（恢复副本只读核对的结果）。原则是能�
   - `total_cost` 先按分组 `model_pricing` 计算，没有则用渠道 `model_pricing`，再没有则用基础价；
   - `actual_cost = total_cost × 分组倍率`。
   - 只有在基础价就是官方价、折扣用分组倍率、没有覆盖、也没有用户专属倍率时，"官方价与实收"两列才有原生意义。
-- 上线范围（已定，2026-12-22）：上架 **9 个模型**，都按官方美元基础价：
+- 上线范围（coco 决定，2026-12-22）：上架 **9 个模型**，都按官方美元基础价：
   - 8 个有官方价的模型用 0.2.31 自带的官方价（含官方长上下文档位）：claude-opus-4-8、claude-opus-5-5、claude-sonnet-4-5-20250929、claude-opus-4-5-20251101、claude-opus-4-6、claude-opus-4-7、claude-haiku-4-5-20251001、claude-haiku-5-5。
   - claude-sonnet-5 用分组同名 token 价卡，按供应商公布价：输入 2、输出 10、缓存读 0.2、5 分钟写 2.5、1 小时写 4（美元/百万 token）。来源 https://platform.claude.com/docs/en/models/sonnet-5/overview（网关 `pricing-and-groups.json`）。
   - claude-sonnet-4-5-20250929 另加渠道区间价卡（做法一，coco 定；网关按 0.2.31 源码确认形式）：(0, 200000] 为 3 / 15 / 0.3 / 3.75 / 6，(200000, 不限] 为 6 / 22.5 / 0.6 / 7.5 / 12（输入、输出、缓存读、5 分钟写、1 小时写，美元/百万 token），基础字段同第一档。原因：0.2.31 对 Sonnet 4.5 不自动套用长档，隔离核对时超过 200k 的请求按短档计费。
@@ -178,7 +178,7 @@ S-old 残留清理清单（恢复副本只读核对的结果）。原则是能�
   - 另发 1 次 Sonnet 4.5 超过 200k 的请求，记录真实上游是接受还是拒绝。按 coco 的决定，**预期被上游拒绝，这不算失败**；如果被接受，核对是否按区间卡长档计费，并报告。
   - 18 次全部通过后才切流量。用完把 key **停用**（不删除）。
 
-## 12. 余额为负与售价（已定，不再阻塞上线）
+## 12. 余额为负与售价（coco 决定，不再阻塞上线）
 
 1. **余额为负**：接受上游语义，不打补丁。最终结算的第二次扣款不带余额条件（`usage_billing_repo.go:245-274`，0.2.26 源码与 0.2.31 行号相同）。用下面的设置降低发生的概率，小额负数由管理员处理：
    - `compose.yml`：
@@ -196,7 +196,7 @@ S-old 残留清理清单（恢复副本只读核对的结果）。原则是能�
      - **安全的最终结论（2026-12-22）：中等，接受，不阻塞上线。** 每个用户的透支被限制在大约 3 个请求的实际花费以内（倍率 1 时每批最坏 $24.60 到 $39.60）；空出一个并发位和扣款落地之间有大约 12 ms 的竞争窗口，偶尔会多放进一个请求，透支仍然有界。
      - 应对：每天的负余额告警（§5），按 RUNBOOK §8 处理（停用用户或把并发改成 1，告诉业主结算，结算后恢复）。
    - **发现 G4**：排队中的请求因余额不足被拒时，HTTP 状态是 200，错误只在流里面。客户端（桌面和官网操练场）必须把流里的错误当作失败处理。
-2. **售价**：见 §11，已定。
+2. **售价**：见 §11，coco 决定。
 
 ## 13. 管理员合规承诺
 
@@ -209,7 +209,7 @@ S-old 残留清理清单（恢复副本只读核对的结果）。原则是能�
 
 | # | 设置或操作 | 值 |
 | --- | --- | --- |
-| 1 | `registration_enabled` | **开启**（已定，和现网一样）；新安装默认是关闭的，所以要改 |
+| 1 | `registration_enabled` | **开启**（coco 决定，和现网一样）；新安装默认是关闭的，所以要改 |
 | 2 | `default_balance`、各注册来源的赠送、默认并发 | 余额 0，不赠送；`default_concurrency` 和各来源的并发都设为 3（§12） |
 | 3 | `channel_monitor_hide_user_ranking` | true |
 | 4 | `payment_enabled` | 保持 false（默认） |
@@ -224,6 +224,13 @@ S-old 残留清理清单（恢复副本只读核对的结果）。原则是能�
 | 13 | `login_agreement_documents` | 不配置，官网不显示协议链接 |
 | 14 | `balance_low_notify_recharge_url` | 不要填 `/purchase` |
 | 15 | 人工加余额 | 只由管理员在用户页操作，逐笔核对 |
+| 16 | `totp_enabled` / `step_up_enabled` | false / false（上游默认）。**首发关闭两步验证**（coco 决定，2026-12-22）：sub2api 0.2.31 没有恢复码，也没有管理员重置；上游加上其中任何一个时再考虑开启。`TOTP_ENCRYPTION_KEY` 照旧固定在 `.env` 里（§1）。切换前按 RUNBOOK §7 检查两个都是 false |
+
+两步验证关闭的依据（读 v0.2.31 源码，eb78a33，`backend/`）：
+- 管理员不能清除别人的两步验证：后台只把 TOTP 当作 step-up 门槛（`handler/admin/user_handler.go:298`、`355`），管理页面没有相关操作。唯一清除 TOTP 字段的代码是 `repository/user_repo.go:1671-1677` 的 `DisableTotp`，只有用户自己的关闭操作调用它（`service/totp_service.go:308-330`，路由 `server/routes/user.go:67`），而且要密码或邮箱验证码（`totp_service.go:153-166`），丢了设备的用户登录不进去，也就用不了。
+- 没有恢复码；`backend/cmd` 里没有重置 TOTP 的命令（`jwtgen` 会绕过登录直接签发管理员 JWT，不能当恢复手段）。
+- 登录时只在全局开关和用户自己的开关都为真时才要验证码（`handler/auth_handler.go:265`；设置键 `totp_enabled`，`service/domain_constants.go:300`）。`step_up_enabled`（`domain_constants.go:307`，默认关闭）是唯一的强制机制：开启后没开两步验证的管理员做导出、备份、S3 设置、提升管理员等操作会被 403（`server/middleware/step_up.go:113-156`）。
+- 按行改库可以清除一个账号的两步验证（与 `DisableTotp` 等价：`totp_enabled=false`、`totp_enabled_at` 和 `totp_secret_encrypted` 置空），但这是生产库的手工写入，**没有预先授权**，需要时先报 coco。
 
 `custom_menu_items` 和 connect-desktop 页面都不需要了，因为桌面改成了只粘贴 key（§16）。
 
@@ -245,18 +252,18 @@ S-old 残留清理清单（恢复副本只读核对的结果）。原则是能�
   - QA 前端 18091 使用同样的 snippet。headless Chrome 检查：CSP 违规 0、页面错误 0，也没有外部请求。控制台里唯一的报错是模型广场返回 404，因为广场还没开启。
 - 操练场是上线的一部分：`playground` 在页面正则里，带同样的响应头，deploy-check 断言它的 CSP。`/v1/chat/completions` 经过共用代理 snippet，响应缓冲已关闭（`proxy_buffering off`），deploy-check 也会检查这一点。
 - `/api/v1/keys` 的响应加了 `Cache-Control: no-store`（安全建议的改进项）。sub2api 在这里本来不发 Cache-Control，它自己的安全头照常透传。
-- **Airwallex（隐私和安全项，已定：不拦截）**：
-  - 上游控制台把 `@airwallex/components-sdk` 打进了每个页面都会加载的 `vendor-misc` chunk，SDK 一加载就插入两个外部脚本：`static.airwallex.com/…/sdk-controller` 和 `checkout.airwallex.com/…/elements.bundle.min.js`。即使关闭支付也会加载，没有设置项能关掉。
-  - 按业主的决定，不拦截，也不改上游前端。QA 正在测试这两个域名不可达时页面是否受影响。
-  - **控制台的第二条 CSP（已启用，强制，2026-12-22）**：nginx 在控制台的 `location /` 上加第二条 CSP：`script-src 'self' 'unsafe-inline' https://static.airwallex.com https://checkout.airwallex.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; frame-src 'self' https://checkout.airwallex.com; connect-src 'self' wss://fluxgate.tech; img-src 'self' data: blob:; font-src 'self' data: https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`。sub2api 自己的 nonce CSP 保留不动，浏览器两条都执行：脚本既要有 nonce，又要来自这几个来源。按业主“不拦截”的决定，Airwallex 的两个域名放行；只放 `'self'` 的那一版会拦下它们（模拟测试中每个控制台页面都有这两个违规）。
-    - 无头浏览器在 WSL 生产 nginx 上测试（用户登录，第三方请求一律中止、不发出）：`/login`、`/dashboard`、`/keys`、`/usage`、`/model-plaza`、`/available-channels`、`/profile` 都是 0 个违规，页面文字正常（`reports\csp2-enforce-aw-user.json`；不加 CSP 的对照组 `csp2-none-user.json`）。`/dashboard` 文字数两次对照之间也会变（数据加载时机），与 CSP 无关。
-    - 管理页面不经过公网 nginx（管理员走 SSH 隧道直连 18090，公网主机上 `/api/v1/admin/` 是 404），所以这条 CSP 不作用于管理后台，插件页也不受影响。
-    - 开启支付或验证码时，要把它们的域名加进来（`connect-src` 目前只有本站）。deploy-check 按整行断言这条 CSP，管理域名上没有它，也不隐藏 sub2api 自己的 CSP。
+- **Airwallex（隐私和安全项）：拦截**（coco 先定为不拦截，2026-12-22 改为拦截）：
+  - 上游控制台把 `@airwallex/components-sdk` 打进了每个页面都会加载的 `vendor-misc` chunk，SDK 一加载就插入两个外部脚本：`static.airwallex.com/…/sdk-controller` 和 `checkout.airwallex.com/…/elements.bundle.min.js`。即使关闭支付也会加载，没有设置项能关掉。不改上游前端，由 nginx 的第二条 CSP 拦下。
+  - **控制台的第二条 CSP（强制）**：nginx 在控制台的 `location /` 上加第二条 CSP：`script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; frame-src 'self'; connect-src 'self' wss://fluxgate.tech; img-src 'self' data: blob:; font-src 'self' data: https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`。sub2api 自己的 nonce CSP 保留不动（它仍列着 Airwallex 等第三方域名），浏览器两条都执行，所以第三方脚本一律被拒。
+    - 每次打开控制台页面，浏览器都会拒绝这两个 SDK 脚本。两条 CSP 都没有 `report-uri` 或 `report-to`（上游源码里也没有），拒绝只显示在浏览器自己的控制台里，不会发到 nginx 或应用，不会刷日志或告警。
+    - 模拟测试（WSL 生产 nginx，用户登录，第三方请求一律中止）：拦下的只有这两个脚本，`/login`、`/dashboard`、`/keys`、`/usage`、`/model-plaza`、`/available-channels`、`/profile` 页面文字正常（`reports\csp2-enforce-user.json`；不加 CSP 的对照组 `csp2-none-user.json`）。`/dashboard` 文字数在对照组里也会变（数据加载时机），与 CSP 无关。QA 窗口结束后，在隔离栈上按支付关闭时用户能到的全部页面（含充值、订阅、订单和“联系开发者”提示）再测一遍：不白屏、导航不失效、没有一直加载的页面。
+    - 管理页面不经过公网 nginx（管理员走 SSH 隧道直连 18090，公网主机上 `/api/v1/admin/` 是 404），所以这条 CSP 不作用于管理后台。
+    - **开启在线支付或验证码之前，先改这条 CSP**（加上它们的域名，`connect-src` 目前只有本站）；每次升级 sub2api 之后重跑控制台 CSP 检查（RUNBOOK §5）。deploy-check 按整行断言这条 CSP，`compat-check.sh` 断言它里面没有 airwallex，管理域名上没有它，也不隐藏 sub2api 自己的 CSP。
 
 ## 16. 桌面客户端
 
-- 桌面只保存 key，用户粘贴（已定）：不需要连接页、自定义菜单、登出例外或 frame 响应头，JWT 有效期保持上游默认。
-- 每次请求的用量明细在网页 `/usage` 上看，不在客户端里显示（已定）。
+- 桌面只保存 key，用户粘贴（coco 决定）：不需要连接页、自定义菜单、登出例外或 frame 响应头，JWT 有效期保持上游默认。
+- 每次请求的用量明细在网页 `/usage` 上看，不在客户端里显示（coco 决定）。
 - 保留：同一域名下的 `/api/v1` 和 `/v1`、静态的 `/download/` 和 `/downloads/`、分组 `fluxgate-anthropic`。
 - 隐藏语音输入：sub2api 没有 `/v1/audio/transcriptions`。
 - PR 37（coco 决定，2026-12-22）：安全复核通过增量（冻结在 19ad676）后合并；**合并不等于发布**。release 从合并后的同一个提交用 `package-win` 构建两个包：候选包（`FLUXGATE_BUILD_KIND=qa`，能用 `FLUXGATE_SITE_ORIGIN` 指向隔离栈，切换前在隔离栈上验证）和正式包（`release`，站点写死为 `https://fluxgate.tech`，发布前只做两项不启动的检查，切换后在生产上对话一次）。两个包第一次运行前都要满足门槛：事故报告第 8 节第 1–6 项、安全复核证据、经 coco 取得的业主同意。安装包不签名，和以前一样（coco 决定）：SmartScreen 会警告，列在上线确认单上；放到服务器后在服务器上算 SHA256，必须等于发布记录（通过两项不启动检查的同一个文件），`latest.json` 如果发布，其中的大小和 sha256 也要一致。表格和步骤在 RUNBOOK §10 第 0、1、6 步。
@@ -325,7 +332,7 @@ S-old 残留清理清单（恢复副本只读核对的结果）。原则是能�
   - CSP 断言按整行比较，并覆盖 alias；
   - 封掉 0.2.31 新增的 `/files` 路径；
   - 清除客户端自带的 `CF-Connecting-IP` 头（在 proxy snippet 里去掉；安全复核 PR 50 第 8 项再次列出）；
-  - 注册已开启：邮箱验证或验证码作为业主可选项列出，不自行开启；
+  - 注册已开启：邮箱验证或验证码作为可选项交 coco 决定，不自行开启；
   - `gen-env.sh` 加邮件参数。
 - 把 `src/sub2api` 刷新到上游 v0.2.31 标签（单独的 PR），让参考源码和生产版本一致。
 - 工作台工具下载加固（固定哈希、只用官方地址），负责人：desktop。做完后再发布 `tool-versions.json`，用 `REQUIRE_TOOLS=1 TOOLS_SHA=1` 检查。
@@ -345,9 +352,18 @@ S-old 残留清理清单（恢复副本只读核对的结果）。原则是能�
 | 7 | DNS/nginx 切流量 | 3 通过；**阶段 4，等通知** |
 | 8 | 停止 new-api 和 S-old，保留 30 天，之后按 §8 停用；清理另行确认 | 业主确认 |
 
-## 19. 业主决定
+## 19. 决定记录
 
-已定（2026-12-22，由协调人转达）：
+**业主本人的话或操作**（只有这几条）：
+
+- 之前的部署可以推倒；新部署从头开始，要容易维护。
+- 业主本人在隔离栈上接受了 sub2api 的管理员合规承诺（2026-12-22，v2026.06.10）。
+- 客户端去掉媒体创作功能。
+- 客户端的充值按钮弹出提示，请用户通过微信联系开发者。
+- 价格跟随官网模型广场，在网页后台管理；用量记录并列显示官方美元价和折后金额。
+- 客户端里的个人 API key 可以在其他工具里使用，退出登录后仍然有效，可以在网页上查看和复制。
+
+**coco 决定**（依据业主上面第一条，coco 做出决定，已告知业主，业主没有反对；2026-12-22）：
 
 | 事项 | 决定 |
 | --- | --- |
@@ -360,18 +376,26 @@ S-old 残留清理清单（恢复副本只读核对的结果）。原则是能�
 | 旧栈保留 | 停机后保留 30 天，到期后的清理另行确认 |
 | 桌面 | 只保存 key（粘贴） |
 | 每次请求的用量 | 在网页 `/usage` 查看 |
-| Airwallex | 不拦截，不改上游前端（§15） |
+| Airwallex | coco 先定为不拦截，后来 coco 改为拦截：nginx 第二条 CSP 拦下，不改上游前端（§15） |
+| 两步验证 | 首发关闭（`totp_enabled` 和 `step_up_enabled` 都是 false），原因见 §14 第 16 项 |
+| 应用内工具下载 | 首发不提供（§16） |
+| 安装包签名 | 不签名，和以前一样（§16，RUNBOOK §10） |
 
-仍待业主（协调人在问）：
+仍待业主（coco 在问）：
 
 | 事项 | 选项 |
 | --- | --- |
 | 老用户导入 | a 不导入（默认）；b 只导入有邮箱的账号；c 再加上业主批准的余额 |
 | 分组倍率 | 业主定，经 coco 转达（隔离栈 0.275 只用于测试） |
-| 合规承诺 | 隔离栈已由业主本人接受（2026-12-22，v2026.06.10）；生产新栈切换时再接受一次；12-08 的那次是否属于业主本人 |
-| 分组「内测」 | 业主在隔离栈建的，原样保留；用途待业主说明 |
-| 切换时间 | 业主定；价目表和切换时间一起交给业主 |
-| 云盘加密 | 切换前在云控制台只读查看系统盘、数据盘和快照是否加密；没加密就记在这里由业主决定（凭据控制第 3 项）。release 不在生产上做任何改动 |
+
+其他待办（不是业主的决定）：
+
+| 事项 | 说明 |
+| --- | --- |
+| 合规承诺 | 业主本人的操作：生产新栈切换时由业主本人再接受一次；12-08 在 S-old 上的那次是否属于业主本人，coco 在问 |
+| 分组「内测」 | 隔离栈上原样保留；用途待 coco 说明 |
+| 切换时间 | coco 定；价目表和切换时间一起告知业主 |
+| 云盘加密 | 切换前在云控制台只读查看系统盘、数据盘和快照是否加密；没加密就记在这里由 coco 决定（凭据控制第 3 项）。release 不在生产上做任何改动 |
 
 ## 20. deploy/sub2api-cutover 目录
 
