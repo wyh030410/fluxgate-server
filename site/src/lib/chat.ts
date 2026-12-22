@@ -1,7 +1,26 @@
-async function failure(response: Response): Promise<Error> {
-  const body = (await response.json().catch(() => null)) as { error?: { message?: string }; message?: string } | null
-  return new Error(body?.error?.message || body?.message || `请求失败（HTTP ${response.status}）`)
+interface ErrorBody {
+  code?: unknown
+  message?: string
+  error?: { type?: string; message?: string }
 }
+
+/** An error the API reported. Only its message is kept, never the request or the rest of the body. */
+export class ChatError extends Error {
+  /** The account has no money left, so sending again cannot work. */
+  readonly noBalance: boolean
+
+  constructor(body: ErrorBody | null, fallback: string) {
+    super(body?.error?.message || body?.message || fallback)
+    // The first form comes from the key check, the second from the check after waiting in the queue.
+    // Upstream accounts can run out too, with other types: that is not the user's balance.
+    this.noBalance =
+      body?.code === 'INSUFFICIENT_BALANCE' ||
+      (body?.error?.type === 'billing_error' && /^insufficient balance$/i.test(this.message))
+  }
+}
+
+const failure = async (response: Response) =>
+  new ChatError((await response.json().catch(() => null)) as ErrorBody | null, `请求失败（HTTP ${response.status}）`)
 
 export async function loadModels(key: string, signal?: AbortSignal): Promise<string[]> {
   const response = await fetch('/v1/models', { headers: { Authorization: `Bearer ${key}` }, signal })
@@ -15,11 +34,15 @@ export interface ChatMessage {
   content: string
 }
 
-/** Splits server-sent events into `data:` payloads, keeping any unfinished line for the next chunk. */
+/**
+ * Splits server-sent events into `data:` payloads, keeping any unfinished line for the next chunk.
+ * Lines that start with `{` count too: when a queued request is refused, sub2api
+ * writes the error as bare JSON into the stream it has already started.
+ */
 export function takeEvents(buffer: string): { events: string[]; rest: string } {
   const lines = buffer.split(/\r?\n/)
   const rest = lines.pop() ?? ''
-  return { events: lines.filter((line) => line.startsWith('data:')).map((line) => line.slice(5).trim()), rest }
+  return { events: lines.filter((line) => /^(?:data:|\{)/.test(line)).map((line) => line.replace(/^data:/, '').trim()), rest }
 }
 
 export type ChatEnd = 'done' | 'length' | 'interrupted'
@@ -27,6 +50,7 @@ export type ChatEnd = 'done' | 'length' | 'interrupted'
 /**
  * Streams one reply. Resolves to 'interrupted' when the connection closes before
  * the server says the reply is finished, so a cut-off answer is never shown as complete.
+ * Throws a ChatError when the server reports an error, before or during the reply.
  */
 export async function streamChat(
   options: { key: string; model: string; messages: ChatMessage[]; signal: AbortSignal },
@@ -53,8 +77,7 @@ export async function streamChat(
         if (end === 'interrupted') end = 'done'
         continue
       }
-      let chunk: {
-        error?: { message?: string }
+      let chunk: ErrorBody & {
         choices?: { delta?: { content?: string | null }; finish_reason?: string | null }[]
       }
       try {
@@ -62,7 +85,7 @@ export async function streamChat(
       } catch {
         continue
       }
-      if (chunk.error) throw new Error(chunk.error.message || '模型返回错误')
+      if (chunk.error) throw new ChatError(chunk, '模型返回错误')
       const choice = chunk.choices?.[0]
       if (choice?.delta?.content) onText(choice.delta.content)
       if (choice?.finish_reason) end = choice.finish_reason === 'length' ? 'length' : 'done'

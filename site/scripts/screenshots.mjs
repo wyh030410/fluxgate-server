@@ -156,19 +156,33 @@ async function playground() {
 
   onlySelected((await heap(page)).holders(first.key))
 
-  // A reply that was cut off warns about the second charge, and is not sent again by itself.
-  server.state.cutReply = true
+  // Failed replies: none is sent again by itself. The second charge is only mentioned
+  // when text arrived or the outcome is unknown, and there is no retry without balance.
   const sent = () => server.requests.filter((url) => url === '/v1/chat/completions').length
   const before = sent()
-  await page.getByRole('textbox', { name: '消息' }).fill('再说一次')
-  await page.keyboard.press('Enter')
-  await page.getByText('重试会重新发送这条消息，并重新计费。').waitFor()
-  await page.getByRole('button', { name: '重试' }).waitFor()
+  const CHARGE = '重试会重新发送这条消息，并重新计费。'
+  const failures = [
+    ['cut', ['你好', '连接中断，回复可能不完整。', CHARGE], [], true],
+    ['errorFirst', ['请求失败：Concurrency limit exceeded for <b>user</b>'], ['计费', '不完整', '没有返回文字'], true],
+    ['errorAfterText', ['你好', '回复中断，内容不完整。', '请求失败：upstream stream disconnected', CHARGE], [], true],
+    ['noBalance', ['余额不足，充值请联系开发者 微信：'], ['计费', '不完整', '没有返回文字', '中断'], false],
+  ]
+  for (const [failure, shown, absent, retry] of failures) {
+    server.state.failure = failure
+    await page.getByRole('textbox', { name: '消息' }).fill(`再说一次 ${failure}`)
+    await page.keyboard.press('Enter')
+    const turn = page.locator('.turn', { hasText: `再说一次 ${failure}` })
+    await turn.getByText(shown.at(-1)).waitFor()
+    const text = await turn.innerText()
+    for (const part of shown) assert.ok(text.includes(part), `${failure}: "${part}" is missing in ${text}`)
+    for (const part of absent) assert.ok(!text.includes(part), `${failure}: "${part}" is shown in ${text}`)
+    assert.equal(await turn.getByRole('button', { name: '重试' }).count(), retry ? 1 : 0, failure)
+    await page.screenshot({ path: path.join(out, `playground-${failure}-desktop.png`) })
+  }
   // Leave time for an automatic retry to show up.
   await page.waitForTimeout(1500)
-  assert.equal(sent(), before + 1, 'an interrupted message was sent again')
-  await page.screenshot({ path: path.join(out, 'playground-interrupted-desktop.png') })
-  server.state.cutReply = false
+  assert.equal(sent(), before + failures.length, 'a failed message was sent again')
+  server.state.failure = null
 
   await choose(second)
   const switched = await heap(page)
