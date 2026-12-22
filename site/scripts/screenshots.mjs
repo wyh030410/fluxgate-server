@@ -164,6 +164,8 @@ async function playground() {
   await page.keyboard.press('Enter')
   await page.getByText('重试会重新发送这条消息，并重新计费。').waitFor()
   await page.getByRole('button', { name: '重试' }).waitFor()
+  // Leave time for an automatic retry to show up.
+  await page.waitForTimeout(1500)
   assert.equal(sent(), before + 1, 'an interrupted message was sent again')
   await page.screenshot({ path: path.join(out, 'playground-interrupted-desktop.png') })
   server.state.cutReply = false
