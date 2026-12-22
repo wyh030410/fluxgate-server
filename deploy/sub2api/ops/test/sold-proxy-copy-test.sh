@@ -14,7 +14,7 @@ ok() { echo "ok   $*"; pass=$((pass + 1)); }
 no() { echo "FAIL $*"; failn=$((failn + 1)); }
 mkdir -p "$work/bin"
 secret="pw-$(date +%s%N)"
-row=$(jq -nc --arg p "$secret" '{protocol: "socks5", host: "proxy.invalid", port: 1080, username: "u-test", password: $p}')
+row=$(jq -nc --arg p "$secret" '{protocol: "socks5", host: "proxy.invalid", port: 54321, username: "u-test", password: $p}')
 cat > "$work/bin/docker" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$STUB_DIR/docker.log"
@@ -47,7 +47,7 @@ if [ "$rc" = 0 ] && [ "$(stat -c %a "$work/proxy.json" 2>/dev/null)" = 600 ] && 
 [ "$(grep -c "^exec " "$work/docker.log")" = 1 ] && printf '%s' "$q" | grep -q 'PGOPTIONS=-c default_transaction_read_only=on' \
   && ok "P2 one query, read-only transaction" || no "P2 query: $(head -c 200 "$work/docker.log")"
 printf '%s' "$q" | grep -Eiq '\b(insert|update|delete|drop|alter|create|truncate|grant|copy)\b' && no "P2 the query contains a write statement" || ok "P2 the query has no write statement"
-grep -qE "$secret|proxy.invalid|u-test|1080" "$work/out.log" && no "P2 the copied values were printed" || ok "P2 nothing of the row is printed"
+grep -qE "$secret|proxy.invalid|u-test|54321" "$work/out.log" && no "P2 the copied values were printed" || ok "P2 nothing of the row is printed"
 
 run two --sheet-approved; rc=$?
 [ "$rc" = 1 ] && [ -z "$(ls "$work"/proxy.json* 2>/dev/null)" ] && ok "P3 two rows: stops, no file left" || no "P3 rc=$rc $(ls "$work")"

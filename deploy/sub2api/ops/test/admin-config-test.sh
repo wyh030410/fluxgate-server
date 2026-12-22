@@ -140,7 +140,7 @@ STUB_PROXIES=proxies-direct run apply 0.5 compliance-ok 600; rc=$?
 [ "$rc" = 1 ] && [ "$(writes)" = 0 ] && ok "C8 proxy falling back to direct: stops before any write" || no "C8 rc=$rc writes=$(writes)"
 
 secret="pw-$(date +%s%N)"
-jq -n --arg p "$secret" '{protocol: "socks5", host: "proxy.invalid", port: 1080, username: "u-test", password: $p}' > "$work/pf.json"; chmod 600 "$work/pf.json"
+jq -n --arg p "$secret" '{protocol: "socks5", host: "proxy.invalid", port: 54321, username: "u-test", password: $p}' > "$work/pf.json"; chmod 600 "$work/pf.json"
 PROXYFILE="$work/pf.json" STUB_PROXIES=proxies-none run apply 0.5 compliance-ok 600; rc=$?
 if [ "$rc" = 0 ] && grep -qx 'POST /api/v1/admin/proxies' "$work/calls.log" && jq -e '.name == "s-old-socks5" and .fallback_mode == "none"' "$work/proxy-body.json" > /dev/null; then
   ok "C9 proxy created from the file as s-old-socks5, fallback none"; else no "C9 rc=$rc $(tail -2 "$work/out.log" | tr '\n' ';')"; fi
