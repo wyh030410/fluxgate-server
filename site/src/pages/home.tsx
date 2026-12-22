@@ -60,7 +60,7 @@ function Hero() {
             <p>大小：{windowsClient.size}。</p>
             <p>
               在下载目录打开 PowerShell，运行 <code>Get-FileHash .\{windowsClient.file} -Algorithm SHA256</code>。结果应与下方 SHA256 及
-              <a href={windowsClient.checksums}>官方校验清单</a>一致。
+              <a href={windowsClient.checksums}>Fluxgate 发布的校验清单</a>一致。
             </p>
             <code className="hash">{windowsClient.sha256}</code>
             <p>
