@@ -27,7 +27,7 @@ function Hero() {
           <span>Claude 对话</span> 与 API 接入
         </h1>
         <p className="lede">
-          Fluxgate 是按用量计费的 Claude API 网关。用 Windows 客户端登录即可对话，也可通过 API 密钥接入 Claude Code 或自己的应用。
+          Fluxgate 是按用量计费的 Claude API 网关。把 API 密钥粘贴到 Windows 客户端即可对话，也可以接入 Claude Code 或自己的应用。
         </p>
         <div className="actions">
           <a className="button primary" href={pages.models}>
@@ -99,7 +99,7 @@ function Hero() {
 }
 
 const FEATURES = [
-  ['免配置', '不用填写 API Key 和 Base URL，登录账号就能用。'],
+  ['配置简单', '粘贴一次 API 密钥就能用，不用填写 Base URL。'],
   ['账户余额', '在客户端里查看账户余额。'],
   ['对话记录', '保留你的对话，方便接着上次的内容继续。'],
   ['同一个账号', 'macOS 版推出后，使用同一个账号和余额。'],
@@ -118,8 +118,10 @@ function Client() {
             </p>
           </li>
           <li>
-            <h3>登录账号</h3>
-            <p>用你在 Fluxgate 注册的账号登录，不用创建或填写 API Key。</p>
+            <h3>复制 API 密钥</h3>
+            <p>
+              登录网站，在 <a href={consolePaths.keys}>API 密钥</a>页复制一个密钥，粘贴到客户端。<a href="/docs.html#desktop">查看步骤</a>
+            </p>
           </li>
           <li>
             <h3>开始对话</h3>
@@ -304,7 +306,7 @@ function Faq() {
         <summary>客户端支持哪些系统？</summary>
         <p>
           Windows 版支持 Windows 10/11 64 位，可直接
-          <DownloadLink />（{windowsClient.version}）。macOS 版即将推出。安装后用你的 Fluxgate 账号登录。
+          <DownloadLink />（{windowsClient.version}）。macOS 版即将推出。安装后<a href="/docs.html#desktop">粘贴 API 密钥</a>即可使用。
         </p>
       </details>
     </section>

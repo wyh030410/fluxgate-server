@@ -28,8 +28,8 @@ const sources = [
     .filter((name) => /\.(tsx?|css|html)$/.test(name)),
 ].map((name) => ({ name, text: read("site", name) }));
 
-test("the four public pages exist and are all built", () => {
-  for (const page of ["home.html", "models.html", "docs.html", "playground.html"]) assert.ok(pageFiles.includes(page), page);
+test("the public pages exist and are all built", () => {
+  for (const page of ["home.html", "models.html", "docs.html"]) assert.ok(pageFiles.includes(page), page);
   const config = read("site/vite.config.ts");
   for (const page of pageFiles) assert.ok(config.includes(`'${page}'`), `${page} is not a build input`);
 });
@@ -43,12 +43,18 @@ test("files referenced by the pages exist", () => {
   }
 });
 
+test("the pages contain no inline script or style, which their CSP blocks", () => {
+  for (const { name, text } of sources.filter(({ name }) => name.endsWith(".html"))) {
+    assert.doesNotMatch(text, /<script(?![^>]*\bsrc=)|<style|\sstyle=|\son[a-z]+=/i, name);
+  }
+});
+
 test("internal links lead to a site page, a page section, or a sub2api console route", () => {
   const routes = new Set([...read("src/sub2api/frontend/src/router/index.ts").matchAll(/^\s*path: '(\/[^']*)'/gm)].map((m) => m[1]));
   assert.ok(routes.has("/login") && routes.has("/keys"), "router paths not found");
   const home = read("site/src/pages/home.tsx");
   const links = sources.flatMap(({ name, text }) =>
-    [...text.matchAll(/(?:href="|(?:home|models|docs|playground|login|register|dashboard|keys|usage|profile): ')(\/[^"'$]*)["']/g)].map((m) => ({ name, url: m[1] })),
+    [...text.matchAll(/(?:href="|(?:home|models|docs|login|register|dashboard|keys|usage|profile): ')(\/[^"'$]*)["']/g)].map((m) => ({ name, url: m[1] })),
   );
   assert.ok(links.length > 10, "no links found");
   const broken = links.filter(({ name, url }) => {
@@ -144,7 +150,6 @@ test("the settings fixture has the shape sub2api sends", () => {
 
 test("every response field the site reads is sent by sub2api", () => {
   const plaza = read("site/src/lib/plaza.ts");
-  const keys = read("site/src/lib/keys.ts");
   const pairs = [
     [plaza, "Plaza", goStruct(go.plaza, "modelPlazaResponse")],
     [plaza, "PlazaGroup", goStruct(go.plaza, "modelPlazaGroup")],
@@ -154,8 +159,6 @@ test("every response field the site reads is sent by sub2api", () => {
     [plaza, "PriceInterval", goStruct(go.channel, "userPricingIntervalDTO")],
     [read("site/src/lib/settings.ts"), "PublicSettings", goStruct(go.settings, "PublicSettings")],
     [read("site/src/lib/auth.ts"), "User", new Map([...goStruct(go.types, "User"), ...goStruct(go.user, "userProfileResponse")])],
-    [keys, "ApiKey", goStruct(go.types, "APIKey")],
-    [keys, "KeyGroup", goStruct(go.types, "Group")],
   ];
   for (const [source, name, struct] of pairs) {
     const fields = tsFields(source, name);

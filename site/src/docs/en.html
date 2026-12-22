@@ -1,5 +1,10 @@
 <h2 id="en-start">Get started</h2><ol><li><a href="/register">Create an account</a> with your email address and sign in.</li><li>Open <a href="/keys">API keys</a>, create a key and choose its group. Keys begin with <code>sk-</code>; use them only on a trusted machine or server.</li><li>Use <code>https://fluxgate.tech/v1</code> as the OpenAI-compatible base URL and replace <code>sk-xxxx</code> with your own key.</li></ol>
 
+<h2 id="en-desktop">Use the desktop client</h2><p>The desktop client connects to your account with an API key. Usage is charged to your account balance.</p>
+<ol><li><a href="/#download">Download</a> and install the Windows client.</li><li>Open <a href="/keys">API Keys</a> in your browser. If you are signed out, you go to the login page first and come back here after signing in. A newly registered account starts on the dashboard: choose API Keys in the sidebar.</li><li>Find the key you want and choose Copy to clipboard.</li><li>Go back to the desktop client and paste the key. Include the whole key, starting with <code>sk-</code>.</li></ol>
+<p>If you have no key yet, choose Create API Key on the same page, enter a name, select a group that supports Claude, and save. Then copy it as in step 3.</p>
+<p>If you lose a computer or a key leaks, disable or delete the key on the API Keys page. The client can no longer use it.</p>
+
 <h2 id="en-first">Send your first request</h2><p>Replace the key and model name with values shown in your console.</p><div class="code"><b>curl</b><pre>curl https://fluxgate.tech/v1/chat/completions \
   -H "Authorization: Bearer sk-xxxx" \
   -H "Content-Type: application/json" \

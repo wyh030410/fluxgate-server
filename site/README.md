@@ -7,13 +7,12 @@ Static React pages served from the site root of `fluxgate.tech`. Accounts, keys,
 | `/` (`home.html`) | `src/pages/home.tsx` | model names from `/api/v1/model-plaza` |
 | `/models.html` | `src/pages/models.tsx` | `/api/v1/model-plaza` |
 | `/docs.html` | `src/pages/docs.tsx`; the text is in `src/docs/zh.html` and `en.html` | none |
-| `/playground.html` | `src/pages/playground.tsx` | `/api/v1/keys`, `/v1/models`, `/v1/chat/completions` |
 
 Every page also reads `/api/v1/settings/public`, and `/api/v1/auth/me` when the console's login token is in `localStorage`.
 
 ```sh
 npm ci
-SUB2API_URL=http://127.0.0.1:8080 npm run dev   # proxies /api and /v1 to a running sub2api
+SUB2API_URL=http://127.0.0.1:8080 npm run dev   # proxies /api to a running sub2api
 npm run typecheck && npm test && npm run build  # tests need Node 24+
 npm run screenshots -- /path/to/output          # drives installed Chrome against fixture data
 ```

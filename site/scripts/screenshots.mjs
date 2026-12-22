@@ -17,7 +17,6 @@ const PAGES = {
   home: ['/', 'Claude 对话'],
   models: ['/models.html', 'claude-opus-5-5'],
   docs: ['/docs.html', '零基础 API 快速入门'],
-  playground: ['/playground.html', '操练场'],
 }
 
 const server = await startServer()
@@ -79,16 +78,6 @@ async function interactions() {
   await page.locator('mark').first().waitFor()
   await page.getByRole('button', { name: 'English' }).click()
   await page.getByRole('heading', { name: 'Documentation' }).waitFor()
-
-  // Playground: a real streamed exchange; the full key is never on the page.
-  await page.goto(`${server.origin}/playground.html`)
-  await page.getByRole('option', { name: 'claude-opus-5-5' }).waitFor({ state: 'attached' })
-  await page.getByRole('textbox', { name: '消息' }).fill('你好')
-  await page.keyboard.press('Enter')
-  await page.getByText('这是夹具返回的示例回复。').waitFor()
-  await page.getByRole('button', { name: '发送' }).waitFor()
-  assert.ok(!(await page.content()).includes('sk-fixture'))
-  await page.screenshot({ path: path.join(out, 'playground-chat-desktop.png') })
   await page.context().close()
 
   const light = await open('desktop', false, 'light')
@@ -100,10 +89,7 @@ async function interactions() {
 /** States that need a different server answer, so they run after everything else. */
 async function states() {
   const page = await open('mobile', true)
-  server.state.keys = []
-  await page.goto(`${server.origin}/playground.html`)
-  await page.getByRole('link', { name: '去创建密钥' }).waitFor()
-  await page.screenshot({ path: path.join(out, 'playground-no-key-mobile.png') })
+  await page.goto(server.origin)
   await page.getByRole('button', { name: '导航菜单' }).click()
   await page.getByRole('link', { name: '文档' }).first().waitFor()
   await page.screenshot({ path: path.join(out, 'menu-mobile.png') })
