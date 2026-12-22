@@ -1,8 +1,10 @@
 import { useRef } from 'react'
 import { createPortal } from 'react-dom'
 
+export const WECHAT = 'wyh17808353591'
+
 /** How to top up. Same wording as the desktop client's dialog (contact-developer.js): online payment is not offered. */
-export const CONTACT = '请联系开发者 微信：wyh17808353591'
+export const CONTACT = `请联系开发者 微信：${WECHAT}`
 
 export function TopUp() {
   const dialog = useRef<HTMLDialogElement>(null)

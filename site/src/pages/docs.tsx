@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { CONTACT, WECHAT } from '../components/TopUp.tsx'
 import { mount } from '../mount.tsx'
 import chinese from '../docs/zh.html?raw'
 import english from '../docs/en.html?raw'
 
 // The articles are plain HTML files in src/docs: edit those to change the text.
+// {{contact}} and {{wechat}} stand for the texts in components/TopUp.tsx.
 // Each <h2 id> starts a section, which gives the table of contents and the search.
 type Language = 'zh' | 'en'
 interface Section {
@@ -39,7 +41,7 @@ const TEXT = {
 
 function parse(html: string, copy: string): Section[] {
   const template = document.createElement('template')
-  template.innerHTML = html
+  template.innerHTML = html.replaceAll('{{contact}}', CONTACT).replaceAll('{{wechat}}', WECHAT)
   for (const title of template.content.querySelectorAll('.code > b')) {
     const button = document.createElement('button')
     button.type = 'button'

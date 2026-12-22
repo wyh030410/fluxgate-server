@@ -77,6 +77,13 @@ async function interactions() {
   await page.goto(`${server.origin}/docs.html#%E0`)
   await page.getByRole('heading', { name: '零基础 API 快速入门' }).waitFor()
 
+  // Docs: the top-up contact comes from the dialog's text, in both languages.
+  for (const [hash, text] of [['errors', '充值请联系开发者 微信：wyh'], ['en-errors', 'contact the developer on WeChat: wyh']]) {
+    await page.goto(`${server.origin}/docs.html#${hash}`)
+    await page.getByText(text).waitFor()
+    assert.ok(!(await page.locator('.docsBody').innerText()).includes('{{'), 'a placeholder is left in the docs')
+  }
+
   // Docs: search and language.
   await page.goto(`${server.origin}/docs.html`)
   await page.getByRole('searchbox').fill('Claude Code')
