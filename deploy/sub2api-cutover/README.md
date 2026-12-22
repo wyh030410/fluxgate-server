@@ -1,6 +1,7 @@
 > Owner labels in this file predate the 2026-12-22 decision-record correction; see deploy/sub2api/PLAN.md §19.
 # sub2api 切流手册（new-api → 新建的独立 sub2api 实例 T）
 
+> **所有者于 2026-12-22 决定全新部署（老用户、老 key、余额都不导入，切回旧网关不补账）：本手册、`scripts/`、`drill/`、`sql/`、`target/` 以及搁置的 PR #45 的增补仅为历史记录，不在新部署流程内；`nginx/` 继续使用。**
 > **2026-12-22 起的新方案见 [`deploy/sub2api/PLAN.md`](../sub2api/PLAN.md)。** `backup-pubkey.asc` 已停用（内容是停用说明，不是密钥），旧切换脚本因此不能运行。 本目录的 `nginx/` 继续使用，由 deploy-check 检查。反向追平、handover、对账脚本和 `target/` 属于旧切换方案，不再使用，作为历史保留；是否删除要业主确认，并在以后单独的 PR 里做。
 
 范围：fluxgate.tech 网站和网关，以及管理域名 sub2api.fluxgate.tech。不含桌面端打包。

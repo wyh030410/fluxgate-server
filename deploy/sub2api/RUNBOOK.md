@@ -4,6 +4,8 @@
 
 ## 1. 首次安装
 
+**未取得所有者明确切换确认，自第 0 步起禁止对正式服务器操作，不删数据、不停旧服务。**（PLAN §18）
+
 ```sh
 sudo install -d -m 0750 /opt/fluxgate-sub2api
 # 从仓库复制 compose.yml .env.example initdb/ ops/ 到 /opt/fluxgate-sub2api/
