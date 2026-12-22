@@ -54,6 +54,8 @@ type TaskAccountingReceipt struct {
 	ID           int64  `gorm:"primaryKey"`
 	TaskID       int64  `gorm:"not null;uniqueIndex:idx_task_accounting_event"`
 	Event        string `gorm:"type:varchar(64);not null;uniqueIndex:idx_task_accounting_event"`
+	UserID       int    `gorm:"not null"`
+	ChannelID    int    `gorm:"not null"`
 	Quota        int    `gorm:"not null"`
 	RequestCount int    `gorm:"not null"`
 }
@@ -62,7 +64,7 @@ type TaskAccountingReceipt struct {
 // its persisted counter deltas. A duplicate event is a successful no-op.
 func ApplyTaskAccountingEvent(taskID int64, event string, userID, channelID, quota, requests int) error {
 	return DB.Transaction(func(tx *gorm.DB) error {
-		r := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "task_id"}, {Name: "event"}}, DoNothing: true}).Create(&TaskAccountingReceipt{TaskID: taskID, Event: event, Quota: quota, RequestCount: requests})
+		r := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "task_id"}, {Name: "event"}}, DoNothing: true}).Create(&TaskAccountingReceipt{TaskID: taskID, Event: event, UserID: userID, ChannelID: channelID, Quota: quota, RequestCount: requests})
 		if r.Error != nil {
 			return r.Error
 		}
@@ -71,7 +73,7 @@ func ApplyTaskAccountingEvent(taskID int64, event string, userID, channelID, quo
 			if err := tx.Where("task_id = ? AND event = ?", taskID, event).First(&existing).Error; err != nil {
 				return err
 			}
-			if existing.Quota != quota || existing.RequestCount != requests {
+			if existing.UserID != userID || existing.ChannelID != channelID || existing.Quota != quota || existing.RequestCount != requests {
 				return errors.New("task accounting event conflicts with existing receipt")
 			}
 			return nil
