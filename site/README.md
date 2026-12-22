@@ -15,7 +15,7 @@ Every page also reads `/api/v1/settings/public`, and `/api/v1/auth/me` when the 
 npm ci
 SUB2API_URL=http://127.0.0.1:8080 npm run dev   # proxies /api and /v1 to a running sub2api
 npm run typecheck && npm test && npm run build  # tests need Node 24+
-npm run screenshots -- /path/to/output          # drives installed Chrome against fixture data
+npm run screenshots -- /path/to/output          # drives Chrome against fixture data; CI runs it too
 ```
 
 - The client version, download link and checksum are in `src/lib/links.ts`. Update them with each installer release.

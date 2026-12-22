@@ -19,6 +19,7 @@ export interface RequestOptions {
   method?: 'GET' | 'POST'
   body?: unknown
   signal?: AbortSignal
+  cache?: RequestCache
 }
 
 export async function api<T>(path: string, options: RequestOptions = {}): Promise<T> {
@@ -33,6 +34,7 @@ export async function api<T>(path: string, options: RequestOptions = {}): Promis
       headers,
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
       signal: options.signal,
+      cache: options.cache,
     })
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') throw error

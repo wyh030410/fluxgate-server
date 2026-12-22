@@ -47,6 +47,10 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      # Checks the pages under their CSP and that API keys do not stay in the page's memory.
+      - run: npx playwright install --only-shell chromium
+      - name: Browser checks
+        run: node scripts/screenshots.mjs "$RUNNER_TEMP/screenshots"
 
   deploy-config:
     name: deploy config (compose, nginx)

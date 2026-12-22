@@ -4,7 +4,8 @@
 //
 // They cover what the site's own tests cannot see: links into the sub2api
 // console, the response fields of the vendored sub2api source, and leftovers
-// of the retired new-api site.
+// of the retired new-api site. The playground's own source check needs the
+// TypeScript compiler, so it is in site/test/playground-source.test.ts.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
@@ -50,9 +51,14 @@ test("the pages contain no inline script or style, which their CSP blocks", () =
 });
 
 test("the documentation HTML contains nothing that can run or restyle the page", () => {
-  // docs.tsx inserts these files with innerHTML.
-  const active = /<\/?script|[\s/"']on[a-z]+\s*=|javascript\s*:|<style|[\s/"']style\s*=/i;
-  for (const bad of ["<script src=x>", "<img src=x onerror=a()>", "<svg/onload = a()>", '<a href="JavaScript:a()">', "<style>", '<p style="color:red">']) {
+  // docs.tsx inserts these files with innerHTML. The CSP does not stop a meta refresh.
+  // Character references are refused because they can spell javascript: unnoticed.
+  const active = /<\/?script|[\s/"']on[a-z]+\s*=|javascript\s*:|<style|[\s/"']style\s*=|<(?:iframe|object|embed|form|meta|base|link)\b|[\s/"'](?:srcdoc|(?:form)?action)\s*=|&#|&(?:colon|tab|newline);/i;
+  for (const bad of [
+    "<script src=x>", "<img src=x onerror=a()>", "<svg/onload = a()>", '<a href="JavaScript:a()">', "<style>", '<p style="color:red">',
+    '<iframe srcdoc="x">', '<form action="https://other.example/">', '<button formaction="/x">', '<meta http-equiv="refresh" content="0;url=/x">',
+    '<a href="jav&#x61;script:a()">', '<a href="jav&#97;script:a()">', '<a href="javascript&colon;a()">', '<a href="java&Tab;script:a()">',
+  ]) {
     assert.match(bad, active);
   }
   const files = readdirSync(path.join(SITE, "src/docs")).filter((name) => name.endsWith(".html"));
@@ -101,21 +107,6 @@ test("nothing refers to the retired new-api site or to online payment", () => {
 test("the pages load nothing from another host", () => {
   const remote = /<(?:script|img|iframe|link)\b[^>]*(?:src|href)=["'{`]*(?:https?:)?\/\/|@import|url\(\s*["']?(?:https?:)?\/\//i;
   assert.deepEqual(sources.filter(({ text }) => remote.test(text)).map(({ name }) => name), []);
-});
-
-test("the playground shows plain text only and never stores a key", () => {
-  // Every local file the page loads, found by following its imports.
-  const files = new Set(["site/src/pages/playground.tsx"]);
-  for (const file of files) {
-    for (const [, target] of read(file).matchAll(/from '(\.[^']+)'/g)) files.add(path.posix.join(path.posix.dirname(file), target));
-  }
-  assert.ok(files.has("site/src/lib/keys.ts") && files.has("site/src/lib/auth.ts") && files.size > 8, [...files].join(" "));
-  for (const file of files) {
-    assert.doesNotMatch(read(file), /innerHTML|outerHTML|insertAdjacentHTML|document\.write|srcdoc|DOMParser|marked|markdown-it|react-markdown|\beval\(|new Function|console\./i, file);
-    // Only the login module and the theme button touch browser storage.
-    if (!/\/(auth\.ts|Header\.tsx)$/.test(file)) assert.doesNotMatch(read(file), /localStorage|sessionStorage|indexedDB|document\.cookie/, file);
-  }
-  assert.deepEqual(Object.keys(JSON.parse(read("site/package.json")).dependencies), ["react", "react-dom"]);
 });
 
 // The fixtures and the TypeScript types are written by hand, so compare both

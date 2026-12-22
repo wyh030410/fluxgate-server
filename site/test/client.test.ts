@@ -5,7 +5,7 @@ import { loadSession, logout } from '../src/lib/auth.ts'
 import { streamChat, takeEvents } from '../src/lib/chat.ts'
 import { loadKeys, loadKeySecret } from '../src/lib/keys.ts'
 
-interface Call { url: string; method: string; headers: Record<string, string>; body: unknown }
+interface Call { url: string; method: string; headers: Record<string, string>; body: unknown; cache?: RequestCache }
 let calls: Call[] = []
 let store: Map<string, string>
 
@@ -19,6 +19,7 @@ function serve(handler: (call: Call) => Response) {
       method: init.method ?? 'GET',
       headers: init.headers as Record<string, string>,
       body: init.body ? JSON.parse(String(init.body)) : undefined,
+      cache: init.cache,
     }
     calls.push(call)
     return handler(call)
@@ -114,6 +115,7 @@ test('the key list keeps usable keys only, without the keys themselves', async (
   serve(() => ok({ items }))
   assert.deepEqual(await loadKeys('session'), [{ id: 1, name: 'k', group: 'g' }])
   assert.equal(calls[0]!.headers.Authorization, 'Bearer session')
+  assert.equal(calls[0]!.cache, 'no-store')
 })
 
 test('one key is read by its id, with a renewed session when the old one expired', async () => {
@@ -125,6 +127,7 @@ test('one key is read by its id, with a renewed session when the old one expired
   })
   assert.equal(await loadKeySecret(5), 'sk-5')
   assert.equal(calls.at(-1)!.url, '/api/v1/keys/5')
+  assert.equal(calls.at(-1)!.cache, 'no-store')
   assert.equal(calls.filter(({ url }) => url.endsWith('/auth/refresh')).length, 1)
 })
 

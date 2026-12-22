@@ -150,9 +150,12 @@ function Chat({ keys }: { keys: KeyChoice[] }) {
               {STATE_NOTE[turn.state] && <p className="note">{STATE_NOTE[turn.state]}</p>}
               {turn.state === 'error' && <p className="error">请求失败：{turn.error}</p>}
               {index === turns.length - 1 && (turn.state === 'error' || turn.state === 'interrupted') && (
-                <button type="button" className="textButton" disabled={!ready} onClick={() => void send(turn.prompt, turns.slice(0, -1))}>
-                  重试
-                </button>
+                <>
+                  {(turn.state === 'interrupted' || turn.reply) && <p className="note">重试会重新发送这条消息，并重新计费。</p>}
+                  <button type="button" className="textButton" disabled={!ready} onClick={() => void send(turn.prompt, turns.slice(0, -1))}>
+                    重试
+                  </button>
+                </>
               )}
             </div>
           </div>
