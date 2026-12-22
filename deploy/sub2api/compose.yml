@@ -1,0 +1,111 @@
+# Fluxgate sub2api: one stack (sub2api + postgres + redis). See PLAN.md and RUNBOOK.md.
+#
+# Host install: /opt/fluxgate-sub2api/{compose.yml,.env (root:root 0600),initdb/,ops/}
+# Fixed on purpose:
+#   - the only published port is 127.0.0.1:18090; host nginx proxies to it
+#   - postgres and redis publish no port and live on the stack's own network
+#   - the app connects as `sub2api`, a non-superuser role that owns the database
+#     (created by initdb/10-app-role.sh); the postgres superuser is used only by
+#     the image's init and by ops/backup.sh
+#   - every image is pinned by tag and digest; ops/upgrade.sh changes SUB2API_IMAGE
+#     in .env and refuses anything but weishaw/sub2api:<tag>@sha256:<digest>
+#   - every secret is required (${X:?}); nothing has a default
+#   - json-file logs capped at 20 MB x 5 per container
+name: fluxgate-sub2api
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+services:
+  sub2api:
+    image: ${SUB2API_IMAGE:?pinned image, e.g. weishaw/sub2api:0.2.31@sha256:...}
+    container_name: fg-sub2api
+    logging: *logging
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    ports:
+      - "127.0.0.1:18090:8080"
+    volumes:
+      - app-data:/app/data
+    environment:
+      - AUTO_SETUP=true
+      - SERVER_HOST=0.0.0.0
+      - SERVER_PORT=8080
+      - SERVER_MODE=release
+      - RUN_MODE=standard
+      - DATABASE_HOST=postgres
+      - DATABASE_PORT=5432
+      - DATABASE_USER=sub2api
+      - DATABASE_PASSWORD=${APP_DB_PASSWORD:?}
+      - DATABASE_DBNAME=sub2api
+      - DATABASE_SSLMODE=disable
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - REDIS_PASSWORD=${REDIS_PASSWORD:?}
+      - ADMIN_EMAIL=${ADMIN_EMAIL:?}
+      - ADMIN_PASSWORD=${ADMIN_PASSWORD:?}
+      - JWT_SECRET=${JWT_SECRET:?}
+      - JWT_EXPIRE_HOUR=24
+      - TOTP_ENCRYPTION_KEY=${TOTP_ENCRYPTION_KEY:?}
+      - SECURITY_CSP_ENABLED=true
+      - SECURITY_URL_ALLOWLIST_ENABLED=true
+      - SECURITY_URL_ALLOWLIST_UPSTREAM_HOSTS=${UPSTREAM_HOSTS:?}
+      - SECURITY_URL_ALLOWLIST_ALLOW_PRIVATE_HOSTS=false
+      - SECURITY_URL_ALLOWLIST_ALLOW_INSECURE_HTTP=false
+      - TZ=UTC
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    networks: [stack]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-T", "5", "-O", "/dev/null", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+  postgres:
+    image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+    container_name: fg-sub2api-postgres
+    logging: *logging
+    restart: unless-stopped
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+      - ./initdb:/docker-entrypoint-initdb.d:ro
+    environment:
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=${PG_SUPERUSER_PASSWORD:?}
+      - POSTGRES_DB=postgres
+      - APP_DB_PASSWORD=${APP_DB_PASSWORD:?}
+      - TZ=UTC
+    networks: [stack]
+    healthcheck:
+      # ready only once the app role exists (initdb finished)
+      test: ["CMD-SHELL", "pg_isready -U postgres -d sub2api -q && psql -U postgres -d sub2api -Atc \"select 1 from pg_roles where rolname = 'sub2api'\" | grep -q 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+  redis:
+    image: redis:8-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
+    container_name: fg-sub2api-redis
+    logging: *logging
+    restart: unless-stopped
+    # the password goes in on stdin, so it never appears in the process list
+    command: ["sh", "-c", "printf 'requirepass %s\\n' \"$$REDIS_PASSWORD\" | exec redis-server - --appendonly yes --appendfsync everysec"]
+    volumes:
+      - redis-data:/data
+    environment:
+      - REDIS_PASSWORD=${REDIS_PASSWORD:?}
+    networks: [stack]
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+networks:
+  stack:
+    name: fluxgate-sub2api-net
+volumes:
+  app-data:
+  pg-data:
+  redis-data:

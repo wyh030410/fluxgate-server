@@ -1,0 +1,5 @@
+# Optional playground step (PR #48, after security review). Same columns as cutover-urls.tsv;
+# run with cutover-urls.sh once /playground.html is in the page regex of fluxgate-static.conf.
+GET	/playground.html	200	-	hdr:^content-security-policy:.*default-src 'none'	site CSP on the playground (B1)
+GET	/playground.html	200	-	hdr:^x-content-type-options: *nosniff	nosniff on the playground (B1)
+GET	/playground.html	200	-	Fluxgate	playground page served statically, not the SPA

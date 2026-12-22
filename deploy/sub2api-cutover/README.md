@@ -1,5 +1,7 @@
 # sub2api 切流手册（new-api → 新建的独立 sub2api 实例 T）
 
+> **2026-12-22 起的新方案见 [`deploy/sub2api/PLAN.md`](../sub2api/PLAN.md)。** 本目录的 `nginx/` 继续使用，由 deploy-check 检查。反向追平、handover、对账脚本和 `target/` 属于旧切换方案，不再使用，作为历史保留；是否删除要业主确认，并在以后单独的 PR 里做。
+
 范围：fluxgate.tech 网站和网关，以及管理域名 sub2api.fluxgate.tech。不含桌面端打包。
 - 本目录归 release：切流和回滚脚本、T 的 compose、nginx 候选配置、对账 SQL、演练。
 - sub2api 本身的实现、导入工具和反向追平工具归 gateway（PR #35 及后续），本目录只钉它们的提交号和 sha256。

@@ -10,7 +10,7 @@
 # the body. Exit 1 on any mismatch. Prints one line per URL.
 set -u
 base=${1:?base url}; admin=${2:?admin base url}; shift 2
-list=$(dirname "$0")/cutover-urls.tsv
+list=${URL_LIST:-$(dirname "$0")/cutover-urls.tsv}   # URL_LIST=playground-urls.tsv for the optional playground step
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 fail=0; n=0
 while IFS='	' read -r method path want mode needle why; do

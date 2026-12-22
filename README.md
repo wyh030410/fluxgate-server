@@ -10,7 +10,7 @@ This repository contains the source code and deployment configuration for `fluxg
 | `src/new-api/` | Full source from `QuantumNous/new-api` at revision `04dfcbb7128982d78b63a2ecb15f6d20c7305f44`, matching the production image. |
 | `src/sub2api/` | Full source from `Wei-Shaw/sub2api` at revision `9494105c7e350937a61bd78b3f913a5a10867f58`, matching the production image. |
 | `deploy/new-api/` | Docker Compose configuration for `/home/ubuntu/new-api/`. |
-| `deploy/sub2api/` | Docker Compose configuration for `/home/ubuntu/sub2api/`. Use the base file and the override together. |
+| `deploy/sub2api/` | The fresh sub2api stack (sub2api + PostgreSQL + Redis, pinned images): `compose.yml`, `.env.example`, `ops/` (backup, restore drill, upgrade, rollback, monitor). Plan: `deploy/sub2api/PLAN.md`; commands: `deploy/sub2api/RUNBOOK.md`. The S-old Compose files for `/home/ubuntu/sub2api/` (base + override) are in `deploy/sub2api/s-old/`. |
 | `deploy/nginx/` | Site configuration for `/etc/nginx/sites-enabled/fluxgate` and the snippet at `/etc/nginx/snippets/fluxgate-public.conf`. |
 | `docs/` | Operations checklist, `RELEASE.md` (release and rollback runbook) with the `release-log.md` template, and `DESKTOP-LOGIN.md`, the Fluxgate Agent desktop login contract implemented in `src/new-api` (endpoints, configuration, deployment). |
 | `tools/desktop-login-e2e/` | End-to-end test that drives a locally built new-api with the Fluxgate Agent client code. |
@@ -72,7 +72,7 @@ After deploying on a new or wiped server, the database is empty, so these new-ap
 
 The `?v=2` query on `Logo` busts browser caches after a logo change.
 
-Sub2API: copy `deploy/sub2api/.env.example` to `.env` and fill in the values on the server. If `ADMIN_EMAIL` and `ADMIN_PASSWORD` are empty, Sub2API auto-setup creates an admin and prints a one-time password in its container logs.
+Sub2API (fresh stack): follow `deploy/sub2api/RUNBOOK.md`; `ops/gen-env.sh` writes a 0600 `.env` with random secrets. S-old: copy `deploy/sub2api/s-old/.env.example` to `.env` and fill in the values on the server. If `ADMIN_EMAIL` and `ADMIN_PASSWORD` are empty, Sub2API auto-setup creates an admin and prints a one-time password in its container logs.
 
 ### TLS certificate on a fresh server
 

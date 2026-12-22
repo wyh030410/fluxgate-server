@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# Encrypted backup of the sub2api stack. Run as root (cron: ops/cron.example).
+#   bash ops/backup.sh [label]        label: daily (default) | pre-upgrade | manual
+# Writes, in $BACKUP_DIR (root 0700, outside every container volume):
+#   sub2api-<UTC>-<label>.db.dump.gpg    pg_dump -Fc of database sub2api
+#   sub2api-<UTC>-<label>.appdata.tgz.gpg  the app-data volume (config.yaml, pricing file)
+#   sub2api-<UTC>-<label>.counts        row count per table (no content), for restore-drill.sh
+#   MANIFEST                               one line per file: time, size, sha256, key id
+# Plaintext never touches the disk: pg_dump and tar stream through gpg, encrypted to
+# the public key BACKUP_GPG_FPR only. This host has no private key (checked each run).
+# Retention: files of this script older than BACKUP_KEEP_DAYS are removed, but the
+# newest 3 database backups are always kept. Nothing else in the directory is touched.
+# Any failure posts an alert (ops/alert.sh) and exits non-zero.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd); stack=${STACK_DIR:-$(dirname "$here")}
+label=${1:-daily}
+case "$label" in daily|pre-upgrade|manual) ;; *) echo "label: daily|pre-upgrade|manual" >&2; exit 2 ;; esac
+envval() { sed -nE "s/^$1=(.*)$/\1/p" "$stack/.env" | tail -1; }
+fpr=$(envval BACKUP_GPG_FPR); dir=$(envval BACKUP_DIR); keep=$(envval BACKUP_KEEP_DAYS); pub=$(envval BACKUP_GPG_PUBKEY)
+dir=${dir:-/var/backups/fluxgate-sub2api}; keep=${keep:-14}; pub=${pub:-$here/backup-pubkey.asc}
+DC="docker compose --project-directory $stack -f $stack/compose.yml"
+fail() { echo "backup FAILED: $*" >&2; bash "$here/alert.sh" "sub2api backup FAILED ($label): $*" || true; exit 1; }
+[ -n "$fpr" ] || fail "BACKUP_GPG_FPR is empty"
+# one ops command at a time (an upgrade stops the app); upgrade.sh already holds the lock
+if [ "${FLOCK_HELD:-}" != 1 ]; then
+  exec 9>"$stack/.ops.lock"; got=
+  for _ in $(seq 1 900); do flock -n 9 && { got=1; break; }; sleep 1; done   # portable: no flock -w
+  [ -n "$got" ] || fail "ops lock busy for 15 min"
+fi
+umask 077
+mkdir -p "$dir"; chmod 0700 "$dir"
+# a throwaway keyring with only the public key; no private key can exist in it
+gh=$(mktemp -d); trap 'rm -rf "$gh"' EXIT
+gpg --homedir "$gh" --batch -q --import "$pub" 2>/dev/null || fail "cannot import $pub"
+gpg --homedir "$gh" --batch --with-colons --list-keys "$fpr" 2>/dev/null | grep -q "^fpr:::::::::$fpr:" || fail "BACKUP_GPG_FPR does not match $pub"
+[ -z "$(gpg --homedir "$gh" --batch --list-secret-keys 2>/dev/null)" ] || fail "a private key is present"
+enc() { gpg --homedir "$gh" --batch --yes --trust-model always --compress-algo none -e -r "$fpr" -o "$1"; }
+ts=$(date -u +%Y%m%dT%H%M%SZ); base="$dir/sub2api-$ts-$label"
+# 1. database (custom format, consistent snapshot, low priority)
+$DC exec -T postgres sh -c 'exec ionice -c3 nice -n19 pg_dump -U postgres -d sub2api -Fc --serializable-deferrable' \
+  | enc "$base.db.dump.gpg.partial" || fail "pg_dump or gpg failed"
+# shellcheck disable=SC2015
+[ -s "$base.db.dump.gpg.partial" ] && mv "$base.db.dump.gpg.partial" "$base.db.dump.gpg" || fail "empty database backup"
+# row counts of the same moment (taken right after the dump; counts only), for the restore drill
+$DC exec -T postgres psql -U postgres -d sub2api -At -v ON_ERROR_STOP=1 < "$here/table-counts.sql" > "$base.counts" || fail "row counts failed"
+# 2. app data volume (no logs)
+$DC exec -T sub2api sh -c 'cd /app/data && tar -czf - --exclude=./logs .' \
+  | enc "$base.appdata.tgz.gpg.partial" || fail "app data tar or gpg failed"
+mv "$base.appdata.tgz.gpg.partial" "$base.appdata.tgz.gpg"
+# 3. manifest: the OpenPGP header shows the recipient key id; no private key is needed for that
+for f in "$base.db.dump.gpg" "$base.appdata.tgz.gpg"; do
+  # list-packets exits 2 here (no secret key to decrypt with, by design); only the header matters
+  kid=$( { gpg --homedir "$gh" --batch --list-packets "$f" 2>/dev/null || true; } | sed -nE 's/.*pubkey enc packet: version [0-9]+, algo [0-9]+, keyid ([0-9A-F]+).*/\1/p' | head -1)
+  [ -n "$kid" ] || fail "no public-key encryption header in $(basename "$f")"
+  printf '%s %s size=%s sha256=%s keyid=%s\n' "$ts" "$(basename "$f")" "$(stat -c %s "$f")" "$(sha256sum "$f" | cut -d' ' -f1)" "$kid" >> "$dir/MANIFEST"
+done
+chmod 0600 "$base".* "$dir/MANIFEST"
+# 4. retention: only this script's files, never the newest 3 database backups
+newest=$(ls -1t "$dir"/sub2api-*.db.dump.gpg 2>/dev/null | head -3)
+find "$dir" -maxdepth 1 -type f \( -name 'sub2api-*.db.dump.gpg' -o -name 'sub2api-*.appdata.tgz.gpg' -o -name 'sub2api-*.counts' \) -mtime +"$keep" | while read -r f; do
+  stem=${f%.db.dump.gpg}; stem=${stem%.appdata.tgz.gpg}; stem=${stem%.counts}
+  case "$newest" in *"$stem.db.dump.gpg"*) continue ;; esac
+  rm -f -- "$f" && echo "pruned $(basename "$f")"
+done
+echo "backup ok: $(basename "$base").db.dump.gpg ($(stat -c %s "$base.db.dump.gpg") bytes), appdata ($(stat -c %s "$base.appdata.tgz.gpg") bytes)"

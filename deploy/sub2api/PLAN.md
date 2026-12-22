@@ -1,0 +1,256 @@
+# sub2api 全新部署方案
+
+状态：2026-12-22，方案和隔离 QA 栈已就绪，生产未动。命令都在 [RUNBOOK.md](RUNBOOK.md)。
+
+**结论**：在生产机上新建一个 sub2api 栈，用上游官方镜像，不改代码。不把 S-old 提升为唯一网关（理由见 §7）。不做反向追平，也不导入老用户（可选，见 §10）。上线前有两个阻点：余额可能扣成负数，以及售价需要业主确认（§12）。所有管理后台操作都要等业主本人先在后台接受管理员合规承诺（§13）。
+
+## 1. 架构与配置
+
+- 一个 Compose 项目 `fluxgate-sub2api`，包含 sub2api、PostgreSQL 和 Redis。nginx 用主机上现有的那一个。
+- 镜像按 tag 和 digest 固定：
+  - `weishaw/sub2api:0.2.31@sha256:056e4b8a…7f60`（revision eb78a337，等于上游标签 v0.2.31）
+  - `postgres:17-alpine@sha256:84962f84…c5db325`
+  - `redis:8-alpine@sha256:7c001f90…ddb2`
+  - 对照基线是 0.2.26（`sha256:2fae951d…a8fa`，即上游 9494105）。
+- 配置只放在 `compose.yml` 和 `.env.example` 两个文件里。
+- 密钥放在主机的 `/opt/fluxgate-sub2api/.env`，权限 0600，属主 root。`ops/gen-env.sh` 生成 6 个各 32 字节的随机值，不打印出来。
+- 端口只有 `127.0.0.1:18090`。PostgreSQL 和 Redis 不发布端口。
+- 应用以非超级用户 `sub2api` 连库（`initdb/10-app-role.sh`）。Redis 密码从 stdin 传入，不出现在进程参数里。日志用 json-file，单个 20m，保留 5 个。
+
+## 2. 上游不改
+
+- 补丁清单：**无**。`src/sub2api` 与上游 9494105 完全一致（树 6f7ef172…），只用官方镜像，不在本地构建。
+- 如果将来必须打补丁：补丁以 `patches/NNNN-*.patch` 入库，基于对应的上游标签。用 `git am` 重放到新标签上，构建出的镜像按 digest 固定，替换 `SUB2API_IMAGE`，走同一套升级流程。
+- 上游升级：逐个标签读发行说明、新增迁移和破坏性变更，然后在隔离栈上用恢复出的数据库跑一遍 `ops/upgrade.sh <tag@digest>`。全部通过后，再在生产执行同一条命令。
+
+## 3. 升级与回滚（各一条命令）
+
+- 升级：`sudo bash ops/upgrade.sh weishaw/sub2api:<版本>@sha256:<digest>`。
+  - 不是 tag@digest 形式的引用会被拒绝。
+  - 步骤依次为：拉取镜像 → **加密备份（必做的第一步）** → 停应用 → 用 `CREATE DATABASE … TEMPLATE` 在本机做快照 `sub2api_pre_<UTC>` → 写入 `upgrade-history.log` → 换镜像 → 启动 → 等待健康。180 秒内不健康就自动回滚。
+- 回滚：`sudo bash ops/rollback.sh`。
+  - 镜像恢复到上一版，数据库换回升级前的快照（上游没有 down migration）。
+  - 失败的库改名为 `sub2api_failed_<UTC>` 保留，不删除。升级后写入的数据只存在于这个库里。
+  - 只换镜像：`--image-only`。
+- QA 已演练：0.2.26→0.2.31 升级（迁移 305→307），回滚回 0.2.26，第二次回滚被拒绝，再次升级 13 秒后健康。演练中发现快照名大小写的问题，已修复后重测。
+
+## 4. 备份与恢复演练（默认开启）
+
+- 每天 03:17 UTC 运行 `ops/backup.sh daily`（`cron.example`）。
+  - `pg_dump -Fc` 和 app-data 用 gpg 公钥加密后写入 `/var/backups/fluxgate-sub2api`。这个目录不在容器卷里。
+  - 同时生成 `.counts`（每表行数）和 MANIFEST。
+  - 保留 14 天，且至少保留最新的 3 份。只清理自己生成的文件。
+- 服务器上只有公钥：生产备份公钥 0E46CFC9…397E。每次备份都会检查本机没有私钥。
+- 恢复演练在持有私钥的机器上做：`gpg -d X.db.dump.gpg | bash ops/restore-drill.sh X.counts`。
+  - 恢复到同一镜像的临时容器（internal 网络，无端口），逐表比较行数，记录耗时。容器用完即删。
+- QA 结果（隔离栈，QA 自己的密钥）：
+  - 备份用时 2 秒：库 545,116 B，app-data 28,054 B。
+  - 恢复用时 2 秒：105 张表行数全部一致（共 395 行）。
+- 异地副本和私钥保管见 §17 第 8 项和 §19 的选择项。
+
+## 5. 监控、告警与日志
+
+- compose 健康检查覆盖三个服务。`ops/monitor.sh` 每 5 分钟检查一次：
+  - 容器健康；
+  - `127.0.0.1:18090/health`；
+  - 外部 `https://fluxgate.tech/health`；
+  - 磁盘使用低于 85%；
+  - 最新备份不超过 26 小时。
+- 只在状态变化时告警：`ops/alert.sh` 向 `ALERT_WEBHOOK_URL` POST `{"text": …}`（Slack incoming-webhook 格式）。具体用哪个 webhook 由业主选（§19）。
+- QA 测试：先报 PROBLEM，同一故障不重复告警，恢复后报 RECOVERED，webhook 共收到 2 次。
+- 日志：Docker json-file 20m×5；nginx 的访问日志格式是 `fg_noquery`（不含查询串、Authorization 和 Cookie）。
+
+## 6. 回退
+
+- 切换后，new-api 和 S-old 只**停止**、不删除，保留 14 天（天数可由业主改）。nginx 用 `switch-site.sh` 指回旧站点即可回退。
+- **不做反向追平。** 切换后在新栈上发生的一切（注册、key、充值、用量、余额）回退后都会丢失，也不会写回旧系统。回退之前要先导出新栈的这些数据，供人工核对。
+
+## 7. 新建与提升 S-old 的比较
+
+结论：**新建更安全。**
+
+| 方面 | 提升 S-old | 新建 |
+| --- | --- | --- |
+| 数据库角色 | 应用用户就是 POSTGRES_USER（超级用户），不符合底线第 6 项，改动要在现网库上动角色 | 初始化时就是非超级用户 |
+| 镜像固定 | postgres、redis 只有 tag（override 是 17-alpine，base 写的是 18-alpine） | 三个镜像都按 digest 固定 |
+| 残留 | 4 张非标准表（含 `users_pw_backup`）、管理员余额 1,000,994.63、兑换码，以及 new-api 上游 key（485 条用量） | 无 |
+| 对现网的影响 | S-old 正在为 new-api 提供上游。改设置、升级到 0.2.31 或停机整理都会立即影响线上流量。2 核 3.8 GB 的主机上很难不停机完成整改 | 与现网并行搭建，切换前不碰现网 |
+| 新建要付出的 | — | 重建 1 个分组和 1 个上游账号（少量手工操作）；业主需要在新后台重新接受合规承诺 |
+
+S-old 在 new-api 下线之前保持原样。下线后**停用**（不删除）它的上游 key 和容器，这一步要业主确认，加密备份全部保留。
+
+## 8. 从 S-old 带过来的配置
+
+- 只在新后台**重新录入**，不复制表：
+  - 分组：改名为 `fluxgate-anthropic`，倍率 1，`claude_code_only=false`；
+  - 上游账号：anthropic；
+  - 必要的设置。
+- 上游凭据由业主本人在新后台录入，不经过文件或邮件。S-old 账号原来用的 socks5 代理，是否保留由业主决定。
+- 合规承诺不能带过来，必须重新接受（§13）。
+
+S-old 残留清理清单（恢复副本只读核对的结果）。原则是能停用就不删除；每一次删除或重新初始化都是单独的一步，需要业主确认；加密备份一律保留：
+
+1. new-api 上游 key（id 1）：new-api 下线后**停用**。
+2. 管理员 1 的测试余额和兑换码：停用兑换码；余额是否清零由业主决定。
+3. 表 `users_pw_backup`、`groups_video_price_backup_220`、`scheduled_test_*`：保持不动。如要删，先由业主确认，再单独删除。
+4. 重新初始化 S-old：会失去分组、渠道、设置和 12-08 的合规确认记录，**不建议**。
+
+## 9. 切换时会坏的东西
+
+- 官网：旧的 `/api/pricing`、`/api/status`、fg-auth、gate、fg-nav 都不存在了。新官网（PR #46）改用 sub2api 原生接口，要和新栈同时上线。
+- 登录：new-api 的会话和 OAuth（`/oauth/*`、`/sign-in`）失效，用户需要在 sub2api 重新注册。Google 回调改为 `/api/v1/auth/oauth/google/callback`，需要在 Google 控制台登记。
+- 桌面客户端：14 个旧桌面接口不存在。旧客户端每 60 秒重试一次，会一直失败，新客户端必须在切换当天发布。
+- 客户的 key：不导入时，所有 new-api key 立即失效（9 位客户有启用中的 key）。余额也不会带过来（3 位客户有正余额，没有充值记录）。
+- 价格：按官方价上线后，部分模型的价格会变（§11）。
+- 支付回调和 new-api 管理接口：nginx 返回 503 或 404（已有的路由表和 deploy-check 覆盖这些）。
+
+## 10. 老用户导入（可选，默认不导入）
+
+- N-old 共有 29 个用户，都未删除，28 个启用。其中 role 1 有 28 个，管理员 1 个；启用的客户 27 个。
+- 有消费记录的客户 4 个（14 天内都有），正余额 3 个，有启用 key 的 9 个，充值 0 次。
+- 统计来自 2026-12-21 12:23Z 的备份，恢复副本已于 02:08:26Z 销毁。
+- 如果业主决定导入，按网关报告 §4 执行：一次性脚本，排除 `id=33` 测试号，生成审计 CSV，只导入业主批准的正余额。
+
+## 11. 计价与上线范围
+
+- 计价规则（上游原生）：
+  - `total_cost` 先按分组 `model_pricing` 计算，没有则用渠道 `model_pricing`，再没有则用基础价；
+  - `actual_cost = total_cost × 分组倍率`。
+  - 只有在基础价就是官方价、折扣用分组倍率、没有覆盖、也没有用户专属倍率时，"官方价与实收"两列才有原生意义。
+- 上线范围（业主已定）：
+  - 13 个在售模型全部按官方美元基础价，包括官方的长上下文档位；
+  - `fluxgate-anthropic` 倍率为 1；
+  - 分组和渠道都不填偏离官方价的价格。
+- 价格变化：
+  - Haiku 4.5 现在按官方价的 2 倍（输入）和 4 倍（输出）卖，上线后会降价；
+  - Opus 5.5 和 Haiku 5.5 现在约为官方价的 0.27 倍，上线后会涨价；
+  - 逐模型对照表见网关的 `sub2api-initial-config/pricing-and-groups.json`。
+  - 该表中有 5 个模型（mythos-5-2、opus-5、sonnet-5-5、sonnet-5、sonnet-4-6）没有公开常规价。开放之前，要先核实它们在基础价库里的官方价。
+- **上线阻断检查（26 次调用）**：
+  - 时机：生产新栈配置完、管理员设置完成之后，DNS/nginx 切流量之前。
+  - 账号：专用测试用户，放在 `fluxgate-anthropic`，用小额余额作为花费上限。key 在切换当天创建，只通过 0600 的 qa-access 文件交给 QA。
+  - 内容：QA 对 13 个模型各做 1 次流式和 1 次非流式调用，只做这 26 次。每次记录状态码、响应里的 model、usage 记录，并核对 `total_cost`、`actual_cost` 与官方价。
+  - 26 次全部通过后才切流量。用完把 key **停用**（不删除）。
+
+## 12. 上线阻点
+
+1. **余额可以扣成负数**：最终结算的第二次扣款不带余额条件（`usage_billing_repo.go:245-274`，0.2.31 同样如此）。隔离测试已准备好：mock Anthropic 上游返回固定 usage，用小余额同时发并发请求和一个流式请求。这项测试要等管理员解锁后才能跑。由业主选择处理方式（§19）。
+2. **售价**：按 §11 用官方价，倍率 1。5 个没有公开价的模型要先核实价格。
+
+## 13. 管理员合规承诺
+
+- 上游版本 v2026.06.10。未接受时，管理和支付管理路由返回 423（`ADMIN_COMPLIANCE_ACK_REQUIRED`）；注册、`/v1` 和计费不受影响。
+- 在任何生产管理操作之前，业主本人（或业主指定的管理员）要在后台阅读并接受。我们不代任何人接受，也不在数据库或代码里绕过。
+- 要特别注意 §4.3：在缺乏必要授权、资质、备案、许可、评估或合同安排的情况下，不得向公众或不特定对象提供 API 中转、模型调用转售或付费调用等服务。是否满足这些条件由业主判断。
+- 12-08 在 S-old 上的那次接受是否属于业主本人，正在问业主。
+
+## 14. 管理后台配置（全部等业主接受承诺后再做）
+
+| # | 设置或操作 | 值 |
+| --- | --- | --- |
+| 1 | `registration_enabled` | 业主选择（§19）；新安装默认关闭 |
+| 2 | `default_balance` 和各注册来源的赠送 | 0 |
+| 3 | `channel_monitor_hide_user_ranking` | true |
+| 4 | `payment_enabled` | 保持 false（默认） |
+| 5 | `subscription_enabled` | **改为 false**（默认是开启的，会留下一个点了没用的"续费"按钮） |
+| 6 | 分组 | `fluxgate-anthropic`，anthropic，倍率 1，`claude_code_only=false`，不设用户专属倍率 |
+| 7 | 上游账号 | 业主录入，挂到这个分组，并限定模型 |
+| 8 | 渠道 | 关联这个分组；核对 13 个模型的官方基础价和长上下文档位，不加覆盖 |
+| 9 | `model_plaza_enabled` / `model_plaza_require_auth` | true / false |
+| 10 | Google 登录 | 回调 `https://fluxgate.tech/api/v1/auth/oauth/google/callback`（可选） |
+| 11 | 站名和 logo | `Fluxgate`，`https://fluxgate.tech/brand/logo.svg?v=2` |
+| 12 | `contact_info` | 业主给的话就填，会显示在官网页脚 |
+| 13 | `login_agreement_documents` | 不配置，官网不显示协议链接 |
+| 14 | `balance_low_notify_recharge_url` | 不要填 `/purchase` |
+| 15 | 人工加余额 | 只由管理员在用户页操作，逐笔核对 |
+
+`custom_menu_items` 和 connect-desktop 页面都不需要了，因为桌面改成了只粘贴 key（§16）。
+
+## 15. 官网与操练场
+
+- 官网为 PR #46，在 **69968f9** 构建（Node 24，15/15 测试通过）。它是唯一的公开站，产物上传到 `/var/www/fluxgate/`。合并要等业主同意。
+- 安全响应头（安全复核 B1）：
+  - CSP、Referrer-Policy 和 nosniff 放在共用 snippet `nginx/fluxgate-site-headers.conf` 里；
+  - `= /`、各个 `.html` 页面和 `/site/` 都 include 它，`= /` 还要另写一次 `X-Fluxgate-Mode`；
+  - deploy-check 会静态检查所有返回 HTML 的 location，也检查路由表里每个页面的响应头。
+- **B1 修好并验证之前，`/` 不得切到新站。**
+- 隔离验证结果：
+  - 在 18091 上用 `curl -sI` 检查：`/`、`/home.html`、`/models.html`、`/docs.html` 和 `/site/` 资源都带完整 CSP 和 nosniff；
+  - headless Chrome 检查：CSP 违规 0、页面错误 0，也没有外部请求。控制台里唯一的报错是模型广场返回 404，因为广场还没开启。
+- 操练场为 PR #48，在 **c68320a** 构建（21/21 通过）。它是**单独、可选**的一步，不阻塞官网上线，安全复核 PR #48 通过后才上线。上线方法：把 `playground` 加进页面的正则。`/v1/` 已经在共用代理里关闭了 `proxy_buffering`。隔离栈上它单独在 18092，可以随时拿掉。
+- **Airwallex（隐私和安全项）**：
+  - 上游控制台把 `@airwallex/components-sdk` 打进了每个页面都会加载的 `vendor-misc` chunk，SDK 一加载就插入两个外部脚本：`static.airwallex.com/…/sdk-controller` 和 `checkout.airwallex.com/…/elements.bundle.min.js`。即使关闭支付也会加载，没有设置项能关掉。
+  - 不改代码的拦截办法：nginx 在控制台响应上再加一条 CSP，`script-src 'self' 'unsafe-inline'; frame-src 'self'`。浏览器同时执行两条策略，nonce 脚本仍然能运行（第二条里的 `'unsafe-inline'` 放行它），外部脚本则被拦。
+  - QA 已模拟：/login、/register、/keys、/key-usage 两个脚本都被拦下，页面正常，没有页面错误。
+  - 代价：如果以后启用 Turnstile 或验证码，要把对应的域加进这条 CSP。现有的 L6 断言要相应修改。
+  - 这一项要等安全复核后才放进生产配置。
+
+## 16. 桌面客户端
+
+- 只粘贴 key：不需要连接页、自定义菜单、登出例外或 frame 响应头，JWT 有效期保持上游默认。
+- 保留：同一域名下的 `/api/v1` 和 `/v1`、静态的 `/download/` 和 `/downloads/`、分组 `fluxgate-anthropic`。
+- 隐藏语音输入：sub2api 没有 `/v1/audio/transcriptions`。
+- 新客户端在切换当天发布。官网需要安装包的版本号、下载地址、大小和 SHA256，写进 `site/src/lib/links.ts`，然后重新构建。
+
+## 17. 上线底线
+
+"QA" 表示已在隔离栈验证，"切换前" 表示是生产上的检查（只读命令，见 RUNBOOK §7）。
+
+| # | 要求 | 本设计如何满足 | 验证 | 状态 |
+| --- | --- | --- | --- | --- |
+| 1 | 只开放 443 和 80（80 只做跳转），SSH 限制来源，PG、Redis、sub2api 只在本机 | compose 只发布 127.0.0.1:18090 | 外部 `nmap -Pn -p- <IP>`；主机 `ss -lntp`；导出安全组规则 | 切换前 |
+| 2 | 强制 HTTPS | 现有 80 server 返回 301 | `curl -sI http://fluxgate.tech/` 返回 301；`openssl s_client -connect fluxgate.tech:443 -servername fluxgate.tech` 证书有效 | 切换前 |
+| 3 | 管理端只对 allow-list 开放 | 公网主机上 `/api/v1/admin/` 返回 404；管理员通过 SSH 隧道或带 allow-list 的管理域名访问 | 非 allow-list 来源请求返回 404 或 403；`/api/v1/auth/login` 正常 | QA 18091 返回 404；切换前再验 |
+| 4 | 没有默认密钥，setup 关闭，注册默认关闭 | gen-env 生成 32 字节随机值；setup 安装后不再注册 | 6 个密钥都是 64 hex 且互不相同；弱口令返回 401；`/setup/install` 返回 404；注册返回 403 | QA 通过 |
+| 5 | 密钥只在 0600 的 env 文件里 | `.env` 0600 root | `stat`；gitleaks 0；三个镜像的 `docker history` 都干净；Redis 密码不在进程参数里 | QA 通过 |
+| 6 | 数据库角色不是超级用户，外部访问 5432 被拒 | initdb 创建 `sub2api` 角色 | `rolsuper=f`；主机上没有 5432 和 6379 | QA 通过 |
+| 7 | 日志里没有密钥 | `fg_noquery` 日志格式 | 在 header、query、body、cookie 里放 canary，nginx、docker 和 app 日志 grep 都是 0 | QA 通过 |
+| 8 | 每天加密备份，私钥不在服务器上，恢复有记录 | §4 | 备份和恢复演练（耗时、行数和比较结果） | QA 通过；异地副本和私钥保管在切换前做 |
+| 9 | 支付回调验签且幂等，只有管理员能改余额 | 支付不开启（`payment_enabled=false`，回调没有可处理的订单）；加余额只走管理员路由 | 普通用户调管理员加余额接口返回 401 或 403（等管理员解锁后测）；保持支付关闭 | 部分 |
+| 10 | 镜像固定 | tag@digest | `docker compose config` 能看到 digest；deploy-check 会断言 | QA 通过 |
+
+改进待办（不阻塞上线）：
+
+- 登录限速和告警（nginx 已有 `fg_auth`）；
+- 管理员 TOTP；
+- HSTS 和控制台 CSP 收紧（含 Airwallex）；
+- 日志保留期；
+- 依赖漏洞扫描；
+- 每个运维人员一把 SSH key。
+
+## 18. 发布顺序与时序
+
+| 步骤 | 内容 | 前提 |
+| --- | --- | --- |
+| 0 | 合并本 PR；在生产机部署新栈（RUNBOOK §1）；首次备份 | 业主同意 |
+| 1 | 业主在新后台接受合规承诺，完成 §14 的配置 | 业主本人 |
+| 2 | 跑余额测试和计费核对（隔离栈），以及 §17 的切换前检查 | 1 |
+| 3 | **26 次真实上游调用检查**（§11），全部通过 | 1、2 |
+| 4 | 官网 PR #46：合并，构建，上传 | B1 已验证，业主同意 |
+| 5 | 网关配置（nginx 站点文件和 snippet，`nginx -t`） | 4 |
+| 6 | 发布桌面新版本，并更新官网的下载信息 | 和步骤 4 同时上线 |
+| 7 | DNS/nginx 切流量 | 3 通过；**阶段 4，等通知** |
+| 8 | 停止 new-api 和 S-old，保留 14 天，之后按 §8 停用 | 业主确认 |
+| 可选 | 操练场 PR #48 | 安全复核通过 |
+
+## 19. 业主选择项
+
+| 事项 | 选项 |
+| --- | --- |
+| 余额为负 | a 接受原生语义，并提高预留额（推荐先做隔离测试）；b 要求严格不为负（需要上游修复或补丁）；c 设一个容忍额度 |
+| 售价 | a 官方价、倍率 1（已定）；b 统一的分组倍率；c 按模型定售价（需要补丁，维护代价中到高） |
+| 注册 | a 开启（邮箱注册，余额 0）；b 关闭，邀请制 |
+| 老用户导入 | a 不导入（默认）；b 只导入有邮箱的账号；c 再加上业主批准的余额 |
+| 12-08 的合规确认 | a 是业主本人做的；b 不是，要在新后台重新接受（新建方案无论如何都要重新接受） |
+| 告警 webhook | a Slack 或企业微信或飞书机器人；b 业主自己的 relay |
+| 异地备份和私钥保管 | a 业主自己的电脑加离线 U 盘；b 云对象存储（只放密文）加业主保管私钥；M2（私钥和备份放在同一处）由业主决定 |
+| 旧栈保留天数 | 14（默认），或其他天数 |
+| 桌面会话 | a 只用 key（推荐）；b 完整会话（需要 2 个补丁接口） |
+| 每次请求的用量 | a 在网页 `/usage` 查看；b 在桌面内查看 |
+| Airwallex 拦截 | a 安全复核通过后加上第二条 CSP；b 等上游修复 |
+
+## 20. deploy/sub2api-cutover 目录
+
+- 这个目录里的 nginx 文件**继续使用**：新栈和旧方案的 T 一样在 127.0.0.1:18090。§15 和 §17 的要求就是在这些文件里实现的，由 deploy-check 检查。
+- 旧切换方案的脚本（反向追平、handover、对账）和 `target/` 不再使用，作为历史保留；在本目录 README 加一条指向本文的说明。
+- 是否删除，要业主确认，在以后单独的 PR 里做。本次不删除任何内容。

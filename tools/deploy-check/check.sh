@@ -16,17 +16,34 @@ echo "== compose: deploy/new-api"
   PG_PASSWORD=x REDIS_PASSWORD=x SESSION_SECRET=x \
   docker compose --env-file /dev/null -f docker-compose.yml config -q)
 
-echo "== compose: deploy/sub2api (base + override)"
-(cd "$ROOT/deploy/sub2api" && \
+echo "== compose: deploy/sub2api/s-old (S-old layout, kept as the rollback reference)"
+(cd "$ROOT/deploy/sub2api/s-old" && \
   POSTGRES_PASSWORD=x \
   docker compose --env-file /dev/null -f docker-compose.yml -f docker-compose.override.yml config -q)
 
-echo "== compose: deploy/sub2api fails without POSTGRES_PASSWORD"
-if (cd "$ROOT/deploy/sub2api" && env -u POSTGRES_PASSWORD \
+echo "== compose: deploy/sub2api/s-old fails without POSTGRES_PASSWORD"
+if (cd "$ROOT/deploy/sub2api/s-old" && env -u POSTGRES_PASSWORD \
   docker compose --env-file /dev/null -f docker-compose.yml -f docker-compose.override.yml config -q) 2>/dev/null; then
   echo "expected a missing POSTGRES_PASSWORD to fail" >&2
   exit 1
 fi
+
+echo "== compose: deploy/sub2api (fresh stack, PLAN.md)"
+NS="$ROOT/deploy/sub2api"
+nsimg=$(sed -n 's/^SUB2API_IMAGE=//p' "$NS/.env.example")
+nsdummy="SUB2API_IMAGE=$nsimg PG_SUPERUSER_PASSWORD=x APP_DB_PASSWORD=x REDIS_PASSWORD=x JWT_SECRET=x TOTP_ENCRYPTION_KEY=x ADMIN_EMAIL=a@example.test ADMIN_PASSWORD=x UPSTREAM_HOSTS=api.anthropic.com"
+nsr=$(env $nsdummy docker compose --env-file /dev/null --project-directory "$NS" -f "$NS/compose.yml" config 2>&1) || { echo "fresh compose does not render: $nsr" >&2; exit 1; }
+for v in SUB2API_IMAGE PG_SUPERUSER_PASSWORD APP_DB_PASSWORD REDIS_PASSWORD JWT_SECRET TOTP_ENCRYPTION_KEY ADMIN_PASSWORD; do
+  if (env $nsdummy env -u "$v" docker compose --env-file /dev/null --project-directory "$NS" -f "$NS/compose.yml" config -q) >/dev/null 2>&1; then
+    echo "fresh compose renders without $v" >&2; exit 1
+  fi
+done
+[ "$(printf '%s\n' "$nsr" | grep -c '^ *image: ')" = 3 ] || { echo "fresh compose: expected 3 images" >&2; exit 1; }
+printf '%s\n' "$nsr" | grep '^ *image: ' | grep -vqE '@sha256:[0-9a-f]{64}$' && { echo "fresh compose: an image is not pinned by digest (floor 10)" >&2; exit 1; }
+[ "$(printf '%s\n' "$nsr" | grep -c 'published:')" = 1 ] && printf '%s\n' "$nsr" | grep -q 'host_ip: 127.0.0.1' && printf '%s\n' "$nsr" | grep -q 'published: "18090"' \
+  || { echo "fresh compose: exactly one published port, 127.0.0.1:18090 (floor 1, 6)" >&2; exit 1; }
+printf '%s\n' "$nsr" | grep -q 'SECURITY_URL_ALLOWLIST_ENABLED: "true"' || { echo "fresh compose: URL allowlist not on" >&2; exit 1; }
+[ "$(printf '%s\n' "$nsr" | awk '/^[a-z]/{f=($0=="services:")} f' | grep -c 'max-size: 20m')" = 3 ] || { echo "fresh compose: every service needs capped logs" >&2; exit 1; }
 
 echo "== nginx -t ($NGINX_IMAGE)"
 le="$WORK/letsencrypt"
@@ -64,7 +81,10 @@ done
 # Rate limits on login and admin on both hosts.
 for f in "$CUT/nginx/fluxgate-sub2api.conf" "$CUT/nginx/pool.hardened.conf"; do
   grep -Eq 'limit_req zone=fg_auth' "$f" || bad "$f: no limit_req on auth"
-  grep -Eq 'limit_req zone=fg_admin' "$f" || bad "$f: no limit_req on admin"
+  case "$f" in
+    */fluxgate-sub2api.conf) grep -Eq '^[[:space:]]*location \^~ /api/v1/admin/ \{ default_type application/json; return 404' "$f" || bad "$f: admin API must be closed on the public host (floor item 3)" ;;
+    *) grep -Eq 'limit_req zone=fg_admin' "$f" || bad "$f: no limit_req on admin" ;;
+  esac
 done
 # Retired new-api surface: /api/ catch-all is 404 JSON, payment callbacks 503.
 grep -Eq 'location \^~ /api/ ' "$CUT/nginx/fluxgate-retired.conf" || bad "retired: no /api/ catch-all"
@@ -118,6 +138,47 @@ done
 # and the URL table asserts the header on both hosts.
 grep -Eqi '^[^#]*add_header[[:space:]]+Content-Security-Policy' "$CUT/nginx/fluxgate-sub2api.conf" "$PH" && bad "nginx adds a CSP on a sub2api site"
 [ "$(grep -c 'hdr:^content-security-policy:.*nonce-' "$ROOT/tools/deploy-check/cutover-urls.tsv")" -ge 2 ] || bad "cutover-urls.tsv: CSP header rows missing for both hosts"
+# B1 (security review of PR #46): every location that returns a public-site HTML page includes
+# the shared snippet with the CSP and nosniff (nginx add_header in a location replaces the
+# inherited ones, so each location must include it); /site/ assets send nosniff. The sub2api
+# SPA sends its own nonce CSP (L6 above). The QA front reuses the same files.
+SH="$CUT/nginx/fluxgate-site-headers.conf"
+grep -q "^add_header Content-Security-Policy \"default-src 'none'; script-src 'self';.*frame-ancestors 'none'; base-uri 'none'\" always;" "$SH" || bad "fluxgate-site-headers.conf: site CSP missing or changed"
+grep -q '^add_header X-Content-Type-Options "nosniff" always;' "$SH" || bad "fluxgate-site-headers.conf: nosniff missing"
+for f in "$CUT/nginx/fluxgate-static.conf" "$CUT/nginx/fluxgate-sub2api.conf" "$CUT/nginx/fluxgate-maintenance.conf" "$ROOT/deploy/sub2api/qa/front-server.inc" "$ROOT/deploy/sub2api/qa/front-playground.conf"; do
+  out=$(awk '
+    function flush() { if (html && !inc) print "location without the site headers snippet: " hdr; inloc=0 }
+    { line=$0; sub(/#.*/, "", line) }
+    !inloc && line ~ /^[ \t]*location[ \t]/ { inloc=1; depth=0; html=0; inc=0; hdr=line; if (line ~ /\.html/ && line !~ /return 30[12]/) html=1 }
+    inloc {
+      if (line ~ /try_files[^;]*\.html/ || line ~ /^[ \t]*index[ \t][^;]*\.html/) html=1
+      if (line ~ /include[ \t]+[^;]*fluxgate-site-headers\.conf;/) inc=1
+      n=gsub(/\{/, "{", line); m=gsub(/\}/, "}", line); depth+=n-m
+      if (depth<=0 && (n>0 || m>0)) flush()
+    }' "$f")
+  [ -z "$out" ] || bad "$f: $out (B1)"
+done
+grep -A4 'location \^~ /site/ {' "$CUT/nginx/fluxgate-static.conf" | grep -q 'include snippets/fluxgate-site-headers.conf;' || bad "fluxgate-static.conf: /site/ must include the site headers (nosniff, B1)"
+for m in sub2api maintenance; do
+  grep -A5 'location = / {' "$CUT/nginx/fluxgate-$m.conf" | grep -q 'include snippets/fluxgate-site-headers.conf;' || bad "fluxgate-$m.conf: location = / without the site headers (B1)"
+  # SITE-DEPLOY.md:69: a location with its own add_header loses the server-level X-Fluxgate-Mode.
+  grep -A5 'location = / {' "$CUT/nginx/fluxgate-$m.conf" | grep -q "add_header X-Fluxgate-Mode \"$m\" always;" || bad "fluxgate-$m.conf: location = / must repeat X-Fluxgate-Mode $m"
+done
+for p in / /home.html /models.html /docs.html; do
+  grep -q "^GET	$p	200	-	hdr:^content-security-policy:.*default-src 'none'" "$ROOT/tools/deploy-check/cutover-urls.tsv" || bad "cutover-urls.tsv: no CSP row for $p (B1)"
+  grep -qF "GET	$p	200	-	hdr:^x-content-type-options: *nosniff	" "$ROOT/tools/deploy-check/cutover-urls.tsv" || bad "cutover-urls.tsv: no nosniff row for $p (B1)"
+done
+grep -q "^GET	/site/[^	]*	200	-	hdr:^x-content-type-options: \\*nosniff	" "$ROOT/tools/deploy-check/cutover-urls.tsv" || bad "cutover-urls.tsv: no nosniff row for a /site/ asset (B1)"
+# Keys responses are never cached (security, improvement to B1); the location keeps the mode header.
+grep -A3 'location \^~ /api/v1/keys {' "$CUT/nginx/fluxgate-sub2api.conf" | grep -q 'add_header Cache-Control "no-store" always;' || bad "fluxgate-sub2api.conf: /api/v1/keys without Cache-Control no-store"
+grep -A4 'location \^~ /api/v1/keys {' "$CUT/nginx/fluxgate-sub2api.conf" | grep -q 'add_header X-Fluxgate-Mode "sub2api" always;' || bad "fluxgate-sub2api.conf: /api/v1/keys must repeat X-Fluxgate-Mode"
+grep -qF "GET	/api/v1/keys	401	sub2api	hdr:^cache-control: *no-store	" "$ROOT/tools/deploy-check/cutover-urls.tsv" || bad "cutover-urls.tsv: no no-store row for /api/v1/keys"
+# Playground (PR #48) is a separate optional step: its URL rows live in playground-urls.tsv and
+# are run only once that step is enabled; /playground.html must carry the site CSP and nosniff.
+PU="$ROOT/tools/deploy-check/playground-urls.tsv"
+grep -qF "GET	/playground.html	200	-	hdr:^content-security-policy:.*default-src 'none'	" "$PU" || bad "playground-urls.tsv: no CSP row for /playground.html (B1)"
+grep -qF "GET	/playground.html	200	-	hdr:^x-content-type-options: *nosniff	" "$PU" || bad "playground-urls.tsv: no nosniff row for /playground.html (B1)"
+awk -F'\t' '!/^#/ && NF && NF!=6 {e=1} END{exit e}' "$PU" || bad "playground-urls.tsv malformed"
 # L9: the URL table covers the admin host.
 [ "$(grep -c '	admin:/' "$ROOT/tools/deploy-check/cutover-urls.tsv")" -ge 30 ] || bad "cutover-urls.tsv: admin host rows missing"
 # I1c: during the freeze the desktop API (/api/v1/) is a retryable 503, not 404.
@@ -166,6 +227,7 @@ for site in fluxgate-sub2api.conf fluxgate-maintenance.conf; do
       -v "$CUT/nginx/$site:/etc/nginx/conf.d/fluxgate.conf:ro" \
       -v "$CUT/nginx/$pool:/etc/nginx/conf.d/pool.conf:ro" \
       -v "$CUT/nginx/fluxgate-static.conf:/etc/nginx/snippets/fluxgate-static.conf:ro" \
+      -v "$CUT/nginx/fluxgate-site-headers.conf:/etc/nginx/snippets/fluxgate-site-headers.conf:ro" \
       -v "$CUT/nginx/fluxgate-retired.conf:/etc/nginx/snippets/fluxgate-retired.conf:ro" \
       -v "$CUT/nginx/fluxgate-sub2api-proxy.conf:/etc/nginx/snippets/fluxgate-sub2api-proxy.conf:ro" \
       -v "$CUT/nginx/fluxgate-sub2api-rootapi.conf:/etc/nginx/snippets/fluxgate-sub2api-rootapi.conf:ro" \
@@ -181,6 +243,7 @@ docker run --rm \
   -v "$WORK/pool.allow.conf:/etc/nginx/conf.d/pool.conf:ro" \
   -v "$CUT/nginx/fluxgate-sub2api.conf:/etc/nginx/conf.d/fluxgate.conf:ro" \
   -v "$CUT/nginx/fluxgate-static.conf:/etc/nginx/snippets/fluxgate-static.conf:ro" \
+  -v "$CUT/nginx/fluxgate-site-headers.conf:/etc/nginx/snippets/fluxgate-site-headers.conf:ro" \
   -v "$CUT/nginx/fluxgate-retired.conf:/etc/nginx/snippets/fluxgate-retired.conf:ro" \
   -v "$CUT/nginx/fluxgate-sub2api-proxy.conf:/etc/nginx/snippets/fluxgate-sub2api-proxy.conf:ro" \
   -v "$CUT/nginx/fluxgate-sub2api-rootapi.conf:/etc/nginx/snippets/fluxgate-sub2api-rootapi.conf:ro" \

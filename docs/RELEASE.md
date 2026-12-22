@@ -9,9 +9,10 @@ Commands marked **local** were run while writing this document (see [Verificatio
 | Component | Built from | Version marker | Deployed through |
 | --- | --- | --- | --- |
 | new-api (gateway, console, desktop login) | `src/new-api/Dockerfile` (web build with bun, then a Go build) | Image reference in `NEW_API_IMAGE`. The default is the upstream digest in `deploy/new-api/docker-compose.yml`. The binary reports `common.Version` (`src/new-api/common/constants.go:14`), which the Dockerfile sets from `src/new-api/VERSION` (empty in this repo). It is served as `data.version` by `/api/status` (`src/new-api/controller/misc.go:52`) and can be overridden by a `VERSION` env var (`src/new-api/common/init.go:35`). | `/home/ubuntu/new-api/` with `deploy/new-api/docker-compose.yml` and `.env` (`deploy/new-api/.env.example`) |
-| sub2api | `src/sub2api/Dockerfile` (unmodified upstream) | `SUB2API_IMAGE`. The default is the upstream digest in `deploy/sub2api/docker-compose.yml`. Upstream version: `src/sub2api/backend/cmd/server/VERSION` (0.2.25). | `/home/ubuntu/sub2api/` with the base Compose file and `docker-compose.override.yml` |
+| sub2api (fresh stack) | Official upstream image only, no local build | `SUB2API_IMAGE` in `deploy/sub2api/.env.example` (tag@digest, currently 0.2.31). Upgrade and rollback: `deploy/sub2api/RUNBOOK.md` | `/opt/fluxgate-sub2api/` with `deploy/sub2api/compose.yml` |
+| sub2api (S-old) | `src/sub2api/Dockerfile` (unmodified upstream) | `SUB2API_IMAGE`. The default is the upstream digest in `deploy/sub2api/s-old/docker-compose.yml`. Upstream version: `src/sub2api/backend/cmd/server/VERSION` (0.2.25). | `/home/ubuntu/sub2api/` with the base Compose file and `docker-compose.override.yml` |
 | Nginx site | `deploy/nginx/fluxgate`, `deploy/nginx/fluxgate-public.conf` | git commit only | `/etc/nginx/sites-enabled/fluxgate`, `/etc/nginx/snippets/fluxgate-public.conf` |
-| Static site | `web/` | git commit only. `web/home.html` hard-codes the client version shown on the page (v0.6.3). | `scp` + `install` into `/var/www/fluxgate/` (README) |
+| Static site | `site/` (React, PR #46; `web/` until it merges) | Build: `cd site && npm ci && npm run typecheck && npm test && npm run build` (Node 24+), output `site/dist/`. The client version, download URL, size and SHA256 are in `site/src/lib/links.ts`. | Upload `site/` and `brand/` first, then the HTML, into `/var/www/fluxgate/`; roll back by rebuilding and uploading the previous commit (`docs/SITE-DEPLOY.md`) |
 | Fluxgate Agent installer (built in `fluxgate_agent`) | `tools/package-win/build.mjs` in that repo, which writes `Fluxgate-Setup-<version>-x64.exe` | `version` in `apps/desktop/package.json` there (0.6.3 on `origin/main`; root `package.json` is 0.6.2) | `/var/www/fluxgate/download/` served by the `location ^~ /download/` block in `deploy/nginx/fluxgate`; `web/home.html` links `/download/Fluxgate-Setup-latest-x64.exe` |
 
 Pinned upstream images, as recorded when the repository was created:
@@ -183,7 +184,7 @@ docker buildx imagetools inspect weishaw/sub2api@sha256:2fae951d1050f0e0d4d62c16
 # Compose resolves the override to the image you expect
 (cd deploy/new-api && PG_PASSWORD=x REDIS_PASSWORD=x SESSION_SECRET=x \
   NEW_API_IMAGE=<rollback image> docker compose --env-file /dev/null config --images)
-(cd deploy/sub2api && POSTGRES_PASSWORD=x SUB2API_IMAGE=<rollback image> \
+(cd deploy/sub2api/s-old && POSTGRES_PASSWORD=x SUB2API_IMAGE=<rollback image> \
   docker compose --env-file /dev/null -f docker-compose.yml -f docker-compose.override.yml config --images)
 
 # the old deploy/ (Compose files and nginx config) still passes the same checks;

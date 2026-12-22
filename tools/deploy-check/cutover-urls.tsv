@@ -1,9 +1,16 @@
 # method	path	expected status	expected X-Fluxgate-Mode (- = any)	body must contain (- = skip)	why
-GET	/	200	-	Fluxgate	static home
-GET	/models.html	200	-	model-plaza	static
+GET	/	200	sub2api	Fluxgate	static home (public site, PR #46); mode header repeated in location = /
+GET	/models.html	200	-	Fluxgate	static public site (PR #46)
 GET	/docs.html	200	-	-	static
-GET	/plaza/official.json	200	-	-	static
-GET	/brand/fg-nav.js	200	-	-	static
+GET	/site/theme-1.js	200	-	hdr:^x-content-type-options: *nosniff	public site assets under /site/ with nosniff (B1)
+GET	/	200	-	hdr:^content-security-policy:.*default-src 'none'	site CSP on every page (B1)
+GET	/	200	-	hdr:^x-content-type-options: *nosniff	nosniff on every page (B1)
+GET	/home.html	200	-	hdr:^content-security-policy:.*default-src 'none'	site CSP on every page (B1)
+GET	/home.html	200	-	hdr:^x-content-type-options: *nosniff	nosniff on every page (B1)
+GET	/models.html	200	-	hdr:^content-security-policy:.*default-src 'none'	site CSP on every page (B1)
+GET	/models.html	200	-	hdr:^x-content-type-options: *nosniff	nosniff on every page (B1)
+GET	/docs.html	200	-	hdr:^content-security-policy:.*default-src 'none'	site CSP on every page (B1)
+GET	/docs.html	200	-	hdr:^x-content-type-options: *nosniff	nosniff on every page (B1)
 GET	/download/Fluxgate-Setup-latest-x64.exe	200	-	-	static download
 GET	/pricing	302	-	-	legacy redirect -> /models.html
 GET	/console	302	sub2api	-	legacy console -> /dashboard
@@ -43,8 +50,9 @@ POST	/v1/messages	401	sub2api	-	sub2api Anthropic API (no key)
 POST	/v1/chat/completions	401	sub2api	-	sub2api OpenAI API (no key)
 GET	/v1beta/models	401	sub2api	-	sub2api Gemini API (no key)
 GET	/api/v1/settings/public	200	sub2api	-	sub2api anonymous settings
+GET	/api/v1/keys	401	sub2api	hdr:^cache-control: *no-store	keys responses never cached (also on 401)
 GET	/api/v1/auth/me	401	sub2api	-	sub2api auth
-GET	/api/v1/admin/users	401	sub2api	-	sub2api admin needs auth
+GET	/api/v1/admin/users	404	-	not_found	admin API closed on the public host (floor item 3)
 GET	/health	200	sub2api	-	sub2api health
 # new-api admin API retired (E1, L9): every admin route group of src/new-api/router/api-router.go
 GET	/api/user/	404	sub2api	not_found	new-api admin API retired
