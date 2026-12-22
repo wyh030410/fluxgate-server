@@ -281,7 +281,13 @@ nginx 的 error_log 是 crit（QA 7.5），按请求的错误不再写进 error.
    ```
    第二项把 `FLUXGATE_SITE_ORIGIN` 设成别的地址，用假 key 连接；只要有请求的目标不是 `https://fluxgate.tech` 就失败。请求在进程内拦截，什么都不会发出去。
 
-   记录这次构建：合并后的提交、`package-win` 运行的 URL、安装包大小和 SHA256。发布记录放在 `F:\fluxgate-build-tmp\sub2api-fresh\release\desktop-release-record.md`（草稿已在），并写进 PR 37 或发布说明；**不放在服务器的下载目录里**（放在那里，文件和记录可能一起被改，记录就失去了核对的意义）。
+   核对构建提交包含快速对话的修复 d1f0164（PLAN §17 G4 桌面那一条依赖它），在 fluxgate_agent 仓库里：
+   ```sh
+   git fetch origin && git merge-base --is-ancestor d1f0164 <构建提交> && echo contains-d1f0164
+   ```
+   没有输出 `contains-d1f0164`（退出码 1）时，把 PLAN §17 G4 桌面那一条删掉的最后一句加回给用户的说明里，并写进发布记录。
+
+   记录这次构建：合并后的提交、`package-win` 运行的 URL、安装包大小和 SHA256。结果连同上面 d1f0164 的核对结果一起写进发布记录。发布记录放在 `F:\fluxgate-build-tmp\sub2api-fresh\release\desktop-release-record.md`（草稿已在），并写进 PR 37 或发布说明；**不放在服务器的下载目录里**（放在那里，文件和记录可能一起被改，记录就失去了核对的意义）。
 2. **切站**（PLAN §18 第 7 步）：确认官网和 `/v1` 正常（RUNBOOK §7 的站点和流式检查）。
 3. **发布**（紧接着做，一次移动）：
    ```sh
