@@ -17,9 +17,16 @@ if (!SITE_HEADERS['Content-Security-Policy']) throw new Error('no CSP in docs/SI
 
 export const TOKEN = 'fixture-session-token'
 export const user = { id: 7, email: 'fixture@example.com', username: '示例用户', balance: 12.345, avatar_url: 'https://avatar.example/a.png' }
-/** `state.plazaStatus` can be changed between page loads. */
+/** What the fixture model answers: markup that must appear as typed. */
+export const REPLY = '你好！<img src=x onerror="document.title=1"> **不是粗体** [链接](https://other.example/)'
+const group = { id: 1, name: 'Claude 标准', platform: 'anthropic' }
+const key = (id, name) => ({ id, key: `sk-fixture-${id}-${'x'.repeat(20)}`, name, status: 'active', expires_at: null, group })
+export const keys = [key(11, '示例密钥'), key(12, '另一个密钥')]
+
+/** `state` can be changed between page loads; `requests` lists the calls made with a login token or a key. */
 export async function startServer() {
-  const state = { plazaStatus: 200 }
+  const state = { plazaStatus: 200, keys }
+  const requests = []
   const server = http.createServer((request, response) => {
     const url = new URL(request.url, 'http://fixture')
     const json = (status, body) => {
@@ -32,8 +39,24 @@ export async function startServer() {
     if (pathname === '/api/v1/model-plaza') {
       return state.plazaStatus === 200 ? json(200, fixture('model-plaza.json')) : json(state.plazaStatus, { code: state.plazaStatus, message: 'fixture' })
     }
-    if (pathname === '/api/v1/auth/me') {
-      return request.headers.authorization === `Bearer ${TOKEN}` ? json(200, { code: 0, message: 'success', data: user }) : json(401, { code: 'UNAUTHORIZED', message: 'fixture' })
+    const { authorization } = request.headers
+    if (pathname.startsWith('/api/v1/')) {
+      requests.push(pathname)
+      const ok = (data) => json(200, { code: 0, message: 'success', data })
+      if (authorization !== `Bearer ${TOKEN}`) return json(401, { code: 'UNAUTHORIZED', message: 'fixture' })
+      if (pathname === '/api/v1/auth/me') return ok(user)
+      if (pathname === '/api/v1/keys') return ok({ items: state.keys, total: state.keys.length, page: 1, page_size: 100, pages: 1 })
+      const found = keys.find(({ id }) => pathname === `/api/v1/keys/${id}`)
+      return found ? ok(found) : json(404, { code: 404, message: 'API key not found' })
+    }
+    if (pathname.startsWith('/v1/')) {
+      requests.push(pathname)
+      if (!keys.some((entry) => authorization === `Bearer ${entry.key}`)) return json(401, { code: 'INVALID_API_KEY', message: 'Invalid API key' })
+      if (pathname === '/v1/models') return json(200, { object: 'list', data: [{ id: 'claude-opus-5-5' }, { id: 'claude-sonnet-5-5' }] })
+      response.writeHead(200, { 'content-type': 'text/event-stream' })
+      const parts = [...REPLY.match(/[\s\S]{1,12}/g).map((content) => ({ delta: { content }, finish_reason: null })), { delta: {}, finish_reason: 'stop' }]
+      response.end(`${parts.map((part) => `data: ${JSON.stringify({ choices: [part] })}\n\n`).join('')}data: [DONE]\n\n`)
+      return
     }
 
     const name = pathname === '/' ? 'home.html' : pathname
@@ -46,5 +69,5 @@ export async function startServer() {
     createReadStream(file).pipe(response)
   })
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
-  return { origin: `http://127.0.0.1:${server.address().port}`, state, close: () => server.close() }
+  return { origin: `http://127.0.0.1:${server.address().port}`, state, requests, close: () => server.close() }
 }

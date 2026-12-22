@@ -29,7 +29,7 @@ const sources = [
 ].map((name) => ({ name, text: read("site", name) }));
 
 test("the public pages exist and are all built", () => {
-  for (const page of ["home.html", "models.html", "docs.html"]) assert.ok(pageFiles.includes(page), page);
+  for (const page of ["home.html", "models.html", "docs.html", "playground.html"]) assert.ok(pageFiles.includes(page), page);
   const config = read("site/vite.config.ts");
   for (const page of pageFiles) assert.ok(config.includes(`'${page}'`), `${page} is not a build input`);
 });
@@ -65,7 +65,7 @@ test("internal links lead to a site page, a page section, or a sub2api console r
   assert.ok(routes.has("/login") && routes.has("/keys"), "router paths not found");
   const home = read("site/src/pages/home.tsx");
   const links = sources.flatMap(({ name, text }) =>
-    [...text.matchAll(/(?:href="|(?:home|models|docs|login|register|dashboard|keys|usage|profile): ')(\/[^"'$]*)["']/g)].map((m) => ({ name, url: m[1] })),
+    [...text.matchAll(/(?:href="|(?:home|models|docs|playground|login|register|dashboard|keys|usage|profile): ')(\/[^"'$]*)["']/g)].map((m) => ({ name, url: m[1] })),
   );
   assert.ok(links.length > 10, "no links found");
   const broken = links.filter(({ name, url }) => {
@@ -101,6 +101,21 @@ test("nothing refers to the retired new-api site or to online payment", () => {
 test("the pages load nothing from another host", () => {
   const remote = /<(?:script|img|iframe|link)\b[^>]*(?:src|href)=["'{`]*(?:https?:)?\/\/|@import|url\(\s*["']?(?:https?:)?\/\//i;
   assert.deepEqual(sources.filter(({ text }) => remote.test(text)).map(({ name }) => name), []);
+});
+
+test("the playground shows plain text only and never stores a key", () => {
+  // Every local file the page loads, found by following its imports.
+  const files = new Set(["site/src/pages/playground.tsx"]);
+  for (const file of files) {
+    for (const [, target] of read(file).matchAll(/from '(\.[^']+)'/g)) files.add(path.posix.join(path.posix.dirname(file), target));
+  }
+  assert.ok(files.has("site/src/lib/keys.ts") && files.has("site/src/lib/auth.ts") && files.size > 8, [...files].join(" "));
+  for (const file of files) {
+    assert.doesNotMatch(read(file), /innerHTML|outerHTML|insertAdjacentHTML|document\.write|srcdoc|DOMParser|marked|markdown-it|react-markdown|\beval\(|new Function|console\./i, file);
+    // Only the login module and the theme button touch browser storage.
+    if (!/\/(auth\.ts|Header\.tsx)$/.test(file)) assert.doesNotMatch(read(file), /localStorage|sessionStorage|indexedDB|document\.cookie/, file);
+  }
+  assert.deepEqual(Object.keys(JSON.parse(read("site/package.json")).dependencies), ["react", "react-dom"]);
 });
 
 // The fixtures and the TypeScript types are written by hand, so compare both
@@ -160,6 +175,7 @@ test("the settings fixture has the shape sub2api sends", () => {
 
 test("every response field the site reads is sent by sub2api", () => {
   const plaza = read("site/src/lib/plaza.ts");
+  const keys = read("site/src/lib/keys.ts");
   const pairs = [
     [plaza, "Plaza", goStruct(go.plaza, "modelPlazaResponse")],
     [plaza, "PlazaGroup", goStruct(go.plaza, "modelPlazaGroup")],
@@ -169,6 +185,7 @@ test("every response field the site reads is sent by sub2api", () => {
     [plaza, "PriceInterval", goStruct(go.channel, "userPricingIntervalDTO")],
     [read("site/src/lib/settings.ts"), "PublicSettings", goStruct(go.settings, "PublicSettings")],
     [read("site/src/lib/auth.ts"), "User", goStruct(go.types, "User")],
+    [keys, "ListedKey", goStruct(go.types, "APIKey")],
   ];
   for (const [source, name, struct] of pairs) {
     const fields = tsFields(source, name);

@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync } from 'node:fs'
 import path from 'node:path'
 import { chromium } from 'playwright'
-import { startServer, TOKEN } from './fixture-server.mjs'
+import { keys, REPLY, startServer, TOKEN } from './fixture-server.mjs'
 
 const out = process.argv[2]
 if (!out) throw new Error('usage: npm run screenshots -- <output directory>')
@@ -17,6 +17,7 @@ const PAGES = {
   home: ['/', 'Claude 对话'],
   models: ['/models.html', 'claude-opus-5-5'],
   docs: ['/docs.html', '零基础 API 快速入门'],
+  playground: ['/playground.html', '操练场'],
 }
 
 const server = await startServer()
@@ -90,10 +91,56 @@ async function interactions() {
   await light.context().close()
 }
 
+/** Every string in the page's JavaScript heap, after garbage collection. */
+async function heap(page) {
+  const session = await page.context().newCDPSession(page)
+  const chunks = []
+  session.on('HeapProfiler.addHeapSnapshotChunk', ({ chunk }) => chunks.push(chunk))
+  await session.send('HeapProfiler.collectGarbage')
+  await session.send('HeapProfiler.takeHeapSnapshot')
+  await session.detach()
+  return JSON.parse(chunks.join('')).strings.join('\n')
+}
+
+async function playground() {
+  const page = await open('desktop', true)
+  const [first, second] = keys
+  await page.goto(`${server.origin}/playground.html`)
+  const keySelect = page.getByRole('combobox', { name: '密钥' })
+  await keySelect.waitFor()
+  assert.ok(!server.requests.some((url) => url.startsWith('/api/v1/keys/') || url.startsWith('/v1/')), 'a key was used before it was chosen')
+  const listed = await heap(page)
+  assert.ok(listed.includes(first.name), 'the heap snapshot does not show the page state')
+  for (const { key } of keys) assert.ok(!listed.includes(key), 'a key from the list stayed in memory')
+
+  const choose = async ({ id }) => {
+    await keySelect.selectOption(String(id))
+    await page.getByRole('option', { name: 'claude-opus-5-5' }).waitFor({ state: 'attached' })
+  }
+  await choose(first)
+  await page.getByRole('textbox', { name: '消息' }).fill('<b>你好</b>')
+  await page.keyboard.press('Enter')
+  await page.getByText(REPLY, { exact: true }).waitFor()
+  await page.getByRole('button', { name: '发送' }).waitFor()
+  assert.equal(await page.locator('.chatLog').locator('a, img, b, strong').count(), 0, 'markup was rendered')
+  const visible = await page.evaluate(() => document.documentElement.outerHTML + JSON.stringify(localStorage) + JSON.stringify(sessionStorage) + document.cookie + location.href)
+  assert.ok(!visible.includes('sk-fixture'), 'a key is on the page or in storage')
+  await page.screenshot({ path: path.join(out, 'playground-chat-desktop.png') })
+
+  await choose(second)
+  const switched = await heap(page)
+  assert.ok(switched.includes(second.key), 'the selected key should be in memory')
+  assert.ok(!switched.includes(first.key), 'the previous key stayed in memory')
+  await page.context().close()
+}
+
 /** States that need a different server answer, so they run after everything else. */
 async function states() {
   const page = await open('mobile', true)
-  await page.goto(server.origin)
+  server.state.keys = []
+  await page.goto(`${server.origin}/playground.html`)
+  await page.getByRole('link', { name: '去创建密钥' }).waitFor()
+  await page.screenshot({ path: path.join(out, 'playground-no-key-mobile.png') })
   await page.getByRole('button', { name: '导航菜单' }).click()
   await page.getByRole('link', { name: '文档' }).first().waitFor()
   await page.screenshot({ path: path.join(out, 'menu-mobile.png') })
@@ -109,6 +156,7 @@ async function states() {
 }
 
 try {
+  await playground()
   await Promise.all([shoot('desktop', false), shoot('desktop', true), shoot('mobile', false), shoot('mobile', true), interactions()])
   await states()
   assert.deepEqual(problems, [])

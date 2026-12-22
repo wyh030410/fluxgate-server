@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import test, { beforeEach } from 'node:test'
 import { api, ApiError } from '../src/lib/api.ts'
 import { loadSession, logout } from '../src/lib/auth.ts'
+import { streamChat, takeEvents } from '../src/lib/chat.ts'
+import { loadKeys, loadKeySecret } from '../src/lib/keys.ts'
 
 interface Call { url: string; method: string; headers: Record<string, string>; body: unknown }
 let calls: Call[] = []
@@ -98,4 +100,101 @@ test('logout clears the session even when the server fails', async () => {
 test('a body without the envelope is an error', async () => {
   serve(() => new Response('<!doctype html>', { status: 200 }))
   await assert.rejects(api('/settings/public'), ApiError)
+})
+
+test('the key list keeps usable keys only, without the keys themselves', async () => {
+  const group = { id: 1, name: 'g', platform: 'anthropic' }
+  const key = { id: 1, key: 'sk-secret', name: 'k', status: 'active', expires_at: null, group }
+  const items = [
+    key,
+    { ...key, id: 2, group: null },
+    { ...key, id: 3, expires_at: '2020-01-01T00:00:00Z' },
+    { ...key, id: 4, status: 'disabled' },
+  ]
+  serve(() => ok({ items }))
+  assert.deepEqual(await loadKeys('session'), [{ id: 1, name: 'k', group: 'g' }])
+  assert.equal(calls[0]!.headers.Authorization, 'Bearer session')
+})
+
+test('one key is read by its id, with a renewed session when the old one expired', async () => {
+  signIn()
+  serve(({ url, headers }) => {
+    if (url.endsWith('/auth/refresh')) return ok({ access_token: 'new', refresh_token: 'refresh-2', expires_in: 60 })
+    if (headers.Authorization !== 'Bearer new') return fail(401, 'expired')
+    return ok(url.endsWith('/auth/me') ? user : { id: 5, key: 'sk-5' })
+  })
+  assert.equal(await loadKeySecret(5), 'sk-5')
+  assert.equal(calls.at(-1)!.url, '/api/v1/keys/5')
+  assert.equal(calls.filter(({ url }) => url.endsWith('/auth/refresh')).length, 1)
+})
+
+test('concurrent renewals use the refresh token once', async () => {
+  signIn()
+  // Stands in for the browser's exclusive lock and records its name.
+  const held = new Map<string, Promise<unknown>>()
+  const locks = {
+    request: (name: string, run: () => Promise<unknown>) => {
+      const next = (held.get(name) ?? Promise.resolve()).then(run)
+      held.set(name, next.catch(() => undefined))
+      return next
+    },
+  }
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'navigator')!
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { locks } })
+  try {
+    serve(({ url, headers, body }) => {
+      if (url.endsWith('/auth/refresh')) {
+        const { refresh_token } = body as { refresh_token: string }
+        return refresh_token === 'refresh-1' ? ok({ access_token: 'new', refresh_token: 'refresh-2', expires_in: 60 }) : fail(401, 'reused')
+      }
+      if (headers.Authorization !== 'Bearer new') return fail(401, 'expired')
+      return ok(url.endsWith('/auth/me') ? user : { key: 'sk-5' })
+    })
+    const [session, secret] = await Promise.all([loadSession(), loadKeySecret(5)])
+    assert.equal(session?.token, 'new')
+    assert.equal(secret, 'sk-5')
+    assert.equal(calls.filter(({ url }) => url.endsWith('/auth/refresh')).length, 1)
+    assert.deepEqual([...held.keys()], ['sub2api-auth-token-refresh'])
+  } finally {
+    Object.defineProperty(globalThis, 'navigator', original)
+  }
+})
+
+const stream = (...parts: string[]) =>
+  serve(() => new Response(new ReadableStream({
+    start(controller) {
+      for (const part of parts) controller.enqueue(new TextEncoder().encode(part))
+      controller.close()
+    },
+  })))
+const chat = async () => {
+  let text = ''
+  const end = await streamChat(
+    { key: 'sk-1', model: 'm', messages: [{ role: 'user', content: 'hi' }], signal: new AbortController().signal },
+    (part) => (text += part),
+  )
+  return { text, end }
+}
+const delta = (content: string, finish: string | null = null) =>
+  `data: ${JSON.stringify({ choices: [{ delta: { content }, finish_reason: finish }] })}\n\n`
+
+test('events split across chunks are joined', () => {
+  assert.deepEqual(takeEvents('data: a\r\n\r\ndata: b'), { events: ['a'], rest: 'data: b' })
+})
+
+test('a streamed reply reports how it ended', async () => {
+  const first = delta('你好')
+  stream(first.slice(0, 20), first.slice(20), delta('！', 'stop'), 'data: [DONE]\n\n')
+  assert.deepEqual(await chat(), { text: '你好！', end: 'done' })
+  stream(delta('一半', 'length'), 'data: [DONE]\n\n')
+  assert.deepEqual(await chat(), { text: '一半', end: 'length' })
+  stream(delta('一半'))
+  assert.deepEqual(await chat(), { text: '一半', end: 'interrupted' })
+})
+
+test('an upstream error is shown with its own message', async () => {
+  serve(() => Response.json({ error: { message: 'Insufficient balance' } }, { status: 403 }))
+  await assert.rejects(chat(), /Insufficient balance/)
+  stream('data: {"error":{"message":"overloaded"}}\n\n')
+  await assert.rejects(chat(), /overloaded/)
 })
