@@ -18,6 +18,7 @@ npm run typecheck && npm test && npm run build    # Node 24+
 | --- | --- | --- |
 | `home.html` | `/` 和 `/home.html` | `no-cache` |
 | `models.html`、`docs.html`、`playground.html` | 同名路径 | `no-cache` |
+| `desktop-connect/index.html` | `/desktop-connect/` | `no-store` |
 | `site/*` | `/site/*`，文件名带内容哈希 | `public, max-age=31536000, immutable` |
 | `brand/*` | `/brand/*` | 1 天，和现在一样 |
 
@@ -35,6 +36,7 @@ npm run typecheck && npm test && npm run build    # Node 24+
 | `/home.html`、`/models.html`、`/docs.html` | 静态文件（已有） |
 | `/playground.html` | 静态文件，**新增** |
 | `/site/` | 静态文件，**新增**。缺了它所有页面都是空白 |
+| `/desktop-connect/` | 静态文件，**新增**，需要单独的响应头和日志设置，见[下文](#连接桌面端desktop-connect) |
 | `/brand/`、`/favicon.ico`、`/download/` | 静态文件（已有） |
 | `/api/v1/`、`/v1/` | 转发给 sub2api（已有）。`/v1/chat/completions` 要关闭响应缓冲，操练场才能逐字显示 |
 | `/login`、`/register`、`/dashboard`、`/keys`、`/usage`、`/profile`、`/assets/` | 转发给 sub2api（已有） |
@@ -74,6 +76,37 @@ sub2api 控制台的 `payment_enabled` 默认是关闭的，保持关闭即可�
 - 余额不足提醒邮件里的充值链接 `balance_low_notify_recharge_url` 不要填 `/purchase`。留空时后台保存会自动填成站点首页。
 
 公开站设置读取失败时，控制台会按「已开启」处理，短暂显示充值入口。这是上游的行为，恢复后自动消失。
+
+## 连接桌面端（`/desktop-connect/`）
+
+用户在控制台里点这个页面的按钮，把自己的个人 API 密钥交给本机的桌面客户端。sub2api 会把**登录令牌放在这个页面的地址参数里**，所以下面的日志和响应头设置是必需的。
+
+产物是 `site/dist/desktop-connect/index.html`，上传到 `/var/www/fluxgate/desktop-connect/`。它的脚本和样式也在 `/site/` 下。
+
+```nginx
+location ^~ /desktop-connect/ {
+    root /var/www/fluxgate;
+    index index.html;
+    access_log off;
+    error_log /dev/null;    # error_log 会写出完整请求行，包括令牌
+    add_header Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; form-action http://127.0.0.1:*; frame-ancestors 'self'; base-uri 'none'" always;
+    add_header Referrer-Policy "origin" always;
+    add_header Cache-Control "no-store" always;
+    add_header X-Content-Type-Options "nosniff" always;
+}
+```
+
+- 不要给这个路径加 `X-Frame-Options: DENY`。允许同源嵌入由 `frame-ancestors 'self'` 负责。
+- `Referrer-Policy` 必须是 `origin`。用 `no-referrer` 或 `strict-origin` 时，浏览器在表单里发送 `Origin: null`，桌面客户端会拒绝。
+- 不要对这个路径限流。域名前面如果还有 CDN 或负载均衡，它们的访问日志同样不能记录这个路径的参数。
+- 建议把 `jwt.access_token_expire_minutes` 设为 15 到 60。默认是 0，此时登录令牌 24 小时有效。
+
+sub2api 后台：
+
+1. 建一个名字正好是 `fluxgate-anthropic` 的分组，平台选 Anthropic，不勾选「仅限 Claude Code」，并且用户可以使用。不要给它填其他语言的名称，因为接口会按浏览器语言返回译名，页面就找不到它。
+2. 在「自定义菜单」加一项，可见范围选「用户」，地址填完整的 `https://fluxgate.tech/desktop-connect/`，并隐藏「在新标签页打开」按钮（`hide_open_button`），那个按钮的链接里也带令牌。名称可以自定，客户端按地址找这一项。
+
+检查：登录后从侧栏打开这一项，页面显示「请从桌面客户端发起连接」；`access.log` 和 `error.log` 里搜不到 `token=`。
 
 ## 仓库里还引用旧站的地方
 

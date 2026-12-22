@@ -1,7 +1,7 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 
-// Four static pages served by nginx from the site root. Hashed files go to
+// Static pages served by nginx from the site root. Hashed files go to
 // /site/ because /assets/ on the same host belongs to the sub2api console.
 export default defineConfig({
   plugins: [react()],
@@ -11,7 +11,13 @@ export default defineConfig({
     emptyOutDir: true,
     assetsDir: 'site',
     rollupOptions: {
-      input: { home: 'home.html', models: 'models.html', docs: 'docs.html', playground: 'playground.html' },
+      input: {
+        home: 'home.html',
+        models: 'models.html',
+        docs: 'docs.html',
+        playground: 'playground.html',
+        connect: 'desktop-connect/index.html',
+      },
     },
   },
   // Local development against a running sub2api: SUB2API_URL=http://127.0.0.1:8080 npm run dev

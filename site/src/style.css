@@ -263,3 +263,7 @@ button:disabled, select:disabled { opacity: 0.55; cursor: not-allowed; }
   html { scroll-behavior: auto; }
   .beams i { animation: none; }
 }
+
+/* Desktop connection page, shown inside the console */
+.connect { max-width: 560px; margin: auto; padding: 48px 24px; }
+.connect h1 { font-size: 30px; }

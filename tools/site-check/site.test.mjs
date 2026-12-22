@@ -86,6 +86,17 @@ test("the pages load nothing from another host", () => {
   assert.deepEqual(sources.filter(({ text }) => remote.test(text)).map(({ name }) => name), []);
 });
 
+test("the desktop connection page keeps the token and the key to itself", () => {
+  const html = read("site/desktop-connect/index.html");
+  assert.match(html, /<meta name="referrer" content="origin">/);
+  assert.doesNotMatch(html, /<script(?![^>]*\bsrc=)|\son\w+=|<style|\sstyle=/i, "inline code is blocked by the page's CSP");
+  const files = ["pages/desktop-connect.tsx", "lib/connect.ts", "lib/keys.ts", "lib/api.ts"];
+  const code = files.map((name) => read("site/src", name)).join("\n");
+  assert.doesNotMatch(code, /console\.|localStorage|sessionStorage|document\.cookie|document\.title|sendBeacon|postMessage/);
+  // One destination, with a literal host.
+  assert.deepEqual(code.match(/http:\/\/[^\s`'"]+\/callback/g), ["http://127.0.0.1:${port}/callback"]);
+});
+
 // The fixtures and the TypeScript types are written by hand, so compare both
 // with the JSON tags of the Go structs that produce the real responses.
 function goStruct(source, name) {
