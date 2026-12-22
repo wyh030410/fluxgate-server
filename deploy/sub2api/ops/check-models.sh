@@ -25,15 +25,24 @@ cmp_list() { # label, actual list
 }
 accts=$(q "select id from accounts where deleted_at is null and status = 'active' order by id") || { echo "cannot read accounts" >&2; exit 1; }
 [ -n "$accts" ] || no "no active upstream account"
-for a in $accts; do
-  cmp_list "account $a allow-list" "$(q "select jsonb_object_keys(coalesce(credentials->'model_mapping', '{}'::jsonb)) from accounts where id = $a")"
-done
+# A mapping (source -> target): the sources must be exactly the list, every target must be in the
+# list, and an empty mapping or a query error fails (security PR 50 review item 4).
+chk_mapping() { # label, jsonb expression, table, id
+  local src tgt bad
+  src=$(q "select jsonb_object_keys(coalesce($2, '{}'::jsonb)) from $3 where id = $4") || { no "$1: query failed"; return; }
+  tgt=$(q "select value from $3, jsonb_each_text(coalesce($2, '{}'::jsonb)) where id = $4") || { no "$1: query failed"; return; }
+  [ -n "$src" ] || { no "$1: empty mapping"; return; }
+  cmp_list "$1" "$src"
+  bad=$(comm -23 <(printf '%s\n' "$tgt" | grep . | sort -u) <(printf '%s\n' "$want") | tr '\n' ' ')
+  [ -z "$bad" ] && ok "$1: every target is a priced model" || no "$1: targets outside the list: ${bad% }"
+}
+for a in $accts; do chk_mapping "account $a allow-list" "credentials->'model_mapping'" accounts "$a"; done
 chans=$(q "select id from channels where status = 'active' order by id") || { echo "cannot read channels" >&2; exit 1; }
 [ -n "$chans" ] || no "no active channel"
 for c in $chans; do
-  for p in $(q "select jsonb_object_keys(coalesce(model_mapping, '{}'::jsonb)) from channels where id = $c"); do
-    cmp_list "channel $c ($p) mapping" "$(q "select jsonb_object_keys(model_mapping->'$p') from channels where id = $c")"
-  done
+  plats=$(q "select jsonb_object_keys(coalesce(model_mapping, '{}'::jsonb)) from channels where id = $c") || { no "channel $c: query failed"; continue; }
+  [ -n "$plats" ] || { no "channel $c: empty model mapping"; continue; }
+  for p in $plats; do chk_mapping "channel $c ($p) mapping" "model_mapping->'$p'" channels "$c"; done
 done
 plaza=$(curl -s -m 15 http://127.0.0.1:18090/api/v1/model-plaza) || { echo "plaza not reachable" >&2; exit 1; }
 g=$(printf '%s' "$plaza" | jq -c --arg g "$group" '.data.groups[] | select(.name == $g)')

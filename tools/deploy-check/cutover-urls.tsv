@@ -25,6 +25,7 @@ GET	/usage-logs	302	sub2api	-	-> /usage
 GET	/oauth/oidc	302	sub2api	-	old OIDC callback -> /login
 GET	/oauth/desktop/authorize?client_id=fluxgate-agent&state=x	200	sub2api	hdr:^content-type: *text/html; charset=utf-8	old desktop client sign-in: static upgrade page, no redirect (temporary, switch day + 30; compat-check.sh)
 GET	/login	200	sub2api	hdr:^content-security-policy:.*nonce-	sub2api SPA with its own nonce CSP (L6)
+GET	/login	200	sub2api	hdr:^content-security-policy: script-src 'self' 'unsafe-inline' https://static.airwallex.com	second console CSP from nginx (security item 4), enforcing
 GET	/register	200	sub2api	-	sub2api SPA (registration flag decides)
 GET	/dashboard	200	sub2api	-	sub2api SPA
 GET	/api/user/self	404	sub2api	not_found	retired new-api API, never SPA 200
@@ -37,6 +38,7 @@ GET	/api/status	503	sub2api	pending_contract	PENDING public status contract
 POST	/api/v1/desktop/token	401	sub2api	unauthorized	old desktop client: 401 clears its session, no 60 s retries (desktop PR #37)
 GET	/api/v1/desktop/other	503	sub2api	pending_contract	the rest of /api/v1/desktop/ stays PENDING (token is exact-match only)
 GET	/download/latest.json	404	-	-	missing download file is 404, never the SPA (desktop PR #37)
+GET	/downloads/fluxgate-agent/tools/tool-versions.json	404	-	-	no tool manifest at launch (coco 2026-12-22): a real 404, never the SPA
 POST	/api/user/epay/notify	503	sub2api	retry	payment callback: retryable, never 404
 POST	/api/subscription/epay/notify	503	sub2api	retry	payment callback
 POST	/api/stripe/webhook	503	sub2api	retry	payment callback

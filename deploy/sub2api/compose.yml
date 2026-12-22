@@ -48,7 +48,7 @@ services:
       - JWT_SECRET=${JWT_SECRET:?}
       - JWT_EXPIRE_HOUR=24
       # Access tokens live 15 minutes and refresh tokens 7 days (PLAN section 12). Never 0: 0 falls back
-      # to 24 hours. Logout and revoke-all do not invalidate access tokens already issued (RUNBOOK section 9).
+      # to 24 hours. Logout and revoke-all do not invalidate access tokens already issued (RUNBOOK section 8).
       - JWT_ACCESS_TOKEN_EXPIRE_MINUTES=15
       - JWT_REFRESH_TOKEN_EXPIRE_DAYS=7
       # Fixed TOTP key: without it, 2FA secrets cannot be decrypted after a restart. It is in .env and

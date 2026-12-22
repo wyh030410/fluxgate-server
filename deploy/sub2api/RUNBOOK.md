@@ -24,6 +24,7 @@ sudo install -m 0644 ops/cron.example /etc/cron.d/fluxgate-sub2api
 - `gen-env.sh` 同时生成固定的 `TOTP_ENCRYPTION_KEY`（64 位十六进制）。它必须一直不变：换了，所有用户的两步验证密钥都解不开。它随 `.env` 一起进加密备份（第 2 节），切换前按第 7 节检查。
 - compose 里固定了：访问令牌 15 分钟（`JWT_ACCESS_TOKEN_EXPIRE_MINUTES=15`，不能是 0，0 会退回 24 小时）、刷新令牌 7 天（`JWT_REFRESH_TOKEN_EXPIRE_DAYS=7`）、余额预留用上游默认值（不设 `BILLING_MINIMUM_BALANCE_RESERVE`）。deploy-check 会检查这几项。
 - nginx 文件（`deploy/sub2api-cutover/`）：`nginx/fluxgate-limits.conf` 放到 `/etc/nginx/conf.d/`；`fluxgate-static.conf`、`fluxgate-site-headers.conf`、`fluxgate-retired.conf`、`fluxgate-sub2api-proxy.conf`、`fluxgate-sub2api-rootapi.conf`、`fluxgate-no-cred-query.conf` 放到 `/etc/nginx/snippets/`；旧客户端提示页 `compat/desktop-upgrade.html` 放到 `/var/www/fluxgate/compat/desktop-upgrade.html`（0644，原样复制，nginx 的 CSP 固定了它里面样式的哈希）。生产用的是 443 的 `fluxgate-sub2api.conf`；18091 的 QA 前端只用于测试。
+- 切换时停用 nginx 的默认站点：`sudo rm /etc/nginx/sites-enabled/default`（只删符号链接，`sites-available/default` 保留）。现网的默认站点（80 端口的 `default_server`）没有自己的 `access_log`，继承 `nginx.conf` http 层的 combined 格式（带查询串），error_log 也是 main 层的 `error` 级别；按 IP 或未知主机名来的请求会把查询串写进日志（2026-12-22 只读检查现网）。停用后 80 端口由 `fluxgate-sub2api.conf` 的 80 server 接（只做跳转），`nginx.conf` 不用改。
 - 登录后台之前，业主本人要先接受合规承诺（PLAN §13）。
 
 ## 2. 备份与异机副本
@@ -176,11 +177,12 @@ sudo bash ops/rollback.sh --image-only # 只换镜像（升级没有跑迁移时
 | 8（无私钥） | 全盘查找，不只默认的 `~/.gnupg`（私钥可能放在别的 `GNUPGHOME` 下）：`sudo find / -xdev \( -path /proc -o -path /sys -o -path /var/lib/docker/overlay2 -o -path /var/lib/containerd \) -prune -o \( -path '*/private-keys-v1.d/*' -type f -print \) -o \( -name secring.gpg -size +0 -print \) 2>/dev/null`；有其他挂载的文件系统（`findmnt -t ext4,xfs,btrfs`）时对每个挂载点再跑一次 | 没有输出（安全复核 S4）。`ops/backup.sh` 每次的自动检查只覆盖各账号默认的 `~/.gnupg` |
 | 8（拉取账号） | `sudo -l -U fluxgate-pull`；`ssh fluxgate-backup-pull true`；`echo 'put /etc/hostname /x' \| sftp -b - fluxgate-backup-pull`；`echo 'ls /etc' \| sftp -b - fluxgate-backup-pull` | 不能运行 sudo；没有 shell（只允许 SFTP）；上传被拒（Permission denied）；`/etc` 不存在（被 chroot 在备份目录里，S7） |
 | 8（备份角色和 .env） | `sudo docker compose exec -T postgres psql -U postgres -Atc "select rolname, rolsuper from pg_roles where rolname in ('sub2api','sub2api_backup')"`；`ls /var/backups/fluxgate-sub2api/*.env.gpg \| tail -1` | 两行都是 `f`；有最新一份 `.env.gpg`（第 3 节演练里用 `env-check.sh` 检查过） |
+| 并发上限 | `sudo docker compose exec -T postgres psql -U sub2api_backup -d sub2api -Atc "select key, value from settings where key = 'default_concurrency' or key like 'auth_source_default_%_concurrency' order by key"` | 正好 8 行，每一行都是 `3`：`default_concurrency` 加上 7 个注册来源（dingtalk、email、github、google、linuxdo、oidc、wechat，0.2.31 的全部来源）。上游默认是 5（PLAN §12，coco 定 3）。少行或不是 3 就在后台改（没启用的来源也要改），改完再查一次 |
 | 应用设置 | `sudo docker compose exec -T sub2api env \| grep -E '^(JWT_ACCESS_TOKEN_EXPIRE_MINUTES\|JWT_REFRESH_TOKEN_EXPIRE_DAYS\|BILLING_MINIMUM_BALANCE_RESERVE)='`；`sudo awk -F= '/^TOTP_ENCRYPTION_KEY=/{print length($2)}' .env` | `15`、`7`，没有 `BILLING_MINIMUM_BALANCE_RESERVE`；`64`（只打印长度）。TOTP 密钥是启动条件 |
 | 模型和价格 | `sudo bash ops/check-models.sh` | `check-models OK`：每个启用的上游账号和渠道的模型白名单正好是 `ops/priced-models.txt` 的 9 个；模型广场里这 9 个都有输入和输出价格，没有别的模型（不售的 4 个都不在）；分组 `fluxgate-anthropic` 的描述为空（gateway 启动条件） |
-| 日志不含凭据 | `sudo nginx -T 2>/dev/null \| grep -E '^\s*error_log'`；`sudo docker compose exec -T postgres psql -U postgres -Atc 'show log_statement' -c 'show log_parameter_max_length_on_error'` | nginx 每个 server 和 http 层都是 `crit`（main 层的启动日志可以是 `error`）；`none` 和 `0`。应用日志用默认级别 info，不记录请求体和 Authorization（QA 7.5 两次导出没有发现） |
+| 日志不含凭据 | `sudo nginx -T 2>/dev/null \| grep -n error_log`；`sudo nginx -T 2>/dev/null \| grep -n access_log`；`ls /etc/nginx/sites-enabled/`；`sudo docker compose exec -T postgres psql -U postgres -Atc 'show log_statement' -c 'show log_parameter_max_length_on_error'` | `error_log` 只有两种行：每个 server 和 http 层的 `crit`，以及 `nginx.conf` main 层那一行（启动日志，可以是 `error`）。http 层如果多出一条不带 `crit` 的 `error_log`，默认 server 的请求仍会把查询串写进 error.log（安全复核实测），有就先删掉再切换。`access_log` 除了 `nginx.conf` http 层那一行（没有 server 继承它），其余都是 `fg_noquery`；`sites-enabled` 里没有 `default`（第 1 节）。`none` 和 `0`。应用日志用默认级别 info，不记录请求体和 Authorization（QA 7.5 两次导出没有发现） |
 | 云盘加密（只读） | 云控制台查看系统盘和数据盘的“加密”属性，以及自动快照的加密属性 | 都已加密。没加密时记到 PLAN §19 由业主决定，不在切换前自己改 |
-| 旧客户端和 URL | `sh tools/deploy-check/compat-check.sh https://fluxgate.tech` | `compat-check OK`：`/oauth/desktop/authorize` 是静态升级页（一个 CSP、no-store、无跳转、哈希一致），`/api/v1/desktop/token` 401，`/pricing` 404，跳转是相对地址，凭据放在 API 查询串里返回 400，所有金丝雀不进日志 |
+| 旧客户端和 URL | 在主机上：`NGINX_LOGS_CMD='sudo cat /var/log/nginx/access.log /var/log/nginx/error.log' sh tools/deploy-check/compat-check.sh https://fluxgate.tech`（必须设 `NGINX_LOGS_CMD`，否则日志检查会被跳过，输出里不能有 `skip log check`） | `compat-check OK`：`/oauth/desktop/authorize` 是静态升级页（一个 CSP、no-store、无跳转、哈希一致），`/api/v1/desktop/token` 401，`/pricing` 404，跳转是相对地址，凭据放在 API 查询串里返回 400，所有金丝雀不进日志 |
 | 下载（切换当天，桌面安装包放好后） | `curl -s -o /dev/null -w '%{http_code}\n' https://fluxgate.tech/download/<安装包文件名>`；`curl -s https://fluxgate.tech/download/SHA256SUMS.txt`；`curl -s https://fluxgate.tech/download/<安装包文件名> \| sha256sum` | 200；200；算出的哈希和 SHA256SUMS.txt 里这个文件的一行一致（web 测试 2026-12-22：隔离栈上还是 404，因为安装包在切换当天才放） |
 | 流式（切换当天，真实上游） | 用测试 key 请求一段长回复，经 nginx：`curl -N -sS -o /tmp/stream.txt -w 'ttfb=%{time_starttransfer} total=%{time_total}\n' https://fluxgate.tech/v1/messages -H "x-api-key: $KEY" -H 'anthropic-version: 2023-06-01' -H 'content-type: application/json' -d '{"model":"claude-haiku-4-5-20251001","max_tokens":1500,"stream":true,"messages":[{"role":"user","content":"Count from 1 to 300, one number per line."}]}'`；再用 `curl -N ... \| while IFS= read -r l; do date +%s.%N; done \| awk 'NR==1{a=$1} {b=$1} END{print "first",a,"last",b}'` 记录第一块和最后一块到达的时间 | 首字节时间远小于总时间，各块陆续到达，不是最后一次性到达（`proxy_buffering off`）；记录 ttfb 和 total |
 | 真实上游（切换当天，PLAN §18 第 3 步，阻塞上线） | 用专用测试用户的 key（PLAN §11，切换当天创建），经 nginx（`https://fluxgate.tech/v1`）：① 9 个模型各 1 次流式、1 次非流式 `/v1/messages`，共 18 次，每次 `max_tokens` 小于 20；② 1 次 Sonnet 4.5 超过 200k 输入的请求；③ claude-sonnet-5 在 `/v1/chat/completions` 上 1 次非流式、1 次长的流式（`curl -N` 记首字节和总时间）；在后台“使用记录”里逐行核对模型、usage、`total_cost`、`actual_cost` | ① 18 次都是 200，`total_cost` = 官方价 × 用量，`actual_cost` = `total_cost` × 分组倍率；② 被拒绝（预期，不算失败）；③ Chat Completions 格式（choices、message 或 delta、finish_reason、usage，流以 `data: [DONE]` 结束），各块陆续到达，计费用 Sonnet 5 价卡。用完把测试 key 停用（不删除）。**失败时**：不切流量（已切的按 PLAN §6 回维护页）；记录失败的调用、状态码和返回内容（不记 key）；先查渠道映射、账号白名单、上游额度和价卡。某个模型修不好，就从渠道和账号白名单里去掉它，重跑 `check-models.sh` 和这一行，经业主同意后再上线；不改价格，不跳过 ③（操练场依赖它） |
@@ -269,7 +271,7 @@ nginx 的 error_log 是 crit（QA 7.5），按请求的错误不再写进 error.
    ```
    第二项把 `FLUXGATE_SITE_ORIGIN` 设成别的地址，用假 key 连接；只要有请求的目标不是 `https://fluxgate.tech` 就失败。请求在进程内拦截，什么都不会发出去。
 
-   记录这次构建：合并后的提交、`package-win` 运行的 URL、安装包大小和 SHA256。
+   记录这次构建：合并后的提交、`package-win` 运行的 URL、安装包大小和 SHA256。发布记录放在 `F:\fluxgate-build-tmp\sub2api-fresh\release\`，并写进 PR 37 或发布说明；**不放在服务器的下载目录里**（放在那里，文件和记录可能一起被改，记录就失去了核对的意义）。
 2. **切站**（PLAN §18 第 7 步）：确认官网和 `/v1` 正常（RUNBOOK §7 的站点和流式检查）。
 3. **发布**（紧接着做，一次移动）：
    ```sh
@@ -293,7 +295,7 @@ nginx 的 error_log 是 crit（QA 7.5），按请求的错误不再写进 error.
    应全部 ok：
    - `latest.json` 为 200、`application/json`、合法 JSON（没发布时是 404）；`SHA256SUMS.txt` 为 200；
    - 列出的每个安装包：200，没有跳转，`Content-Length` 等于实际字节数，类型不是 `text/html`，哈希一致，Range 请求返回 206（桌面 switch-day-client.md 第 5 节）；
-   - `/downloads/fluxgate-agent/tools/tool-versions.json`：是 `{"schema":1,...}` 的 JSON，每个工具的 `url` 为 200、没有跳转、大小一致。桌面要求它可用，放好之后用 `REQUIRE_TOOLS=1 TOOLS_SHA=1 sh tools/deploy-check/download-check.sh https://fluxgate.tech` 检查。**现状（2026-12-22 只读检查）**：现网这个地址返回的是 new-api 的网页（200 `text/html`），并没有这份清单，旧站点上没有可以搬的文件；清单和工具压缩包要由桌面提供（见 PLAN §16）；
+   - `/downloads/fluxgate-agent/tools/tool-versions.json`：**404**（nginx 自己的 404 页，不是官网页面）。首发不提供应用内的 Git 和 ffmpeg 下载（coco 决定，2026-12-22，PLAN §16），`REQUIRE_TOOLS` 保持关闭。再确认主机上没有工具清单，也没有工具程序：`sudo find /var/www/fluxgate/downloads/fluxgate-agent \( -name tool-versions.json -o -path '*/tools/*' \) -print` 没有输出；
    - 缺文件返回 404；`/oauth/desktop/authorize` 是升级页，`/api/v1/desktop/token` 返回 401。
 5. **桌面的切换当天检查**（桌面 switch-day-client.md 第 5 节）：
 
@@ -302,7 +304,8 @@ nginx 的 error_log 是 crit（QA 7.5），按请求的错误不再写进 error.
    | 打开官网首页，看下载区 | 显示新版版本号，按钮指向新安装包 |
    | `curl -sI <安装包地址>` | 200，不是重定向，`Content-Length` 等于发布记录里的大小，类型不是 `text/html` |
    | 下载安装包后算 SHA256 | 与发布记录一致 |
-   | `curl -s https://fluxgate.tech/downloads/fluxgate-agent/tools/tool-versions.json` | 200，是 JSON，`schema` 为 1，不是网页；其中每个 `url` 用 `curl -sI` 为 200、无重定向、大小与清单一致 |
+   | `curl -s -o /dev/null -w '%{http_code}' https://fluxgate.tech/downloads/fluxgate-agent/tools/tool-versions.json` | 404（首发不提供工具下载，coco 决定；不是官网页面） |
+   | 主机上 `sudo find /var/www/fluxgate/downloads/fluxgate-agent \( -name tool-versions.json -o -path '*/tools/*' \) -print` | 没有输出：没有工具清单，也没有 Git、ffmpeg 等工具程序 |
    | `curl -s https://fluxgate.tech/download/latest.json`（只有决定启用自动更新才需要） | 200，是 JSON；再按桌面的 `feed.mjs verify` 验证，预期 `sees: available` |
    | `curl -s -o /dev/null -w '%{http_code}' -X POST https://fluxgate.tech/api/v1/desktop/token` | 401 |
    | 用 0.6.3 r3 点“检查更新” | 显示“检查更新失败”，这是正常的 |

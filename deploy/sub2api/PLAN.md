@@ -185,7 +185,7 @@ S-old 残留清理清单（恢复副本只读核对的结果）。原则是能�
      - 余额预留用上游默认值（0.000001），不设 `BILLING_MINIMUM_BALANCE_RESERVE`（coco 最终决定，2026-12-22；deploy-check 断言没有这个变量）；
      - `BILLING_INFLIGHT_RESERVATION_ENABLED=true`：在途请求按估算金额在 Redis 里预留，防止并发请求看到同一份余额；
      - `BILLING_INFLIGHT_RESERVATION_FAIL_CLOSED_ON_UNPRICED=true`：无法定价的请求直接拒绝，不会漏计费。
-   - 后台：`default_concurrency` 和各注册来源的默认并发都设为 3（这是每个用户的并发上限；coco 定 3，不是 5，绝不设 0；以后可以在后台按用户调整）。
+   - 后台：`default_concurrency` 和全部 7 个注册来源的默认并发（`auth_source_default_{dingtalk,email,github,google,linuxdo,oidc,wechat}_concurrency`，没启用的来源也算）共 8 个值都设为 3（这是每个用户的并发上限；coco 定 3，不是上游默认的 5，绝不设 0；以后可以在后台按用户调整）。切换前按 RUNBOOK §7 的“并发上限”一行检查。隔离栈 2026-12-22 发现其中 6 个来源仍是 5，QA 窗口结束后改成 3。
    - 每把 key 的并发：上游没有单 key 的并发上限，只有用户可以自己设的 USD 额度和 5h/1d/7d 限额（默认 0，即不限），所以并发由每个用户的上限约束。
    - 隔离测试（mock 上游返回固定 usage，小余额、并发请求加一个流式请求）在管理员解锁后运行，用来记录实际的透支幅度。
    - **已知风险：每个用户最多透支多少**（gateway `sub2api-initial-config/MAX-OVERDRAFT.md`）。下面是按一批估算，不是硬上限，倍率按 1、并发 3：
@@ -229,8 +229,8 @@ S-old 残留清理清单（恢复副本只读核对的结果）。原则是能�
 
 ## 15. 官网与操练场
 
-- 官网（PR #46）、操练场（PR #48）和 web 的后续 PR #49、#51（测试）、#52（文档措辞）、#54（操练场把流里的错误当作失败，G4）都已合入 main。**生产站点构建：main 5d2ccb0**（Node 24，typecheck 通过，27/27 测试通过，17 个文件），产物上传到 `/var/www/fluxgate/`。#51、#52 和 #54 不改部署说明和 nginx 要求。
-- 5d2ccb0 在隔离栈上复验（2026-12-22，QA 前端 18091 和 WSL 生产 nginx 都换成这个构建，原地替换加平滑重载）：切换路由表 174 个 URL 全部通过；`/`、各页面、`/login`、`/dashboard`、`/api/v1/keys`、`/oauth/desktop/authorize` 各有一个 CSP 和一个 nosniff；`compat-check.sh` 通过；无头浏览器检查各页面 0 个 CSP 违规、0 个控制台错误，官网页面不访问任何外部域名（`reports\verify-5d2ccb0.txt`、`csp-check-5d2ccb0.log`）。
+- 官网（PR #46）、操练场（PR #48）和 web 的后续 PR #49、#51（测试）、#52（文档措辞）、#54（操练场把流里的错误当作失败，G4）、#55（操练场流缓冲上限、余额提示措辞）都已合入 main。**生产站点构建：main c12875c**（Node 24，typecheck 通过，29/29 测试通过，17 个文件），产物上传到 `/var/www/fluxgate/`。这是切换前最后一次计划中的站点合并；PR #53 在切换当天合并，届时重新构建。#51–#55 不改部署说明和 nginx 要求。
+- c12875c 在隔离栈上复验（2026-12-22，QA 前端 18091 和 WSL 生产 nginx 都换成这个构建，原地替换加平滑重载；和 5d2ccb0 相比只有 `playground.html` 和它的脚本变了）：切换路由表 174 个 URL 全部通过；`/`、各页面、`/login`、`/dashboard`、`/api/v1/keys`、`/oauth/desktop/authorize` 各有一个 CSP 和一个 nosniff；`compat-check.sh` 通过；无头浏览器检查各页面 0 个 CSP 违规、0 个控制台错误，官网页面不访问任何外部域名（`reports\verify-c12875c.txt`、`csp-check-c12875c.log`）。
 - 生产用的是 443 的 `fluxgate-sub2api.conf`；18091 的 QA 前端只用于测试，同样带升级页和 401 规则，以免测试源给出错误页面。
 - 所有 server 块 `absolute_redirect off`（跳转用相对地址，不会带出内部端口）；旧的 `/pricing` 和 `/pricing/*` 返回 404（QA 2026-12-22）。
 - 2dc396c 在隔离 QA 前端（18091）复验：`curl -sI` 显示 `/`、各页面和 `/site/` 都带 CSP 和 nosniff；headless Chrome 的 CSP 违规和控制台错误都是 0。
@@ -248,7 +248,10 @@ S-old 残留清理清单（恢复副本只读核对的结果）。原则是能�
 - **Airwallex（隐私和安全项，已定：不拦截）**：
   - 上游控制台把 `@airwallex/components-sdk` 打进了每个页面都会加载的 `vendor-misc` chunk，SDK 一加载就插入两个外部脚本：`static.airwallex.com/…/sdk-controller` 和 `checkout.airwallex.com/…/elements.bundle.min.js`。即使关闭支付也会加载，没有设置项能关掉。
   - 按业主的决定，不拦截，也不改上游前端。QA 正在测试这两个域名不可达时页面是否受影响。
-  - 备用方案（只记录，不启用）：nginx 在控制台响应上再加一条 CSP，`script-src 'self' 'unsafe-inline'; frame-src 'self'`。模拟测试中两个脚本被拦下，页面正常。
+  - **控制台的第二条 CSP（已启用，强制，2026-12-22）**：nginx 在控制台的 `location /` 上加第二条 CSP：`script-src 'self' 'unsafe-inline' https://static.airwallex.com https://checkout.airwallex.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; frame-src 'self' https://checkout.airwallex.com; connect-src 'self' wss://fluxgate.tech; img-src 'self' data: blob:; font-src 'self' data: https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`。sub2api 自己的 nonce CSP 保留不动，浏览器两条都执行：脚本既要有 nonce，又要来自这几个来源。按业主“不拦截”的决定，Airwallex 的两个域名放行；只放 `'self'` 的那一版会拦下它们（模拟测试中每个控制台页面都有这两个违规）。
+    - 无头浏览器在 WSL 生产 nginx 上测试（用户登录，第三方请求一律中止、不发出）：`/login`、`/dashboard`、`/keys`、`/usage`、`/model-plaza`、`/available-channels`、`/profile` 都是 0 个违规，页面文字正常（`reports\csp2-enforce-aw-user.json`；不加 CSP 的对照组 `csp2-none-user.json`）。`/dashboard` 文字数两次对照之间也会变（数据加载时机），与 CSP 无关。
+    - 管理页面不经过公网 nginx（管理员走 SSH 隧道直连 18090，公网主机上 `/api/v1/admin/` 是 404），所以这条 CSP 不作用于管理后台，插件页也不受影响。
+    - 开启支付或验证码时，要把它们的域名加进来（`connect-src` 目前只有本站）。deploy-check 按整行断言这条 CSP，管理域名上没有它，也不隐藏 sub2api 自己的 CSP。
 
 ## 16. 桌面客户端
 
@@ -264,7 +267,7 @@ S-old 残留清理清单（恢复副本只读核对的结果）。原则是能�
 - 旧客户端的 `POST /api/v1/desktop/token` 返回 401 和 `{"error":"unauthorized"}`（精确匹配，不影响其他路由）：旧客户端收到 401 会清掉会话、不再重试；收到 404 或 503 会每 60 秒重试。**这是临时规则，切换日 + 30 天后删除**（nginx 文件里有同样的注释）。
 - 旧客户端的登录页 `/oauth/desktop/authorize`：web 交付的静态“旧版已停止服务，请安装新版”页面（`deploy/sub2api-cutover/compat/desktop-upgrade.html`，2497 字节，sha256 `9588dfa7…7fb6e`，按字节原样提交，`.gitattributes` 不做换行转换）。对任何查询串都返回 200 `text/html; charset=utf-8`，不跳转、不代理；只发它自己的一个 CSP（用哈希允许页面里唯一的内联样式），加 nosniff、Referrer-Policy 和 `Cache-Control: no-store`，不 include 站点的 header snippet（两个 CSP 会拦掉内联样式）。**临时规则，和 401 一起在切换日 + 30 天删除**（nginx 文件里有同样的注释，RUNBOOK §10）。deploy-check 和 `compat-check.sh` 检查状态、类型、CSP 只有一个且含样式哈希、没有 Location、带查询串时页面哈希一致。
 - **已知风险（旧客户端）**：升级页在旧登录窗口里的样子，以及点“打开下载页”之后的效果，只有源码和原功能的证据，没有实测（coco：不用虚拟机，切换前不在业主账户里跑旧版 r3）。QA 1.7 改为“业主切换当天本人验证”，步骤在 RUNBOOK §10 第 7 步。
-- `/downloads/fluxgate-agent/tools/tool-versions.json`（所有版本在应用里下载 Git 和 ffmpeg 时读取）：2026-12-22 只读检查现网，这个地址返回的是 new-api 的网页（200 `text/html`，1844 字节），现网并没有这份清单，没有文件可以原样搬。清单和工具压缩包要由桌面提供；放好后 `download-check.sh` 用 `REQUIRE_TOOLS=1` 检查（schema 1，每个 url 200、无跳转、大小一致）。现网的旧安装包检查都通过（5 个文件 200、哈希一致、`Content-Length` 一致、Range 206）。
+- **已知限制：首发不提供应用内的 Git 和 ffmpeg 下载**（coco 决定，2026-12-22，列在上线确认单的已知差异里）。所有版本的应用都从 `/downloads/fluxgate-agent/tools/tool-versions.json` 读工具清单。2026-12-22 只读检查现网：这个地址返回的是 new-api 的网页（200 `text/html`，1844 字节），现网并没有这份清单，所以应用内的工具下载现在就是失败的，首发保持这个状态。新站上这个地址是真正的 404（nginx 自己的 404 页，不是官网页面）：deploy-check 和切换路由表断言 404，`download-check.sh` 不开 `REQUIRE_TOOLS`；切换当天确认主机上没有工具清单和工具程序（RUNBOOK §10）。现网的旧安装包检查都通过（5 个文件 200、哈希一致、`Content-Length` 一致、Range 206）。
 - 时区：应用容器 `TZ=Asia/Shanghai`，sub2api 启动时把它读成自己的时区（日志显示 `Timezone initialized: Asia/Shanghai`），用量和限额里的"今天"按上海时间算，和桌面客户端一致。PostgreSQL 保持 UTC，时间都存成 timestamptz。deploy-check 断言应用的 TZ。
 
 ## 17. 上线底线
@@ -293,7 +296,7 @@ S-old 残留清理清单（恢复副本只读核对的结果）。原则是能�
 - **流中途的余额不足不是合法 SSE**（上游行为，不打补丁）：流开始以后，Claude 路径把余额不足写成裸 JSON `{"error":{…,"type":"billing_error"}}`，没有 `data:` 前缀，也没有 `[DONE]`。客户端可能把它显示成连接断开。官网操练场的修复在 PR #54；桌面客户端同样要把它当作失败处理（与 §12 的 G4 同类）。
 - **上游账号全部失败时只有断开**（上游行为，不打补丁；只从源码得出，未实测）：排队 ping 之后流已经开始，所有上游账号又都失败时，`handleCCFailoverExhausted` 直接返回，不写任何错误（`handler/gateway_handler_chat_completions.go`：0.2.26 源码第 426 行，0.2.31 第 651 行）。客户端只看到连接断开。
 - **G4 的决定（coco，2026-12-22）**：排队以后余额不足，客户端可能只看到连接断开。不打补丁，留在 0.2.31（0.2.32 也没有修复）。`CONCURRENCY_PING_INTERVAL` 保持上游默认的 10 秒，不设成 0：compose 和 `.env.example` 都不设置它，deploy-check 断言它不存在或等于 10。
-  - 给用户看的中文说明（gateway 的最终措辞，coco 转来，原样收录；证据：`F:\fluxgate-qa-tools\sub2api-fresh\G4-E2E.md`，原始 SSE 在 `evidence\g4\`）。<!-- 桌面端快速对话那一条可能还会改：如果桌面在上线前修好快速对话，按 gateway 的新措辞更新。 -->
+  - 给用户看的中文说明（gateway 的最终措辞，coco 转来，原样收录；证据：`F:\fluxgate-qa-tools\sub2api-fresh\G4-E2E.md`，原始 SSE 在 `evidence\g4\`；桌面端那一条的依据是 `F:\workbench\fluxgate-reports\sub2api-initial-config\G4-STREAM-ERRORS.md` 最后一节）。<!-- 桌面端那一条（coco 决定，gateway 措辞，2026-12-22；依据：gateway 的 G4-STREAM-ERRORS.md 最后一节）：桌面的快速对话修复合并后，删掉最后一句（从“快速对话”到“修复中）。”）。“约 12 次”来自对引擎 2.1.337 的静态阅读，未经实测。 -->
 
     ```text
     已知差异：余额不足时，部分工具可能只显示「连接断开」
@@ -302,7 +305,7 @@ S-old 残留清理清单（恢复副本只读核对的结果）。原则是能�
     - Claude Code：会正常提示「API Error: 403 insufficient balance」（已在 2.1.354 版本实测）。
     - 官网操练场：会正常提示余额不足。
     - 通过 Chat Completions 接口（OpenAI 兼容方式）调用的其他工具：只会显示连接断开或请求中断，看不到原因。
-    - Fluxgate 桌面端的快速对话：可能显示一条空白回复，不提示原因。
+    - Fluxgate 桌面端：工作台对话在余额不足时会正常提示，不重复扣费；上游故障时会由内置的 Claude Code 引擎自动重发，最多约 12 次请求，有上限，其中已经产生部分回复后才中断的每次请求都会按已产生的用量单独计费。快速对话目前可能显示空白或不完整的回复且不提示原因（修复中）。
     - 另外，网关在回复已经开始后，如果所有上游线路都失败，部分工具也可能只显示连接断开或空白回复。
 
     怎么办：遇到没有原因的连接中断或空白回复，先登录网页控制台查看余额。余额不足时请联系管理员充值（本站暂不支持在线支付）；余额充足时稍后重试即可。被拒绝的请求不产生费用。
@@ -314,17 +317,19 @@ S-old 残留清理清单（恢复副本只读核对的结果）。原则是能�
 
 - Turnstile 人机验证（coco：上线后再做）。登录限速已做：`/api/v1/auth/login` 每个地址每分钟 5 次、突发 5，超过返回 429（`fg_login`，compat-check 实测），429 数量由 `ops/monitor.sh` 告警；
 - 管理员 TOTP；
-- HSTS；控制台 CSP 收紧（第二条 CSP 头，先 Report-Only 验证，见下一次提交）；
+- HSTS（控制台的第二条 CSP 已启用，见 §15）；
 - 日志保留期；
 - 依赖漏洞扫描；
 - 每个运维人员一把 SSH key；
 - 安全复核 PR #50 的改进项（不阻塞，2026-12-22）：
   - CSP 断言按整行比较，并覆盖 alias；
   - 封掉 0.2.31 新增的 `/files` 路径；
-  - 清除客户端自带的 `CF-Connecting-IP` 头；
+  - 清除客户端自带的 `CF-Connecting-IP` 头（在 proxy snippet 里去掉；安全复核 PR 50 第 8 项再次列出）；
   - 注册已开启：邮箱验证或验证码作为业主可选项列出，不自行开启；
   - `gen-env.sh` 加邮件参数。
 - 把 `src/sub2api` 刷新到上游 v0.2.31 标签（单独的 PR），让参考源码和生产版本一致。
+- 工作台工具下载加固（固定哈希、只用官方地址），负责人：desktop。做完后再发布 `tool-versions.json`，用 `REQUIRE_TOOLS=1 TOOLS_SHA=1` 检查。
+- IPv6 按 /64 限速（现在按单个地址，一个 /64 里换地址可以绕开 `fg_login` 和 `fg_auth`）。
 
 ## 18. 发布顺序与时序
 
@@ -334,7 +339,7 @@ S-old 残留清理清单（恢复副本只读核对的结果）。原则是能�
 | 1 | 业主在新后台接受合规承诺，完成 §14 的配置 | 业主本人 |
 | 2 | 跑余额测试和计费核对（隔离栈），以及 §17 的切换前检查 | 1 |
 | 3 | **18 次真实上游调用检查**（§11），全部通过；另发 1 次 Sonnet 4.5 超过 200k 的请求，记录上游接受还是拒绝（预期拒绝，不算失败）；再经 nginx 在 `https://fluxgate.tech/v1` 上做 1 次长的流式回复，用 `curl -N` 记录首字节时间和总时间，各块陆续到达、不是最后一次性到达才算通过（mock 只回 "ok"，隔离栈没法验证；RUNBOOK §7）；还要用 claude-sonnet-5 在 `/v1/chat/completions` 上做 1 次非流式和 1 次长的流式请求：响应是 Chat Completions 格式（choices、message 或 delta、finish_reason、usage，SSE 以 `data: [DONE]` 结束），经 nginx 逐块到达（`curl -N` 记录首字节和总时间），计费和 `/v1/messages` 用同一张 Sonnet 5 价卡。操练场依赖这个接口，**不通过就不能上线** | 1、2 |
-| 4 | 官网和操练场：从 main 5d2ccb0 构建并上传 | B1 已在真实 nginx 上验证 |
+| 4 | 官网和操练场：从 main c12875c 构建并上传（PR #53 当天合并后重新构建） | B1 已在真实 nginx 上验证 |
 | 5 | 网关配置（nginx 站点文件和 snippet，`nginx -t`） | 4 |
 | 6 | 发布桌面新版本，并更新官网的下载信息；文件放好后检查安装包和 `SHA256SUMS.txt` 都返回 200，哈希一致（RUNBOOK §7） | 和步骤 4 同时上线 |
 | 7 | DNS/nginx 切流量 | 3 通过；**阶段 4，等通知** |
@@ -347,7 +352,7 @@ S-old 残留清理清单（恢复副本只读核对的结果）。原则是能�
 | 事项 | 决定 |
 | --- | --- |
 | 余额为负 | 接受上游语义，不打补丁；预留用上游默认值，在途预留和无法定价即拒绝开启，并发 3；每天负余额告警，按 RUNBOOK §8 处理（§12） |
-| 令牌有效期 | 访问令牌 15 分钟，刷新令牌 7 天；固定的 TOTP 密钥是启动条件（§1、RUNBOOK §7） |
+| 令牌有效期 | 访问令牌 15 分钟，刷新令牌 7 天；固定的 TOTP 密钥是启动条件（§1、RUNBOOK §7）。隔离栈实测（2026-12-22，按 71c0eb3 的 compose 重建应用后）：登录返回 `expires_in=900`，旧访问令牌第 16 分钟在 `/api/v1/auth/me` 上是 401；开着的浏览器标签在约 13 分钟时自己刷新，16 分钟后仍是登录状态，页内跳转和刷新页面都正常（`reports\jwt-live.log`） |
 | 售价 | 9 个模型按官方美元价上架（Sonnet 5 按公布价的分组价卡，Sonnet 4.5 加区间卡）；Mythos 5.2、Opus 5、Sonnet 5.5、Sonnet 4.6 不上架；Sonnet 4.5 超过 200k 不开放；价目表和切换时间一起在上线前交给业主（§11） |
 | 注册 | 开启，和现网一样；新用户余额为 0 |
 | 告警 | 发到 release bot 的 Orca webhook，由协调人转发（§5） |

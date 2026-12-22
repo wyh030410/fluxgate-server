@@ -60,5 +60,7 @@ location / {
     proxy_buffering off;
     proxy_hide_header X-Content-Type-Options;   # sub2api sends one; keep exactly one
     add_header X-Content-Type-Options nosniff always;
+    # Second console CSP, as fluxgate-sub2api.conf location / (deploy-check asserts the same line).
+    add_header Content-Security-Policy "script-src 'self' 'unsafe-inline' https://static.airwallex.com https://checkout.airwallex.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; frame-src 'self' https://checkout.airwallex.com; connect-src 'self' wss://fluxgate.tech; img-src 'self' data: blob:; font-src 'self' data: https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" always;
     add_header Referrer-Policy strict-origin-when-cross-origin always;
 }

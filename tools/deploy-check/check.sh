@@ -182,7 +182,12 @@ done
 # L6: sub2api sends the nonce CSP itself; nginx adds none on the sub2api sites,
 # and the URL table asserts the header on both hosts.
 # Exception: the static old-client page /oauth/desktop/authorize is not sub2api and carries its own CSP.
-awk '/^ *location /{loc=$0} /^[^#]*add_header[[:space:]]+Content-Security-Policy/{ if (loc !~ /location = \/oauth\/desktop\/authorize /) { print FILENAME": "loc; bad=1 } } END{exit bad}' "$CUT/nginx/fluxgate-sub2api.conf" "$PH" >/dev/null || bad "nginx adds a CSP on a sub2api site"
+awk '/^ *location /{loc=$0} /^[^#]*add_header[[:space:]]+Content-Security-Policy/{ if (loc !~ /location = \/oauth\/desktop\/authorize / && !(FILENAME ~ /fluxgate-sub2api\.conf$/ && loc ~ /^    location \/ \{/)) { print FILENAME": "loc; bad=1 } } END{exit bad}' "$CUT/nginx/fluxgate-sub2api.conf" "$PH" >/dev/null || bad "nginx adds a CSP on a sub2api site outside the console's location / (second CSP)"
+# Second console CSP (security item 4): exactly this line, whole-line compare, in fluxgate-sub2api.conf
+# location / and in the QA front's location /; never on the admin hostname.
+csp2_line='add_header Content-Security-Policy "script-src '\''self'\'' '\''unsafe-inline'\'' https://static.airwallex.com https://checkout.airwallex.com; style-src '\''self'\'' '\''unsafe-inline'\'' https://fonts.googleapis.com; frame-src '\''self'\'' https://checkout.airwallex.com; connect-src '\''self'\'' wss://fluxgate.tech; img-src '\''self'\'' data: blob:; font-src '\''self'\'' data: https://fonts.gstatic.com; object-src '\''none'\''; base-uri '\''self'\''; form-action '\''self'\''; frame-ancestors '\''none'\''" always;'
+[ "$(grep -cxF "        $csp2_line" "$CUT/nginx/fluxgate-sub2api.conf")" = 1 ] || bad "fluxgate-sub2api.conf: second console CSP missing or changed"
+[ "$(grep -cxF "    $csp2_line" "$ROOT/deploy/sub2api/qa/front-server.inc")" = 1 ] || bad "QA front: second console CSP differs from fluxgate-sub2api.conf"
 grep -Eqi '^[^#]*proxy_hide_header[[:space:]]+Content-Security-Policy' "$CUT/nginx/fluxgate-sub2api.conf" "$PH" && bad "nginx hides sub2api's own CSP"
 [ "$(grep -c 'hdr:^content-security-policy:.*nonce-' "$ROOT/tools/deploy-check/cutover-urls.tsv")" -ge 2 ] || bad "cutover-urls.tsv: CSP header rows missing for both hosts"
 # B1 (security review of PR #46): every location that returns a public-site HTML page includes
@@ -313,6 +318,9 @@ dlc=$(docker run -d -p 127.0.0.1::8080 -v "$DL/conf:/etc/nginx/conf.d:ro" -v "$D
   -v "$CUT/nginx/fluxgate-site-headers.conf:/etc/nginx/snippets/fluxgate-site-headers.conf:ro" "$NGINX_IMAGE")
 sleep 2; dlport=$(docker port "$dlc" 8080/tcp | head -1 | sed 's/.*://')
 dlrc=0; sh "$ROOT/tools/deploy-check/download-check.sh" "http://127.0.0.1:$dlport" || dlrc=1
+# No tool manifest at launch (coco, 2026-12-22): tool-versions.json is a real 404 (nginx's own error page), never the site.
+tv=$(curl -s -o "$WORK/tv.body" -w '%{http_code}' "http://127.0.0.1:$dlport/downloads/fluxgate-agent/tools/tool-versions.json")
+[ "$tv" = 404 ] && ! grep -q spa "$WORK/tv.body" || { echo "tool-versions.json must be a 404 from nginx, got $tv" >&2; dlrc=1; }
 rm "$DL/www/download/latest.json"
 sh "$ROOT/tools/deploy-check/download-check.sh" "http://127.0.0.1:$dlport" >/dev/null 2>&1 || { echo "download-check must accept an unpublished latest.json (404)" >&2; dlrc=1; }
 printf '<html>not json</html>\n' > "$DL/www/download/latest.json"
