@@ -92,6 +92,18 @@
 - 日志：Docker json-file 20m×5；nginx 的访问日志格式是 `fg_noquery`（不含查询串、Authorization 和 Cookie），并带上游状态、上游地址、耗时、请求长度和请求 id（`rid=`，也作为 `X-Request-ID` 传给 sub2api，应用日志里同一个值）。
 - nginx error_log 在 http 层和每个 server 上都是 **crit**（QA 7.5，2026-12-22）：nginx 按请求写的错误行（413、上游错误、限流）会带上完整请求行和查询串，没有指令能去掉。nginx.conf 的 main 层保持 error，只记启动和配置错误。排查改用访问日志（RUNBOOK §8）。
 - 查询串里带凭据的 API 请求（`key`、`api_key`、`token`、`access_token`、`refresh_token`、`password`、`secret` 等，名字带 `%` 的也算）在 server 层的 rewrite 阶段直接返回固定的 400 `{"error":"credentials_in_query"}`，早于选 location、413 检查、限流和代理，凭据既不进 nginx 日志，也不进上游和应用日志（凭据控制第 4 项；安全的 5 项修改都已加上；`tools/deploy-check/compat-check.sh` 用金丝雀验证）。唯一读查询串 token 的 API `/api/v1/settings/email-unsubscribe` 精确豁免。
+- **nginx 限流：路由到 zone 的对应**（QA cf1f2ce，2026-12-22；按客户端地址计，`fluxgate-limits.conf`；公网主机 `fluxgate-sub2api.conf` 和管理域名 `pool.hardened.conf` 相同，管理域名目前一律 403）。deploy-check 逐条断言，compat-check 实测 `/auth/me` 连发 30 次没有 429、注册连发 12 次出现 429：
+
+  | 路由 | zone | 速率 / 突发 |
+  | --- | --- | --- |
+  | `POST /api/v1/auth/login`（密码登录） | `fg_auth` + `fg_login` | 10/分钟、突发 10；且 5/分钟、突发 5 |
+  | `/api/v1/auth/me`、`/auth/refresh`、`/auth/logout`、`/auth/revoke-all-sessions`、`/auth/oauth/bind-token`（登录后的会话路由，需要有效令牌；控制台自己频繁调用） | `fg_api` | 20/秒、突发 40 |
+  | `/api/v1/auth/` 其余全部（`login/2fa`、passkey 登录、`register`、`send-verify-code`、`forgot-password`、`reset-password`、邀请码和优惠码校验、OAuth 各路由） | `fg_auth` | 10/分钟、突发 10 |
+  | `/api/v1/admin/`（只在管理域名上；公网主机 404） | `fg_admin` | 5/秒、突发 20 |
+  | `/api/v1/` 其余、`/api/v1/keys`、退订链接 | `fg_api` | 20/秒、突发 40 |
+
+  改动原因：`/auth/me` 原来在 `fg_auth` 下，控制台每个页面都会调用它，QA 经生产 nginx 配置三次看到仪表盘空白；同一出口地址后面的几个用户会互相把对方的仪表盘弄空。sub2api 自己对这些路由也有限流（例如 refresh 每分钟 30 次）。
+- **隔离栈和 PR 唯一有意的差别：没有 `fg_login` 那几行**（QA 的所有登录都来自 127.0.0.1，会互相触发 429）。同步脚本只删掉 `limit_req zone=fg_login` 这一行（`fluxgate-sub2api.conf` 和 `pool.hardened.conf` 各一行），其余文件逐字节相同，同步后用 cmp 核对。选这种做法而不是在 QA 上用 geo/map 豁免 127.0.0.1：那样要改限流 key，`fluxgate-limits.conf` 就和生产不一样了；删一行的差别更小，也更容易核对。登录限速本身由 deploy-check 的测试 nginx 实测（上表）。
 - PostgreSQL：`log_statement=none`，`log_parameter_max_length_on_error=0`（默认值，出错时不记参数）。应用日志用默认的 info 级别，不记录请求体和 Authorization（QA 两次日志导出核对过）。
 
 ## 6. 回退

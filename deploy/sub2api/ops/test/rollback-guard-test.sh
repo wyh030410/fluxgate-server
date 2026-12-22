@@ -12,7 +12,7 @@
 #     settings the app writes itself (claude_code_client_version_synced and others), failed
 #     admin requests, admin GETs, the read-only admin POSTs the console sends on page load and user
 #     requests do not count; a successful admin PUT does.
-# Run: bash ops/test/rollback-guard-test.sh
+# Run: bash ops/test/rollback-guard-test.sh   (CI: .github/workflows/repo-checks.yml; there B is required)
 set -uo pipefail
 ops=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d "${TMPDIR:-/tmp}/rollback-guard-test.XXXXXX"); trap 'rm -rf "$T"; [ -n "${pg:-}" ] && docker rm -f "$pg" >/dev/null 2>&1' EXIT
@@ -92,6 +92,8 @@ SQL
   q -q -c "truncate audit_logs"
   got=$(q < "$ops/admin-change-time.sql"); out="got '$got'"
   check "B3 no admin write at all: 0|-" '[ "$got" = "0|-" ]'
+elif [ "${SQL_TEST:-1}" = 1 ] && [ -n "${CI:-}" ]; then
+  echo "FAIL B: docker is required in CI"; failn=$((failn+1))
 else
   echo "skip B (SQL_TEST=0 or no docker)"
 fi

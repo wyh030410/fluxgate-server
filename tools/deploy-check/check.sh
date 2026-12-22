@@ -126,6 +126,14 @@ grep -Eq '^[^#]*allow all' "$CUT/nginx/pool.hardened.conf" && bad "pool.hardened
 # Rate limits on login and admin on both hosts.
 for f in "$CUT/nginx/fluxgate-sub2api.conf" "$CUT/nginx/pool.hardened.conf"; do
   grep -Eq 'limit_req zone=fg_auth' "$f" || bad "$f: no limit_req on auth"
+  # route-to-zone mapping (QA cf1f2ce, PLAN section 12): the console's session routes take fg_api,
+  # the rest of /api/v1/auth/ keeps fg_auth, and the password login also has fg_login
+  zones() { awk -v L="$2" '$0 == "    location " L " {" {p=1; next} p && /^    }/ {exit} p && /limit_req zone=/ {sub(/.*zone=/, ""); sub(/ .*/, ""); printf "%s ", $0}' "$1"; }
+  for r in me refresh logout revoke-all-sessions oauth/bind-token; do
+    [ "$(zones "$f" "= /api/v1/auth/$r")" = "fg_api " ] || bad "$f: /api/v1/auth/$r must have exactly the fg_api limit"
+  done
+  [ "$(zones "$f" "^~ /api/v1/auth/")" = "fg_auth " ] || bad "$f: /api/v1/auth/ must keep the fg_auth limit"
+  [ "$(zones "$f" "= /api/v1/auth/login")" = "fg_auth fg_login " ] || bad "$f: /api/v1/auth/login must have fg_auth and fg_login"
   case "$f" in
     */fluxgate-sub2api.conf) grep -Eq '^[[:space:]]*location \^~ /api/v1/admin/ \{ default_type application/json; return 404' "$f" || bad "$f: admin API must be closed on the public host (floor item 3)" ;;
     *) grep -Eq 'limit_req zone=fg_admin' "$f" || bad "$f: no limit_req on admin" ;;

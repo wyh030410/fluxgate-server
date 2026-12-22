@@ -242,7 +242,7 @@ nginx 的 error_log 是 crit（QA 7.5），按请求的错误不再写进 error.
 | 备份 | `/root/fluxgate-sub2api-backups`（只用于测试的密钥对，私钥在 `F:\fluxgate-build-tmp\sub2api-fresh\qa-keys\`，与生产无关） |
 | 直连 | `http://127.0.0.1:18090` |
 | QA 前端 | `http://127.0.0.1:18091`，用 `qa/front.conf` 和生产的 `fluxgate-static.conf`、`fluxgate-site-headers.conf`，站点是 main 的构建 |
-| 生产 nginx 配置演练 | `fg-qa-prodnginx`（host 网络，自签证书，在 443/80 上跑本分支的 `fluxgate-sub2api.conf` 和 `pool.hardened.conf`）。用 `--resolve fluxgate.tech:443:127.0.0.1 -k` 访问；管理隧道入口在 `http://127.0.0.1:18092` |
+| 生产 nginx 配置演练 | `fg-qa-prodnginx`（host 网络，自签证书，在 443/80 上跑本分支的 `fluxgate-sub2api.conf` 和 `pool.hardened.conf`）。用 `--resolve fluxgate.tech:443:127.0.0.1 -k` 访问；管理隧道入口在 `http://127.0.0.1:18092`。**和 PR 唯一有意的差别**：这里的 `fluxgate.conf` 和 `pool.conf` 去掉了 `limit_req zone=fg_login` 那一行（QA 的登录都来自 127.0.0.1），其余文件逐字节相同（PLAN §5） |
 | QA 账号和只读库 | `F:\fluxgate-build-tmp\sub2api-fresh\qa-access\qa-access.env`（只有当前用户可读） |
 
 - 重建生产 nginx 演练（`bin/qa-prod-nginx-<commit>.sh`）会先把旧日志复制到 `/root/qa-prodnginx-logs/<UTC>/` 再重建，不再丢日志；只换配置或站点时用 `bin/qa-prodnginx-reload-<commit>.sh`，原地复制后 `nginx -s reload`，不重启容器。

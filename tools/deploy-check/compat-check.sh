@@ -110,8 +110,13 @@ if [ -n "${FIFO_PATH:-}" ] && [ -n "${NGINX_LOGS_CMD:-}" ]; then
 fi
 
 if [ "${LOGIN_LIMIT_TEST:-0}" = 1 ]; then   # only where nobody else logs in from this address
+  # session route on the general API limit (QA cf1f2ce): 30 quick GETs of /api/v1/auth/me, no 429
+  codes=""; for i in $(seq 1 30); do codes="$codes $(req GET /api/v1/auth/me "$@")"; done
+  case "$codes" in *429*) no "GET /api/v1/auth/me x30: 429 in$codes (must be on fg_api, not the auth limit)" ;; *) ok "GET /api/v1/auth/me x30 in a burst: no 429 (fg_api)" ;; esac
   codes=""; for i in 1 2 3 4 5 6 7 8; do codes="$codes $(req POST /api/v1/auth/login -H 'Content-Type: application/json' --data-binary '{}' "$@")"; done
   case "$codes" in *429*) ok "POST /api/v1/auth/login x8 in a burst:$codes (429 after the burst)" ;; *) no "login rate limit: no 429 in$codes" ;; esac
+  codes=""; for i in $(seq 1 12); do codes="$codes $(req POST /api/v1/auth/register -H 'Content-Type: application/json' --data-binary '{}' "$@")"; done
+  case "$codes" in *429*) ok "POST /api/v1/auth/register x12 in a burst: 429 (strict auth limit kept)" ;; *) no "register: no 429 in$codes (must stay on fg_auth)" ;; esac
 fi
 s=$(req GET /login "$@")
 csp2=$(grep -i "^content-security-policy: script-src 'self' 'unsafe-inline'; " "$tmp/h" | head -1)
