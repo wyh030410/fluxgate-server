@@ -33,7 +33,8 @@ jobs:
 
   site:
     name: public site (types, tests, build)
-    runs-on: ubuntu-latest
+    # Playwright 1.57 has no Chromium build for Ubuntu 26.04, the current ubuntu-latest.
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     defaults:
       run:
