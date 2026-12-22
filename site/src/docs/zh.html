@@ -1,0 +1,177 @@
+<h2 id="start">零基础 API 快速入门</h2>
+<p>把 API 想成外卖下单。服务地址是店铺地址，模型是你点的那道菜，API 密钥像一张和你账户绑定的付款卡。你把问题写进订单发过去，服务就把模型的回答送回来。谁拿到你的密钥，谁就可能用你的账户产生费用。</p>
+
+<h3>1. 登录，进入控制台</h3>
+<ol>
+  <li>没有账号就先用邮箱<a href="/register">注册</a>，已有账号就直接<a href="/login">登录</a>。</li>
+  <li>登录后打开<a href="/dashboard">控制台</a>。如果只想先看看模型怎样回答，先按第 2 步创建密钥，再打开<a href="/playground.html">操练场</a>，选密钥和模型，写一句话并发送。操练场用你自己的密钥发请求，费用从账户余额扣除。</li>
+</ol>
+
+<h3>2. 创建密钥，复制服务地址</h3>
+<ol>
+  <li>打开<a href="/keys">API 密钥</a>，点「创建密钥」。起一个方便在使用记录里认出来的名字，比如「第一次 API 测试」，选择分组，按需设置额度和有效期，然后保存。</li>
+  <li>在新密钥那一行点「复制到剪贴板」。保留开头的 <code>sk-</code>，把完整密钥存进自己的密码管理器。避免把密钥贴进聊天、网页表单、截图或代码仓库。如果泄露，在 API 密钥页禁用或删除旧密钥，重新创建一个。</li>
+  <li>服务地址是 <code>https://fluxgate.tech/v1</code>，下面用 <code>BASE_URL</code> 表示它。</li>
+</ol>
+
+<h2 id="first">发第一个请求</h2>
+<p>想在自己的电脑上发请求，推荐用 <a href="https://www.usebruno.com/downloads">Bruno 桌面版</a>。下面只需点按钮、填几项，无需写程序。示例里的 <code>BASE_URL</code> 换成上面的服务地址，<code>MODEL_ID</code> 换成你要用的模型。</p>
+
+<h3>3. 用同一把密钥查模型</h3>
+<ol>
+  <li>安装并打开 Bruno，点标签栏的「+」新建临时请求，选 HTTP。请求方法选 <code>GET</code>，地址填 <code>BASE_URL/models</code>。</li>
+  <li>打开「Auth」，选「Bearer」，在 Token 框贴入完整密钥。工具会自动加上 <code>Bearer</code>。密钥只填在这个本地请求里，操作完关闭临时标签，别保存或导出带密钥的请求。</li>
+  <li>点「Send」。返回的 <code>data</code> 是这把密钥能看到的列表。选一个同时在<a href="/models.html">模型广场</a>支持对话的模型，原样复制其 <code>id</code>，包括大小写和符号。如果列表为空或找不到对话模型，先核对密钥所在的分组。</li>
+</ol>
+
+<h3>4. 发一句短消息</h3>
+<ol>
+  <li>继续用同一个请求标签，保留 Auth 设置，把方法改成 <code>POST</code>，地址改成 <code>BASE_URL/chat/completions</code>。</li>
+  <li>打开「Body」，选择「JSON」，粘贴下面的内容，把 <code>MODEL_ID</code> 换成刚复制的 <code>id</code>，保留外面的双引号。JSON 请求使用 <code>Content-Type: application/json</code>，可在 Headers（请求头）里核对。</li>
+  <li>点一次「Send」，等右侧返回结果。</li>
+</ol>
+<div class="code"><b>JSON</b><pre>{
+  "model": "MODEL_ID",
+  "messages": [
+    {
+      "role": "user",
+      "content": "请回复一句你好"
+    }
+  ]
+}</pre></div>
+
+<h3>5. 看懂结果</h3>
+<p>看到 <code>200 OK</code> 后，在返回的 JSON 里展开 <code>choices</code> 的第一项，再展开 <code>message</code>，<code>content</code> 就是回复文字。写成一行就是 <code>choices[0].message.content</code>。如果返回了 <code>usage</code>，其中的 <code>prompt_tokens</code> 和 <code>completion_tokens</code> 分别是输入和输出的用量，单位是 token（模型处理文字的小单位）。实际扣费请看<a href="#billing">计费和用量</a>。有报错时先看<a href="#errors">常见错误</a>。</p>
+
+<details>
+  <summary>备选：用终端发送（macOS / Linux 的 Bash 或 Zsh）</summary>
+  <p>打开终端，先执行下面整行。出现提示后粘贴密钥并按回车。输入时不会回显。</p>
+  <div class="code"><b>终端</b><pre>printf "请输入 API 密钥："; read -rs FLUXGATE_API_KEY; printf "\n"</pre></div>
+  <p>替换 <code>BASE_URL</code> 后执行下面的命令，从 <code>data</code> 里选择可用的对话模型并复制它的 <code>id</code>。</p>
+  <div class="code"><b>终端</b><pre>printf 'Authorization: Bearer %s\n' "$FLUXGATE_API_KEY" |
+  curl -sS -i -H @- "BASE_URL/models"</pre></div>
+  <p>再替换下方的 <code>BASE_URL</code> 和 <code>MODEL_ID</code>，执行整段。第一行响应显示请求状态，下面的 JSON 里可查看回复。用完关闭终端，或运行 <code>unset FLUXGATE_API_KEY</code> 清掉这次输入的密钥。</p>
+  <div class="code"><b>终端</b><pre>printf 'Authorization: Bearer %s\n' "$FLUXGATE_API_KEY" |
+  curl -sS -i -H @- "BASE_URL/chat/completions" \
+    -H "Content-Type: application/json" \
+    -d '{"model":"MODEL_ID","messages":[{"role":"user","content":"请回复一句你好"}]}'</pre></div>
+</details>
+
+<h2 id="models">可用模型</h2>
+<p>在<a href="/models.html">模型广场</a>查看模型和标价。要确认自己的密钥可以选哪些模型，按<a href="#first">第 3 步</a>发送 <code>GET /v1/models</code>，使用返回列表里的 <code>id</code>。</p>
+
+<h2 id="billing">计费和用量</h2>
+<p>发请求前，在<a href="/models.html">模型广场</a>查看对应模型和分组的当前标价，单位是美元 / 每百万 token。输入和输出分别计费，支持缓存的模型另计缓存读取和写入，部分模型在长上下文时按更高的档位计价。请求后打开控制台的<a href="/usage">使用记录</a>，按时间、模型和密钥找那条记录，查看用量和实际扣费。余额在<a href="/dashboard">控制台</a>查看。要充值，登录后点本站右上角的账号，选「充值」，按提示联系开发者。</p>
+
+<h2 id="errors">常见错误</h2>
+<p>先看 HTTP 状态码（工具显示的三位数字），再读返回里的 <code>error.message</code>（如果有）。</p>
+<ul>
+  <li><b>400</b>：核对 Body 选的是 JSON，且 <code>model</code>、<code>messages</code> 和双引号都在。</li>
+  <li><b>401</b>：确认密钥完整、未过期或禁用，开头的 <code>sk-</code> 还在，Auth 类型是 Bearer。</li>
+  <li><b>403</b>：按错误信息检查账号余额、分组和 IP 限制。</li>
+  <li><b>404 或返回网页</b>：核对复制的 API 地址，以及 <code>/v1</code> 是否只出现一次。发对话用 <code>POST /v1/chat/completions</code>，查模型用 <code>GET /v1/models</code>。</li>
+  <li><b>429</b>：请求过于频繁，或这把密钥的额度已用完。先看错误信息，再决定稍后重试还是调整密钥额度。</li>
+  <li><b>5xx 或超时</b>：先去使用记录确认有没有扣费，再过一会儿试一次。反复失败时，将请求时间、模型和脱敏后的错误信息发给站点管理员。</li>
+</ul>
+
+<h2 id="sdk">用 SDK 调用</h2>
+<p>直接使用 OpenAI 官方 SDK，初始化时指定接口地址。</p>
+<div class="code"><b>Python</b><pre>from openai import OpenAI
+
+client = OpenAI(
+    base_url="https://fluxgate.tech/v1",
+    api_key="sk-你的密钥",
+)
+
+reply = client.chat.completions.create(
+    model="模型名称",
+    messages=[{"role": "user", "content": "你好"}],
+)
+print(reply.choices[0].message.content)</pre></div>
+<div class="code"><b>Node.js</b><pre>import OpenAI from "openai";
+
+const client = new OpenAI({
+  baseURL: "https://fluxgate.tech/v1",
+  apiKey: "sk-你的密钥",
+});
+
+const reply = await client.chat.completions.create({
+  model: "模型名称",
+  messages: [{ role: "user", content: "你好" }],
+});
+console.log(reply.choices[0].message.content);</pre></div>
+<p>其他支持自定义接口地址的客户端也一样：在设置里填 <code>https://fluxgate.tech/v1</code> 和你的密钥。</p>
+
+<h2 id="claude">Claude Code 与 CC Switch</h2>
+<p>Claude Code 使用 Anthropic 兼容接口。请使用你自己的 Fluxgate API Key，不要使用管理员账号或任何内部渠道密钥。CC Switch 不是必需的；它只是在多个供应商之间切换时更方便。</p>
+<div class="code"><b>PowerShell（直接使用 Claude Code）</b><pre>$env:ANTHROPIC_BASE_URL = "https://fluxgate.tech"
+$env:ANTHROPIC_AUTH_TOKEN = "sk-你的密钥"
+$env:ANTHROPIC_MODEL = "claude-sonnet-5-5"
+$env:ANTHROPIC_DEFAULT_HAIKU_MODEL = "claude-haiku-4-5-20251001"
+$env:ANTHROPIC_DEFAULT_OPUS_MODEL = "claude-opus-4-6"
+$env:ENABLE_PROMPT_CACHING_1H = "1"
+
+claude</pre></div>
+<p>在 CC Switch 中添加“自定义 Anthropic 兼容接口”时，填 <code>https://fluxgate.tech</code> 作为 Base URL，并填入个人 API Key。请勿在公开仓库、截图或前端网页中暴露密钥。</p>
+
+<h3>让 Claude Code 更快：开启 1 小时提示缓存</h3>
+<p>上面那行 <code>ENABLE_PROMPT_CACHING_1H = "1"</code> 已经帮你开启了。它会让 Claude Code 在同一个项目里反复阅读相同的代码、规则和聊天上下文时，优先复用已经处理过的内容。</p>
+<ul>
+  <li><b>它有什么用：</b>连续使用同一个项目时，后面的回复通常更快，也会按更低的缓存读取价格计费。</li>
+  <li><b>它不会做什么：</b>不会把你的项目、聊天记录或“记忆”共享给其他用户；每个人的请求仍然是隔离的。</li>
+  <li><b>什么时候容易命中：</b>不要频繁切换模型；在同一个项目里持续对话；不要每次都从零开始新开会话。</li>
+  <li><b>什么时候不一定省：</b>只问一次就结束的小问题，第一次需要先写入缓存，未必更便宜。</li>
+</ul>
+<p>在控制台的<a href="/usage">使用记录</a>里可以看到每次请求的缓存读取用量；大于 0 就说明这次请求命中了缓存。</p>
+
+<h2 id="memory">让 Claude Code 记住你的项目（小白教程）</h2>
+<p><b>先放心：</b>记忆保存在你自己的电脑和项目文件夹里，不会因为大家共用同一个 API 服务，就把你的项目内容告诉别人。每个人在自己的项目里设置一次即可。</p>
+<h3>方法一：建立“项目小本本”（推荐，最简单）</h3>
+<ol>
+  <li>打开你的项目文件夹。例如你的代码在桌面的 <code>我的网站</code> 文件夹，就打开这个文件夹。</li>
+  <li>在文件夹空白处按鼠标右键，选择“在终端中打开”或“在 PowerShell 中打开”。</li>
+  <li>输入 <code>claude</code>，按回车，进入 Claude Code。</li>
+  <li>输入 <code>/init</code>，再按回车。Claude 会查看项目，并创建一个叫 <code>CLAUDE.md</code> 的“小本本”。</li>
+  <li>以后你希望它每次都知道的事情，就直接告诉它。例如：<br><code>请记住：这个项目用中文回复；改完代码后要先运行测试；首页文件在 src/pages/Home.tsx。</code></li>
+</ol>
+<p><code>CLAUDE.md</code> 适合存放：项目是什么、文件放在哪里、常用命令、代码规则。下次你在<strong>同一个项目文件夹</strong>里打开 Claude Code，它会自动先读这个小本本。</p>
+
+<h3>方法二：打开“自动记忆”</h3>
+<ol>
+  <li>进入 Claude Code 后，输入 <code>/memory</code>，按回车。</li>
+  <li>按界面提示开启 <b>Auto Memory（自动记忆）</b>。</li>
+  <li>以后你纠正它时，可以直接说：<br><code>请记住：这个项目的按钮统一用蓝色；不要修改数据库表结构。</code></li>
+  <li>想查看或删除它记住的内容时，再输入一次 <code>/memory</code> 即可。</li>
+</ol>
+<p>自动记忆会把“你的习惯”和“这个项目的经验”写到本机项目对应的记忆文件中。它不是所有项目通用的，也不会发送给其他客户。</p>
+
+<h3>千万不要写进记忆的内容</h3>
+<p>不要把 API Key、密码、银行卡信息、身份证照片、公司机密或客户隐私写入 <code>CLAUDE.md</code> 或自动记忆。记忆文件是普通文本文件，别人拿到你的电脑或项目文件就可能看到它。</p>
+<p><b>一句话总结：</b>在每个项目里运行一次 <code>/init</code>，需要长期记住的规则就告诉 Claude；要让它自动积累经验，就输入 <code>/memory</code> 开启自动记忆。</p>
+
+<h2 id="stream">流式输出</h2>
+<p>在请求里加上 <code>"stream": true</code>，回复会一段一段返回，不用等整段生成完。</p>
+<div class="code"><b>Python</b><pre>stream = client.chat.completions.create(
+    model="模型名称",
+    messages=[{"role": "user", "content": "你好"}],
+    stream=True,
+)
+for chunk in stream:
+    if chunk.choices and chunk.choices[0].delta.content:
+        print(chunk.choices[0].delta.content, end="")</pre></div>
+
+<h2 id="codex">Codex CLI</h2>
+<p>Codex CLI 可使用 OpenAI 兼容接口。请在自己的终端会话中设置地址和个人 API Key；不要把密钥写进仓库、截图或共享的 shell 配置。</p>
+<div class="code"><b>PowerShell</b><pre>$env:OPENAI_BASE_URL = "https://fluxgate.tech/v1"
+$env:OPENAI_API_KEY = "sk-xxxx"
+codex</pre></div>
+<p>启动后选择你的密钥可用的模型；不同版本的 Codex CLI 配置项可能略有不同，请以本机客户端提示为准。</p>
+
+<h2 id="gemini">Gemini CLI</h2>
+<p>仅当你正在使用的 Gemini CLI 版本支持自定义 OpenAI 兼容提供方时，才按下列方式配置。否则请使用该客户端原生支持的提供方配置。</p>
+<div class="code"><b>PowerShell</b><pre>$env:OPENAI_BASE_URL = "https://fluxgate.tech/v1"
+$env:OPENAI_API_KEY = "sk-xxxx"
+gemini</pre></div>
+
+<h2 id="cherry">Cherry Studio</h2>
+<ol><li>打开「设置」→「模型服务商」，新增 OpenAI 兼容服务商。</li><li>将 API Host 填为 <code>https://fluxgate.tech/v1</code>，API Key 填为 <code>sk-xxxx</code>。</li><li>拉取或填写该密钥可用的模型名，保存后发送一条简短消息测试。</li></ol>

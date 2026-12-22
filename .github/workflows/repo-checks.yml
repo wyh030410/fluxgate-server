@@ -1,7 +1,7 @@
 name: repo checks
 
 # Fast checks that apply to every change: the desktop API contract between
-# src/new-api and docs/DESKTOP-LOGIN.md, the static site in web/, the deploy
+# src/new-api and docs/DESKTOP-LOGIN.md, the public site in site/, the deploy
 # configuration in deploy/, and the workflow files themselves.
 on:
   pull_request:
@@ -30,6 +30,23 @@ jobs:
       # binary and a fluxgate_agent checkout (see docs/DESKTOP-LOGIN.md).
       - name: node --test tools/
         run: node --test 'tools/**/*.test.mjs'
+
+  site:
+    name: public site (types, tests, build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: site
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
 
   deploy-config:
     name: deploy config (compose, nginx)

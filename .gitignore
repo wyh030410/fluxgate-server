@@ -7,4 +7,5 @@
 /deploy/**/*.pem
 /deploy/**/*.key
 !/deploy/**/.env.example
-/preview/node_modules/
+/site/node_modules/
+/site/dist/

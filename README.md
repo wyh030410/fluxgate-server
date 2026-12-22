@@ -6,7 +6,7 @@ This repository contains the source code and deployment configuration for `fluxg
 
 | Path | Contents |
 | --- | --- |
-| `web/` | Custom home page, documentation, model catalog, and brand assets. Nginx serves these files from `/var/www/fluxgate/`. |
+| `site/` | The public website: home page, model prices, documentation and playground (React, built to static files). It reads the sub2api API and links to the sub2api console. Nginx serves the build output from `/var/www/fluxgate/`; see [docs/SITE-DEPLOY.md](docs/SITE-DEPLOY.md). |
 | `src/new-api/` | Full source from `QuantumNous/new-api` at revision `04dfcbb7128982d78b63a2ecb15f6d20c7305f44`, matching the production image. |
 | `src/sub2api/` | Full source from `Wei-Shaw/sub2api` at revision `9494105c7e350937a61bd78b3f913a5a10867f58`, matching the production image. |
 | `deploy/new-api/` | Docker Compose configuration for `/home/ubuntu/new-api/`. |
@@ -15,7 +15,7 @@ This repository contains the source code and deployment configuration for `fluxg
 | `docs/` | Operations checklist, `RELEASE.md` (release and rollback runbook) with the `release-log.md` template, and `DESKTOP-LOGIN.md`, the Fluxgate Agent desktop login contract implemented in `src/new-api` (endpoints, configuration, deployment). |
 | `tools/desktop-login-e2e/` | End-to-end test that drives a locally built new-api with the Fluxgate Agent client code. |
 | `tools/contract-check/` | Checks that `docs/DESKTOP-LOGIN.md` lists every desktop route and error reason in `src/new-api`, and optionally reports drift against a `fluxgate_agent` checkout. |
-| `tools/site-check/` | Syntax, JSON and local-asset checks for `web/`. |
+| `tools/site-check/` | Checks `site/` against the sub2api source (console links, response fields) and holds the API fixtures. |
 | `tools/deploy-check/` | `docker compose config` and `nginx -t` for `deploy/`, without a server. |
 | `.github/workflows/` | CI. The workflows under `src/*/.github/` are upstream copies; GitHub does not run them. |
 
@@ -25,7 +25,7 @@ GitHub Actions runs these on every pull request and on pushes to `main`:
 
 | Workflow | Runs when | What it checks |
 | --- | --- | --- |
-| `repo checks` | always | `node --test 'tools/**/*.test.mjs'` (desktop contract, `web/`), `tools/deploy-check/check.sh`, actionlint |
+| `repo checks` | always | `node --test 'tools/**/*.test.mjs'` (desktop contract, `site/`), the `site/` type check, tests and build, `tools/deploy-check/check.sh`, actionlint |
 | `new-api` | `src/new-api/**` changes | gofmt on changed files, `go vet`, `go build`, desktop login tests, `make test`; web `bun check -b` and `bun run test` (4 shards) |
 | `security` | always; weekly | gitleaks on the new commits; govulncheck on both Go modules (weekly or manual) |
 
@@ -33,6 +33,7 @@ Run the same checks locally from the repository root:
 
 ```sh
 node --test 'tools/**/*.test.mjs'          # Node 22+; no install step
+(cd site && npm ci && npm run typecheck && npm test && npm run build)   # Node 24+
 sh tools/deploy-check/check.sh             # needs Docker
 (cd src/new-api && mkdir -p web/dist && touch web/dist/index.html && go vet ./... && make test)
 (cd src/new-api/web && bun install --frozen-lockfile && bun check -b && bun run test)
@@ -44,19 +45,9 @@ When you add or change a desktop route or error reason in `src/new-api`, update 
 
 ## Maintenance
 
-### Publish a static page
+### Publish the website
 
-Static files can be deployed individually. For example, to update the documentation, run this command from the repository root:
-
-```sh
-scp web/docs.html fluxgate:/tmp/fluxgate-docs.html
-```
-
-Review the uploaded file, then install it:
-
-```sh
-ssh fluxgate 'sudo install -m 644 /tmp/fluxgate-docs.html /var/www/fluxgate/docs.html'
-```
+Build `site/` and upload `site/dist/` as described in [docs/SITE-DEPLOY.md](docs/SITE-DEPLOY.md).
 
 After changing the Nginx configuration, run `nginx -t` on the server. Reload Nginx only after the check passes.
 
