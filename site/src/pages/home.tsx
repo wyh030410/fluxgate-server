@@ -53,7 +53,7 @@ function Hero() {
             覆盖安装。首次打开需要用 API 密钥连接一次：登录后在 <a href={consolePaths.keys}>API 密钥</a>页复制密钥，粘贴到客户端。
             <a href="/docs.html#desktop">查看步骤</a>
           </p>
-          <p>旧版的本机会话仍保留在电脑上，但新版不显示。</p>
+          <p>旧版的本机会话仍保留在电脑上，但新版不显示。本机已有的历史图片和视频仍可在侧栏「历史作品」里查看和打开；本机文件已丢失或没有缓存到本机的打不开。</p>
           <p>图片/视频创作功能已下线。仅在使用 Git 工作树和 PR 功能时需要安装 Git for Windows。</p>
           <details>
             <summary>校验安装包</summary>
