@@ -82,7 +82,7 @@ function Account() {
     <details className="account menu" ref={menu}>
       <summary aria-label={`账号菜单：${name}`}>
         <span className="avatar" aria-hidden="true">
-          {user.avatar_url ? <img src={user.avatar_url} alt="" /> : [...name][0]?.toUpperCase()}
+          {[...name][0]?.toUpperCase()}
         </span>
         <span className="accountName">{name}</span>
       </summary>

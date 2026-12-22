@@ -16,7 +16,7 @@ const PAGE_HEADERS = Object.fromEntries(
 if (!PAGE_HEADERS['Content-Security-Policy']) throw new Error('no CSP in docs/SITE-DEPLOY.md')
 
 export const TOKEN = 'fixture-session-token'
-export const user = { id: 7, email: 'fixture@example.com', username: '示例用户', balance: 12.345 }
+export const user = { id: 7, email: 'fixture@example.com', username: '示例用户', balance: 12.345, avatar_url: 'https://avatar.example/a.png' }
 /** `state.plazaStatus` can be changed between page loads. */
 export async function startServer() {
   const state = { plazaStatus: 200 }

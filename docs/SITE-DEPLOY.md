@@ -42,7 +42,7 @@ npm run typecheck && npm test && npm run build    # Node 24+
 location ~ ^/(models|home|docs)\.html$ {
     root /var/www/fluxgate;
     add_header Cache-Control "no-cache" always;
-    add_header Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' https: data:; connect-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'" always;
+    add_header Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'" always;
     add_header Referrer-Policy "strict-origin-when-cross-origin" always;
     add_header X-Content-Type-Options "nosniff" always;
 }
@@ -52,7 +52,7 @@ location ^~ /site/ {
 }
 ```
 
-这三个页面和控制台同源，能读到控制台保存在浏览器里的登录令牌，所以 CSP 不能省，也不要为了加统计或客服脚本而放宽。`= /` 返回的 `home.html` 也要带同样的响应头。`img-src` 里的 `https:` 和 `data:` 用于显示用户头像。
+这三个页面和控制台同源，能读到控制台保存在浏览器里的登录令牌，所以 CSP 不能省，也不要为了加统计或客服脚本而放宽。`= /` 返回的 `home.html` 也要带同样的响应头。页面不加载用户头像，页头只显示名字的首字母。
 
 静态资源用 `/site/` 而不用 `/assets/`，因为 `/assets/` 属于 sub2api 控制台。
 

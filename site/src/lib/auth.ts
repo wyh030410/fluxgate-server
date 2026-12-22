@@ -14,7 +14,6 @@ export interface User {
   email: string
   username: string
   balance: number
-  avatar_url?: string
 }
 
 export interface Session {

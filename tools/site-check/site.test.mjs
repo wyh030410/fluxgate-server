@@ -110,7 +110,6 @@ const go = {
   channel: read(HANDLER, "available_channel_handler.go"),
   settings: read(HANDLER, "dto/settings.go"),
   types: read(HANDLER, "dto/types.go"),
-  user: read(HANDLER, "user_handler.go"),
 };
 const fixture = (name) => JSON.parse(readFileSync(path.join(HERE, "fixtures", name), "utf8")).data;
 const known = (object, struct, where) => {
@@ -158,7 +157,7 @@ test("every response field the site reads is sent by sub2api", () => {
     [plaza, "ModelPricing", goStruct(go.channel, "userSupportedModelPricing")],
     [plaza, "PriceInterval", goStruct(go.channel, "userPricingIntervalDTO")],
     [read("site/src/lib/settings.ts"), "PublicSettings", goStruct(go.settings, "PublicSettings")],
-    [read("site/src/lib/auth.ts"), "User", new Map([...goStruct(go.types, "User"), ...goStruct(go.user, "userProfileResponse")])],
+    [read("site/src/lib/auth.ts"), "User", goStruct(go.types, "User")],
   ];
   for (const [source, name, struct] of pairs) {
     const fields = tsFields(source, name);
