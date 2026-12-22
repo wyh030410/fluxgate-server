@@ -151,12 +151,6 @@ const EXAMPLES = [
   ['拆解复杂问题', '两周上线期限、团队人手和三项功能的依赖。', '请它列出', '可先交付的范围、任务顺序和需要确认的风险。'],
 ] as const
 
-const SCORES = [
-  ['Claude Fable 5.2', 65, '2026 年 11 月 9 日', 'claude-fable-5-2', 'claude-fable-and-mythos-5-2'],
-  ['Claude Opus 5.5', 59, '2026 年 9 月 22 日', 'claude-opus-5-5', 'claude-opus-5-5'],
-  ['Claude Sonnet 5.5', 55, '2026 年 9 月 28 日', 'claude-sonnet-5-5', 'claude-sonnet-5-5'],
-] as const
-
 function Claude() {
   return (
     <section className="section" id="claude">
@@ -174,37 +168,6 @@ function Claude() {
           </article>
         ))}
       </div>
-      <h3 className="subhead">第三方模型测评</h3>
-      <p className="muted">
-        Artificial Analysis Intelligence Index v5.0.2 综合了九项评测。下列指数分取自同一榜单，均使用 Max 推理档位及 Default Fallback
-        设置，分数越高代表在该套测试中的综合表现越强。动态榜单核对于 2026 年 12 月 9 日，发布日期来自 Anthropic。
-      </p>
-      <ul className="cards three plain">
-        {SCORES.map(([name, score, released, benchmark, announcement]) => (
-          <li key={name}>
-            <h3 className="score">
-              {name} <b>{score} 分</b>
-            </h3>
-            <p>发布于 {released}</p>
-            <p className="inlineLinks">
-              <a href={`https://artificialanalysis.ai/models/${benchmark}`} aria-label={`${name} 测评数据`}>
-                测评数据
-              </a>
-              <a href={`https://www.anthropic.com/${announcement}`} aria-label={`${name} 官方发布`}>
-                官方发布
-              </a>
-            </p>
-          </li>
-        ))}
-      </ul>
-      <p className="inlineLinks">
-        <a href="https://artificialanalysis.ai/leaderboards/models">完整榜单</a>
-        <a href="https://artificialanalysis.ai/methodology/intelligence-benchmarking">测评方法</a>
-        <a href="https://platform.claude.com/docs/en/models/overview">Anthropic 模型目录</a>
-      </p>
-      <p className="muted">
-        分数反映第三方测试环境下的表现。Fluxgate 的模型与价格请查看<a href={pages.models}>模型广场</a>，实际可选型号以登录后为准。
-      </p>
     </section>
   )
 }

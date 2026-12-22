@@ -124,16 +124,12 @@ button:disabled, select:disabled { opacity: 0.55; cursor: not-allowed; }
 .appInput { margin-top: auto; padding: 9px 12px; border: 1px solid var(--line); border-radius: 9px; color: var(--muted); }
 
 .section { max-width: 1184px; margin: auto; padding: 72px 28px 0; }
-.subhead { margin-top: 44px; font-size: 22px; }
 .cards { display: grid; gap: 14px; margin: 28px 0; padding: 0; list-style: none; }
 .cards.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .cards.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .cards > * { padding: 20px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
 .cards p { color: var(--muted); margin: 8px 0 0; }
 .cards strong { color: var(--text); }
-.score { display: flex; justify-content: space-between; gap: 10px; }
-.score b { color: var(--accent); white-space: nowrap; }
-.inlineLinks { display: flex; flex-wrap: wrap; gap: 6px 18px; }
 .split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 48px; align-items: center; }
 .steps { padding: 0; margin: 20px 0; list-style: none; counter-reset: step; }
 .steps li { position: relative; padding: 14px 0 14px 40px; border-top: 1px solid var(--line); counter-increment: step; }
