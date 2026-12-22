@@ -329,6 +329,12 @@ for f in "$CUT"/nginx/*.conf "$ROOT/deploy/sub2api/qa/front.conf"; do
 done
 grep -q '^error_log /var/log/nginx/error.log crit;' "$CUT/nginx/fluxgate-limits.conf" || { echo "fluxgate-limits.conf: http-level error_log crit missing" >&2; exit 1; }
 grep -q '^error_log /var/log/nginx/fg-error.log crit;' "$ROOT/deploy/sub2api/qa/front-server.inc" || { echo "QA front: error_log crit missing" >&2; exit 1; }
+# The QA front (18091) carries verbatim copies of the credential-query maps and snippet.
+cq_maps() { awk '/^map \$args \$fg_cred_in_query/{p=1} p{print} p&&/^map "\$fg_api_path/{q=1} q&&/^}$/{exit}' "$1"; }
+[ -n "$(cq_maps "$CUT/nginx/fluxgate-limits.conf")" ] || { echo "fluxgate-limits.conf: credential-query maps missing" >&2; exit 1; }
+[ "$(cq_maps "$CUT/nginx/fluxgate-limits.conf")" = "$(cq_maps "$ROOT/deploy/sub2api/qa/front.conf")" ] || { echo "QA front.conf: credential-query maps differ from fluxgate-limits.conf" >&2; exit 1; }
+cq_snip=$(grep -v '^#' "$CUT/nginx/fluxgate-no-cred-query.conf")
+CQ_SNIP="$cq_snip" awk 'BEGIN{n=split(ENVIRON["CQ_SNIP"],L,"\n")} {buf[NR]=$0} END{for(i=1;i<=NR-n+1;i++){ok=1; for(j=1;j<=n;j++) if(buf[i+j-1]!=L[j]){ok=0;break}; if(ok) exit 0}; exit 1}' "$ROOT/deploy/sub2api/qa/front-server.inc" || { echo "QA front-server.inc: credential-query snippet differs from fluxgate-no-cred-query.conf" >&2; exit 1; }
 grep -q '^proxy_set_header X-Request-ID \$request_id;' "$CUT/nginx/fluxgate-sub2api-proxy.conf" || { echo "proxy snippet: X-Request-ID \$request_id missing" >&2; exit 1; }
 for v in status upstream_status upstream_addr request_time upstream_response_time body_bytes_sent request_length request_id; do
   echo "$fmt" | grep -q "\$$v" || { echo "fg_noquery: \$$v missing (diagnostics replace the error log)" >&2; exit 1; }
@@ -358,7 +364,7 @@ cc=$(docker run -d -p 127.0.0.1::443 \
   -v "$CUT/nginx/fluxgate-no-cred-query.conf:/etc/nginx/snippets/fluxgate-no-cred-query.conf:ro" \
   -v "$le2:/etc/letsencrypt:ro" -v "$CW/www:/var/www/fluxgate:ro" "$NGINX_IMAGE")
 sleep 2; ccport=$(docker port "$cc" 443/tcp | head -1 | sed 's/.*://')
-ccrc=0; NGINX_LOGS_CMD="docker logs $cc" FORCE_502_PATH=/api/v1/fg-force-502 FIFO_PATH=/download/fg-test-fifo sh "$ROOT/tools/deploy-check/compat-check.sh" https://fluxgate.tech -k --connect-to "fluxgate.tech:443:127.0.0.1:$ccport" || ccrc=1
+ccrc=0; LOGIN_LIMIT_TEST=1 NGINX_LOGS_CMD="docker logs $cc" FORCE_502_PATH=/api/v1/fg-force-502 FIFO_PATH=/download/fg-test-fifo sh "$ROOT/tools/deploy-check/compat-check.sh" https://fluxgate.tech -k --connect-to "fluxgate.tech:443:127.0.0.1:$ccport" || ccrc=1
 docker logs "$cc" 2>&1 | grep -q 'QA4-CANARY' && { echo "error log recorded a refused credential query" >&2; ccrc=1; }
 docker rm -f "$cc" >/dev/null
 [ "$ccrc" = 0 ] || { echo "compat checks failed" >&2; exit 1; }

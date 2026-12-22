@@ -2,6 +2,18 @@
 access_log /var/log/nginx/fg-access.log fg_noquery;   # real file (the image links access.log to stdout)
 error_log /var/log/nginx/fg-error.log crit;   # as production (QA 7.5): no per-request lines
 client_max_body_size 100m;
+# Credential-query refusal, as production (non-comment lines of fluxgate-no-cred-query.conf,
+# copied verbatim; deploy-check asserts the copy is identical). Server level, before any location.
+if ($fg_refuse_cred_query) {
+    rewrite ^ /.fg-credentials-in-query? last;
+}
+location = /.fg-credentials-in-query {
+    internal;
+    client_max_body_size 0;
+    default_type application/json;
+    add_header X-Fluxgate-Mode "sub2api" always;
+    return 400 '{"error":"credentials_in_query"}\n';   # fixed body: never echo the query
+}
 include /etc/nginx/snippets/fluxgate-static.conf;
 location = / {
     root /var/www/fluxgate;

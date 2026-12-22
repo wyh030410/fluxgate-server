@@ -105,4 +105,8 @@ if [ -n "${FIFO_PATH:-}" ] && [ -n "${NGINX_LOGS_CMD:-}" ]; then
   echo "info residual: request-scoped crit message (GET $FIFO_PATH, status $s): its canary appears $n time(s) in error.log with the request line (PLAN section 17)"
 fi
 
+if [ "${LOGIN_LIMIT_TEST:-0}" = 1 ]; then   # only where nobody else logs in from this address
+  codes=""; for i in 1 2 3 4 5 6 7 8; do codes="$codes $(req POST /api/v1/auth/login -H 'Content-Type: application/json' --data-binary '{}' "$@")"; done
+  case "$codes" in *429*) ok "POST /api/v1/auth/login x8 in a burst:$codes (429 after the burst)" ;; *) no "login rate limit: no 429 in$codes" ;; esac
+fi
 [ "$fail" = 0 ] && echo "compat-check OK" || { echo "compat-check FAILED" >&2; exit 1; }
