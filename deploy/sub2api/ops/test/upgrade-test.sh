@@ -25,6 +25,7 @@ case "$args" in
     [ "$FAILAT" = up ] && [[ "$img" == *0.2.32* ]] && exit 1; exit 0 ;;
   *"create database"*) [ "$FAILAT" = snapshot ] && exit 1; exit 0 ;;
   *"select count(*) from pg_database"*) echo 1; exit 0 ;;
+  *"select oid from pg_database"*) echo 16384; exit 0 ;;
   *"exec -T postgres psql -U postgres -d sub2api"*) cat >/dev/null; echo 0; exit 0 ;;
   *) exit 0 ;;
 esac

@@ -128,6 +128,7 @@ sudo install -m 0644 ops/cron.example /etc/cron.d/fluxgate-sub2api
    如果 `pg_restore` 因为缺少某个角色而报错，加上 `--no-privileges`，恢复后再按需授权。
 5. 如果主机本身也丢了（`.env` 不在了）：先在新主机上按第 1 节放好文件，然后在工作站解密 `.env.gpg`，经 SSH 管道直接写成 `/opt/fluxgate-sub2api/.env`（`sudo install -m 0600 /dev/stdin .env`），不在工作站落明文；必须用备份里的 `TOTP_ENCRYPTION_KEY` 和 `JWT_SECRET`，不能重新生成。
 6. `sudo docker compose start sub2api`，再核对行数：`sudo docker compose exec -T postgres psql -U postgres -d sub2api -At -f - < ops/table-counts.sql`。
+7. 恢复之后，上一次升级的快照不再对应当前库：`rollback.sh` 的完整回滚会拒绝（第 6 节）。要换回旧镜像用 `--image-only`。
 
 ## 5. 升级（一条命令）
 
@@ -153,9 +154,15 @@ sudo bash ops/rollback.sh --image-only # 只换镜像（升级没有跑迁移时
 
 - 失败的库改名为 `sub2api_failed_<UTC>` 保留，升级后写入的数据只在这个库里。
 - 连续两次回滚会被拒绝。
-- **快照比当前配置旧时，完整回滚会被拒绝**（QA 演练 D2）：脚本先比较快照时间和库里最近一次后台或设置修改的时间（`ops/admin-change-time.sql`：settings、groups、channels、价卡、accounts 等）。快照更旧时不做任何改动就退出。这时先做一次备份（`sudo bash ops/backup.sh manual`），再决定：
+- **完整回滚在两种情况下会被拒绝，拒绝时不做任何改动**（QA 演练 D2，QA 报告 RUNBOOK-PR50-71c0eb3）：
+  - 快照比库里最近一次**管理员发起的修改**旧。时间取自 `audit_logs`（`ops/admin-change-time.sql`）：管理后台下成功的 POST、PUT、PATCH、DELETE，拒绝信息里会写出是哪个请求。打开管理页面时控制台自动发出的只读 POST（统计、邮件模板预览等，清单在 SQL 里）不算，所以升级后只是查看后台不会挡住回滚。应用自己写的设置不算（例如 `claude_code_client_version_synced`、`openai_codex_client_version_synced`、启动默认值、ops 运行时默认值、通知邮件的发送状态、备份记录，清单见该 SQL 文件开头），所以版本号自动同步不会挡住回滚。**直接改库（绕过后台）不会留下审计记录，这个保护看不到**；
+  - 当前的 `sub2api` 库不是升级时拍快照的那个库：升级记录里的 `db_oid=` 和当前库的 oid 不同（第 4 节的真恢复会新建一个库，oid 就变了），或者升级记录早于 `db_oid=`。这时回到快照会丢掉恢复后的数据。
+  
+  被拒绝时先做一次备份（`sudo bash ops/backup.sh manual`），再决定：
   - `sudo bash ops/rollback.sh --image-only`：只换镜像，保留当前库；
-  - `sudo bash ops/rollback.sh --accept-older-snapshot`：确实要回到快照，快照之后的后台配置会丢失（仍保留在 `sub2api_failed_<UTC>` 里）。
+  - `sudo bash ops/rollback.sh --accept-older-snapshot`：确实要回到快照，快照之后的修改会丢失（仍保留在 `sub2api_failed_<UTC>` 里）。
+  
+  测试：`ops/test/rollback-guard-test.sh`（存根 6 个场景，加一个真 PostgreSQL 上的 SQL 检查）。
 - 快照不存在时也在停应用之前退出，不做任何改动。
 - 快照和 failed 库确认不再需要后，由人工删除（需要业主确认）：
   ```sh
@@ -166,12 +173,12 @@ sudo bash ops/rollback.sh --image-only # 只换镜像（升级没有跑迁移时
 
 | 底线 | 命令 | 期望 |
 | --- | --- | --- |
-| 1 | 外部，**必须从不在 22 端口 allow-list 里的来源**运行（例如手机热点；从 allow-list 来源扫会看到 22 开着，证明不了限源）：`nmap -Pn -p- <公网IPv4>`；主机有 IPv6 时再扫一次：`nmap -6 -Pn -p- <公网IPv6>`；主机：`sudo ss -lntp`；云控制台导出安全组规则（IPv4 和 IPv6 两套） | IPv4 和 IPv6 都只开放 80、443（22 对这个来源不通）；18090 只在 127.0.0.1；没有 5432 和 6379（安全复核 S6） |
+| 1 | 外部，**必须从不在 22 端口 allow-list 里的来源**运行（例如手机热点；从 allow-list 来源扫会看到 22 开着，证明不了限源）：`nmap -Pn -p- <公网IPv4>`；主机有 IPv6 时再扫一次：`nmap -6 -Pn -p- <公网IPv6>`；主机：`sudo ss -lntp`；云控制台导出安全组规则（IPv4 和 IPv6 两套） | IPv4 和 IPv6 都只开放 80、443（22 对这个来源不通）；18090 和 18092 只在 127.0.0.1；没有 5432 和 6379（安全复核 S6） |
 | 1（22 限源） | 从**不在** allow-list 的来源（例如手机热点）：`nc -vz -w 5 <公网IPv4> 22`；主机有 IPv6 时再测 `nc -6 -vz -w 5 <公网IPv6> 22` | 超时或拒绝；从 allow-list 来源能连上（安全复核 S6） |
 | 2 | `curl -sI http://fluxgate.tech/`；`echo \| openssl s_client -connect fluxgate.tech:443 -servername fluxgate.tech 2>/dev/null \| openssl x509 -noout -dates -subject` | 301 到 https；证书在有效期内 |
 | 2（证书校验） | 不加 `-k`：`curl -sS -o /dev/null -w '%{http_code} %{ssl_verify_result}\n' https://fluxgate.tech/`，对 `https://sub2api.fluxgate.tech/` 再做一次 | `200 0` 和 `403 0`：证书链和主机名都校验通过（S6） |
 | 3 | `curl -s -o /dev/null -w '%{http_code}' https://fluxgate.tech/api/v1/admin/users`；`curl -s -o /dev/null -w '%{http_code}' -X POST https://fluxgate.tech/api/v1/auth/login -H 'content-type: application/json' -d '{}'` | 404；400（登录接口正常） |
-| 3（管理域名） | 从外部：`for p in / /login /admin/users /api/v1/admin/users /api/v1/auth/login /health; do curl -s -o /dev/null -w "%{http_code} $p\n" https://sub2api.fluxgate.tech$p; done` | 全部 403（安全复核 S1）。管理员只通过 SSH 隧道 `ssh -N -L 18090:127.0.0.1:18090 fluxgate` 访问 `http://127.0.0.1:18090/` |
+| 3（管理域名） | 从外部：`for p in / /login /admin/users /api/v1/admin/users /api/v1/auth/login /health; do curl -s -o /dev/null -w "%{http_code} $p\n" https://sub2api.fluxgate.tech$p; done` | 全部 403（安全复核 S1）。管理员只通过 SSH 隧道 `ssh -N -L 18092:127.0.0.1:18092 fluxgate` 访问 `http://127.0.0.1:18092/`（只听本机的 nginx 入口，带第二条 CSP）。主机上：`curl -sI http://127.0.0.1:18092/login` 有两条 `Content-Security-Policy`（nginx 的一条不含 airwallex），`sudo ss -lntp` 里 18092 只在 127.0.0.1 |
 | 4 | 弱口令：`curl -s -o /dev/null -w '%{http_code}' -X POST https://fluxgate.tech/api/v1/auth/login -H 'content-type: application/json' -d '{"email":"<ADMIN_EMAIL>","password":"admin123"}'`；安装向导：`curl -s -o /dev/null -w '%{http_code}' -X POST https://fluxgate.tech/setup/install`；管理员口令长度：`sudo awk -F= '/^ADMIN_PASSWORD=/{print length($2)}' .env` | 401；404；64（gen-env 生成的 64 位十六进制，S6） |
 | 4–7、10 | `sudo docker compose config --images`；`sudo stat -c '%a %U' .env`；`sudo docker compose exec -T postgres psql -U postgres -Atc "select rolsuper from pg_roles where rolname='sub2api'"` | 都带 digest；`600 root`；`f` |
 | 7（nginx canary） | `c=canary-$(date +%s)`；`curl -s -o /dev/null "https://fluxgate.tech/v1/models?key=$c"`；`curl -s -o /dev/null "http://fluxgate.tech/?key=$c"`；然后在主机上 `sudo grep -rc "$c" /var/log/nginx/` | 每个日志文件计数都是 0（查询串不进日志，80 端口也一样，S2/S6） |
@@ -235,7 +242,7 @@ nginx 的 error_log 是 crit（QA 7.5），按请求的错误不再写进 error.
 | 备份 | `/root/fluxgate-sub2api-backups`（只用于测试的密钥对，私钥在 `F:\fluxgate-build-tmp\sub2api-fresh\qa-keys\`，与生产无关） |
 | 直连 | `http://127.0.0.1:18090` |
 | QA 前端 | `http://127.0.0.1:18091`，用 `qa/front.conf` 和生产的 `fluxgate-static.conf`、`fluxgate-site-headers.conf`，站点是 main 的构建 |
-| 生产 nginx 配置演练 | `fg-qa-prodnginx`（host 网络，自签证书，在 443/80 上跑本分支的 `fluxgate-sub2api.conf` 和 `pool.hardened.conf`）。用 `--resolve fluxgate.tech:443:127.0.0.1 -k` 访问 |
+| 生产 nginx 配置演练 | `fg-qa-prodnginx`（host 网络，自签证书，在 443/80 上跑本分支的 `fluxgate-sub2api.conf` 和 `pool.hardened.conf`）。用 `--resolve fluxgate.tech:443:127.0.0.1 -k` 访问；管理隧道入口在 `http://127.0.0.1:18092` |
 | QA 账号和只读库 | `F:\fluxgate-build-tmp\sub2api-fresh\qa-access\qa-access.env`（只有当前用户可读） |
 
 - 重建生产 nginx 演练（`bin/qa-prod-nginx-<commit>.sh`）会先把旧日志复制到 `/root/qa-prodnginx-logs/<UTC>/` 再重建，不再丢日志；只换配置或站点时用 `bin/qa-prodnginx-reload-<commit>.sh`，原地复制后 `nginx -s reload`，不重启容器。
@@ -274,7 +281,7 @@ nginx 的 error_log 是 crit（QA 7.5），按请求的错误不再写进 error.
    ```
    第二项把 `FLUXGATE_SITE_ORIGIN` 设成别的地址，用假 key 连接；只要有请求的目标不是 `https://fluxgate.tech` 就失败。请求在进程内拦截，什么都不会发出去。
 
-   记录这次构建：合并后的提交、`package-win` 运行的 URL、安装包大小和 SHA256。发布记录放在 `F:\fluxgate-build-tmp\sub2api-fresh\release\`，并写进 PR 37 或发布说明；**不放在服务器的下载目录里**（放在那里，文件和记录可能一起被改，记录就失去了核对的意义）。
+   记录这次构建：合并后的提交、`package-win` 运行的 URL、安装包大小和 SHA256。发布记录放在 `F:\fluxgate-build-tmp\sub2api-fresh\release\desktop-release-record.md`（草稿已在），并写进 PR 37 或发布说明；**不放在服务器的下载目录里**（放在那里，文件和记录可能一起被改，记录就失去了核对的意义）。
 2. **切站**（PLAN §18 第 7 步）：确认官网和 `/v1` 正常（RUNBOOK §7 的站点和流式检查）。
 3. **发布**（紧接着做，一次移动）：
    ```sh

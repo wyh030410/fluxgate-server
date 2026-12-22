@@ -35,6 +35,7 @@
   - 镜像恢复到上一版，数据库换回升级前的快照（上游没有 down migration）。
   - 失败的库改名为 `sub2api_failed_<UTC>` 保留，不删除。升级后写入的数据只存在于这个库里。
   - 只换镜像：`--image-only`。
+  - 完整回滚在两种情况下拒绝、不做改动（RUNBOOK §6）：快照比最近一次管理员发起的修改旧（取自 `audit_logs`，应用自己写的设置如 `claude_code_client_version_synced` 不算；直接改库不在保护范围内）；或者当前库不是拍快照的那个库（升级记录的 `db_oid=` 与当前 oid 不同，例如 RUNBOOK §4 恢复之后）。确认要丢弃时用 `--accept-older-snapshot`。
 - QA 已演练：0.2.26→0.2.31 升级（迁移 305→307），回滚回 0.2.26，第二次回滚被拒绝，再次升级 13 秒后健康。演练中发现快照名大小写的问题，已修复后重测。
 
 ## 4. 备份、异机副本与恢复演练（coco 决定，默认开启）
@@ -257,7 +258,7 @@ S-old 残留清理清单（恢复副本只读核对的结果）。原则是能�
   - **控制台的第二条 CSP（强制）**：nginx 在控制台的 `location /` 上加第二条 CSP：`script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; frame-src 'self'; connect-src 'self' wss://fluxgate.tech; img-src 'self' data: blob:; font-src 'self' data: https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`。sub2api 自己的 nonce CSP 保留不动（它仍列着 Airwallex 等第三方域名），浏览器两条都执行，所以第三方脚本一律被拒。
     - 每次打开控制台页面，浏览器都会拒绝这两个 SDK 脚本。两条 CSP 都没有 `report-uri` 或 `report-to`（上游源码里也没有），拒绝只显示在浏览器自己的控制台里，不会发到 nginx 或应用，不会刷日志或告警。
     - 模拟测试（WSL 生产 nginx，用户登录，第三方请求一律中止）：拦下的只有这两个脚本，`/login`、`/dashboard`、`/keys`、`/usage`、`/model-plaza`、`/available-channels`、`/profile` 页面文字正常（`reports\csp2-enforce-user.json`；不加 CSP 的对照组 `csp2-none-user.json`）。`/dashboard` 文字数在对照组里也会变（数据加载时机），与 CSP 无关。QA 窗口结束后，在隔离栈上按支付关闭时用户能到的全部页面（含充值、订阅、订单和“联系开发者”提示）再测一遍：不白屏、导航不失效、没有一直加载的页面。
-    - 管理页面不经过公网 nginx（管理员走 SSH 隧道直连 18090，公网主机上 `/api/v1/admin/` 是 404），所以这条 CSP 不作用于管理后台。
+    - 管理后台不经过公网主机（公网主机上 `/api/v1/admin/` 是 404，管理域名一律 403）。管理员走 SSH 隧道到主机上只听 `127.0.0.1:18092` 的 nginx 入口（安全复核 29dff0a 第 1 项），它加同一条第二 CSP，只有 `connect-src` 换成 `ws://127.0.0.1:18092`、`img-src` 加上 `https://fluxgate.tech`（站点 logo 设置是公网主机上的绝对地址），所以管理页面同样拦下第三方脚本。直连端口 18090 只给健康检查和运维脚本用。
     - **开启在线支付或验证码之前，先改这条 CSP**（加上它们的域名，`connect-src` 目前只有本站）；每次升级 sub2api 之后重跑控制台 CSP 检查（RUNBOOK §5）。deploy-check 按整行断言这条 CSP，`compat-check.sh` 断言它里面没有 airwallex，管理域名上没有它，也不隐藏 sub2api 自己的 CSP。
 
 ## 16. 桌面客户端
@@ -275,6 +276,7 @@ S-old 残留清理清单（恢复副本只读核对的结果）。原则是能�
 - 旧客户端的登录页 `/oauth/desktop/authorize`：web 交付的静态“旧版已停止服务，请安装新版”页面（`deploy/sub2api-cutover/compat/desktop-upgrade.html`，2497 字节，sha256 `9588dfa7…7fb6e`，按字节原样提交，`.gitattributes` 不做换行转换）。对任何查询串都返回 200 `text/html; charset=utf-8`，不跳转、不代理；只发它自己的一个 CSP（用哈希允许页面里唯一的内联样式），加 nosniff、Referrer-Policy 和 `Cache-Control: no-store`，不 include 站点的 header snippet（两个 CSP 会拦掉内联样式）。**临时规则，和 401 一起在切换日 + 30 天删除**（nginx 文件里有同样的注释，RUNBOOK §10）。deploy-check 和 `compat-check.sh` 检查状态、类型、CSP 只有一个且含样式哈希、没有 Location、带查询串时页面哈希一致。
 - **已知风险（旧客户端）**：升级页在旧登录窗口里的样子，以及点“打开下载页”之后的效果，只有源码和原功能的证据，没有实测（coco：不用虚拟机，切换前不在业主账户里跑旧版 r3）。QA 1.7 改为“业主切换当天本人验证”，步骤在 RUNBOOK §10 第 7 步。
 - **已知限制：首发不提供应用内的 Git 和 ffmpeg 下载**（coco 决定，2026-12-22，列在上线确认单的已知差异里）。所有版本的应用都从 `/downloads/fluxgate-agent/tools/tool-versions.json` 读工具清单。2026-12-22 只读检查现网：这个地址返回的是 new-api 的网页（200 `text/html`，1844 字节），现网并没有这份清单，所以应用内的工具下载现在就是失败的，首发保持这个状态。新站上这个地址是真正的 404（nginx 自己的 404 页，不是官网页面）：deploy-check 和切换路由表断言 404，`download-check.sh` 不开 `REQUIRE_TOOLS`；切换当天确认主机上没有工具清单和工具程序（RUNBOOK §10）。现网的旧安装包检查都通过（5 个文件 200、哈希一致、`Content-Length` 一致、Range 206）。
+- **已知限制：安装 Git 之后要重启应用**（coco 决定，2026-12-22）：用户自行安装 Git 之后，要重启 Fluxgate 才能用上；设置里点「重新检测」只会提示已检测到 Git，重启应用后生效。仓库里的桌面文档在上线后的第一个桌面 PR 里补上这一条。
 - 时区：应用容器 `TZ=Asia/Shanghai`，sub2api 启动时把它读成自己的时区（日志显示 `Timezone initialized: Asia/Shanghai`），用量和限额里的"今天"按上海时间算，和桌面客户端一致。PostgreSQL 保持 UTC，时间都存成 timestamptz。deploy-check 断言应用的 TZ。
 
 ## 17. 上线底线

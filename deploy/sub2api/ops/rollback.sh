@@ -9,10 +9,14 @@
 # stopped, the current database is renamed sub2api_failed_<UTC> (kept, not deleted) and the
 # snapshot sub2api_pre_<UTC> is renamed back to sub2api. Everything written after the
 # upgrade stays only in sub2api_failed_<UTC>. Nothing is dropped.
-# A full rollback refuses when the snapshot is older than the newest admin or settings change
-# in the live database (ops/admin-change-time.sql), because it would silently undo that
-# configuration. Take a backup first (ops/backup.sh manual), then decide: --image-only, or
-# --accept-older-snapshot.
+# A full rollback refuses (nothing changed) when
+#   - the snapshot is older than the newest ADMIN-originated change in the live database
+#     (audit_logs, ops/admin-change-time.sql; settings the app writes itself do not count), or
+#   - the live database is not the one the upgrade snapshotted: its pg_database oid differs
+#     from db_oid= in the upgrade line (a RUNBOOK section 4 restore creates a new database),
+#     or the upgrade line predates db_oid=.
+# Both would silently undo data. Take a backup first (ops/backup.sh manual), then decide:
+# --image-only, or --accept-older-snapshot.
 set -euo pipefail
 source "$(dirname "$0")/lib.sh"
 mode=${1:-full}; accept_older=
@@ -30,10 +34,17 @@ if [ "$mode" = full ]; then
   snap_epoch=$(date -u -d "$st" +%s)
   # checked before the app is stopped, so a missing snapshot changes nothing
   [ "$(psql_su -c "select count(*) from pg_database where datname = '$snap'")" = 1 ] || die "snapshot $snap not found; nothing changed"
+  want_oid=$(sed -nE 's/.* db_oid=([0-9]+).*/\1/p' <<<"$line")
+  cur_oid=$(psql_su -c "select oid from pg_database where datname = 'sub2api'") || die "cannot read the database oid; nothing changed"
+  if [ "$want_oid" != "$cur_oid" ] && [ -z "$accept_older" ]; then
+    die "the live database sub2api (oid $cur_oid) is not the one the upgrade snapshotted (oid ${want_oid:-not recorded}): it was restored or replaced after the upgrade (RUNBOOK section 4), and a full rollback would discard it. Nothing changed. Take a backup (ops/backup.sh manual), then use --image-only or --accept-older-snapshot (RUNBOOK section 6)."
+  fi
   changed=$("${DC[@]}" exec -T postgres psql -U postgres -d sub2api -At -v ON_ERROR_STOP=1 < "$here/admin-change-time.sql") \
-    || die "cannot read the last admin change time; nothing changed"
-  if [ "${changed:-0}" -gt "$snap_epoch" ] && [ -z "$accept_older" ]; then
-    die "snapshot $snap ($st UTC) is older than the last admin or settings change ($(date -u -d "@$changed" +%FT%TZ)); a full rollback would undo it. Nothing changed. Take a backup (ops/backup.sh manual), then use --image-only or --accept-older-snapshot (RUNBOOK section 6)."
+    || die "cannot read the last admin change (audit_logs); nothing changed"
+  changed_at=${changed%%|*}; changed_what=${changed#*|}
+  [[ "$changed_at" =~ ^[0-9]+$ ]] || die "unexpected admin change value '$changed'; nothing changed"
+  if [ "$changed_at" -gt "$snap_epoch" ] && [ -z "$accept_older" ]; then
+    die "snapshot $snap ($st UTC) is older than the last admin change ($changed_what at $(date -u -d "@$changed_at" +%FT%TZ)); a full rollback would undo it. Nothing changed. Take a backup (ops/backup.sh manual), then use --image-only or --accept-older-snapshot (RUNBOOK section 6)."
   fi
 fi
 log "rollback ($mode): $cur -> $old${snap:+, database from $snap}"

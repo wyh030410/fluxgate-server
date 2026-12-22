@@ -54,7 +54,10 @@ stage=snapshot
 psql_su -c "select pg_terminate_backend(pid) from pg_stat_activity where datname = 'sub2api' and pid <> pg_backend_pid()" >/dev/null
 psql_su -c "create database $snap template sub2api owner sub2api"
 stage=record
-printf '%s upgrade old=%s new=%s new_id=%s snapshot=%s\n' "$ts" "$old" "$new" "$new_id" "$snap" >> "$HISTORY"
+# identity of the live database: rollback.sh refuses if it was replaced later (section 4 restore)
+db_oid=$(psql_su -c "select oid from pg_database where datname = 'sub2api'")
+[[ "$db_oid" =~ ^[0-9]+$ ]] || die "cannot read the oid of database sub2api"
+printf '%s upgrade old=%s new=%s new_id=%s snapshot=%s db_oid=%s\n' "$ts" "$old" "$new" "$new_id" "$snap" "$db_oid" >> "$HISTORY"
 stage=switch
 set_image "$new"
 stage=start

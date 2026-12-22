@@ -188,6 +188,15 @@ awk '/^ *location /{loc=$0} /^[^#]*add_header[[:space:]]+Content-Security-Policy
 csp2_line='add_header Content-Security-Policy "script-src '\''self'\'' '\''unsafe-inline'\''; style-src '\''self'\'' '\''unsafe-inline'\'' https://fonts.googleapis.com; frame-src '\''self'\''; connect-src '\''self'\'' wss://fluxgate.tech; img-src '\''self'\'' data: blob:; font-src '\''self'\'' data: https://fonts.gstatic.com; object-src '\''none'\''; base-uri '\''self'\''; form-action '\''self'\''; frame-ancestors '\''none'\''" always;'
 [ "$(grep -cxF "        $csp2_line" "$CUT/nginx/fluxgate-sub2api.conf")" = 1 ] || bad "fluxgate-sub2api.conf: second console CSP missing or changed"
 [ "$(grep -cxF "    $csp2_line" "$ROOT/deploy/sub2api/qa/front-server.inc")" = 1 ] || bad "QA front: second console CSP differs from fluxgate-sub2api.conf"
+# Admin tunnel listener (security review of 29dff0a, item 1): loopback 127.0.0.1:18092 only, the same
+# second CSP with connect-src for that origin and the public host in img-src (absolute logo URL). The runtime test below checks both CSPs through it.
+csp2_tunnel=$(printf '%s' "$csp2_line" | sed "s|connect-src 'self' wss://fluxgate.tech; img-src 'self' data: blob:;|connect-src 'self' ws://127.0.0.1:18092; img-src 'self' data: blob: https://fluxgate.tech;|")
+[ "$csp2_tunnel" != "$csp2_line" ] || bad "deploy-check: cannot derive the tunnel CSP"
+[ "$(grep -cxF "        $csp2_tunnel" "$CUT/nginx/fluxgate-sub2api.conf")" = 1 ] || bad "fluxgate-sub2api.conf: admin tunnel CSP missing or changed"
+[ "$(grep -E '^[^#]*listen[^;]*18092' "$CUT/nginx/fluxgate-sub2api.conf")" = "    listen 127.0.0.1:18092;" ] || bad "fluxgate-sub2api.conf: admin tunnel must listen on exactly 127.0.0.1:18092"
+for f in "$CUT"/nginx/*; do [ "${f##*/}" = fluxgate-sub2api.conf ] || ! grep -Eq '^[^#]*listen[^;]*18092' "$f" || bad "$f: only fluxgate-sub2api.conf may listen on 18092"; done
+grep -q 'ssh -N -L 18092:127.0.0.1:18092 fluxgate' "$ROOT/deploy/sub2api/OWNER-GUIDE.md" || bad "OWNER-GUIDE A: the tunnel must target the CSP listener 18092"
+grep -q 'ssh -N -L 18090:' "$ROOT/deploy/sub2api/OWNER-GUIDE.md" "$ROOT/deploy/sub2api/RUNBOOK.md" && bad "OWNER-GUIDE/RUNBOOK: the admin tunnel still targets 18090 (no second CSP)"
 grep -Eqi '^[^#]*proxy_hide_header[[:space:]]+Content-Security-Policy' "$CUT/nginx/fluxgate-sub2api.conf" "$PH" && bad "nginx hides sub2api's own CSP"
 [ "$(grep -c 'hdr:^content-security-policy:.*nonce-' "$ROOT/tools/deploy-check/cutover-urls.tsv")" -ge 2 ] || bad "cutover-urls.tsv: CSP header rows missing for both hosts"
 # B1 (security review of PR #46): every location that returns a public-site HTML page includes
@@ -376,6 +385,16 @@ cc=$(docker run -d -p 127.0.0.1::443 \
 sleep 2; ccport=$(docker port "$cc" 443/tcp | head -1 | sed 's/.*://')
 ccrc=0; LOGIN_LIMIT_TEST=1 NGINX_LOGS_CMD="docker logs $cc" FORCE_502_PATH=/api/v1/fg-force-502 FIFO_PATH=/download/fg-test-fifo sh "$ROOT/tools/deploy-check/compat-check.sh" https://fluxgate.tech -k --connect-to "fluxgate.tech:443:127.0.0.1:$ccport" || ccrc=1
 docker logs "$cc" 2>&1 | grep -q 'QA4-CANARY' && { echo "error log recorded a refused credential query" >&2; ccrc=1; }
+# admin tunnel listener, from inside the container (it listens on the container's loopback only)
+for p in /login /admin/dashboard; do
+  th=$(docker exec "$cc" curl -s -D - -o /dev/null "http://127.0.0.1:18092$p" | tr -d '\r')
+  tn=$(printf '%s\n' "$th" | grep -ci '^content-security-policy:')
+  printf '%s\n' "$th" | grep -qi '^HTTP/1.1 200' && printf '%s\n' "$th" | grep -qxF "Content-Security-Policy: $(printf '%s' "$csp2_tunnel" | sed -E 's/^add_header Content-Security-Policy "(.*)" always;$/\1/')" \
+    || { echo "admin tunnel $p: 200 with the tunnel CSP expected" >&2; ccrc=1; }
+  printf '%s\n' "$th" | grep -i '^content-security-policy:' | grep -v nonce- | grep -qi airwallex && { echo "admin tunnel $p: airwallex in nginx's CSP" >&2; ccrc=1; }
+  [ "$p" != /login ] || [ "$tn" = 2 ] || { echo "admin tunnel /login: $tn CSP headers (want nginx's and sub2api's nonce CSP)" >&2; ccrc=1; }
+done
+[ "$ccrc" = 0 ] && echo "ok   admin tunnel 127.0.0.1:18092: second CSP on /login and /admin/dashboard, next to the nonce CSP"
 docker rm -f "$cc" >/dev/null
 [ "$ccrc" = 0 ] || { echo "compat checks failed" >&2; exit 1; }
 
