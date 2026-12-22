@@ -218,6 +218,41 @@ rb1=$(awk '/^## 1\./{p=1; next} /^## 2\./{p=0} p' "$ROOT/deploy/sub2api/RUNBOOK.
 printf '%s\n' "$rb1" | grep -q '^sudo ln -s /etc/nginx/sites-available/fluxgate-admin-tunnel /etc/nginx/sites-enabled/fluxgate-admin-tunnel$' || bad "RUNBOOK section 1 must enable fluxgate-admin-tunnel.conf"
 printf '%s\n' "$rb1" | grep -q '^sudo install -m 0644 nginx/fluxgate-limits.conf /etc/nginx/conf.d/fluxgate-limits.conf$' || bad "RUNBOOK section 1 must install fluxgate-limits.conf (the tunnel needs it)"
 printf '%s\n' "$rb1" | grep -q '^sudo rm -f /etc/nginx/sites-enabled/fluxgate-admin-tunnel /etc/nginx/conf.d/fluxgate-limits.conf && sudo nginx -t && sudo systemctl reload nginx$' || bad "RUNBOOK section 1 must give the step 0 rollback command"
+# multiplier B1 and G2: the owner's multiplier is PENDING_OWNER or a positive number, check-models
+# reads it and fails while it is pending; the cooldown is asserted from the settings row only.
+OD="$ROOT/deploy/sub2api/ops/owner-decisions.env"
+CM="$ROOT/deploy/sub2api/ops/check-models.sh"
+[ "$(grep -c '^GROUP_RATE_MULTIPLIER=' "$OD")" = 1 ] || bad "owner-decisions.env: exactly one GROUP_RATE_MULTIPLIER line"
+grep -Eqx 'GROUP_RATE_MULTIPLIER=(PENDING_OWNER|[0-9]+(\.[0-9]+)?)' "$OD" || bad "owner-decisions.env: GROUP_RATE_MULTIPLIER must be PENDING_OWNER or a number"
+grep -Eqx 'GROUP_RATE_MULTIPLIER=0+(\.0+)?' "$OD" && bad "owner-decisions.env: GROUP_RATE_MULTIPLIER must not be 0"
+grep -q 'owner-decisions.env' "$CM" && grep -q 'owner decision pending' "$CM" || bad "check-models.sh must read owner-decisions.env and fail while the multiplier is pending"
+grep -q "jq -e '.enabled == true and .cooldown_minutes == 1'" "$CM" || bad "check-models.sh must assert the overload cooldown is enabled, 1 minute"
+grep -Eiq '(insert|update)[^|]*settings' "$CM" && bad "check-models.sh must not write settings"
+grep -q '倍率 1，' "$ROOT/deploy/sub2api/PLAN.md" && bad "PLAN: the production multiplier is the owner's decision, not 1"
+# step 1 split: the worker's admin-config.sh only uses the admin API with the owner's key file,
+# never accepts the commitment, never manages keys, never writes the database
+AC="$ROOT/deploy/sub2api/ops/admin-config.sh"
+grep -Eiq 'admin-api-key|psql|docker' "$AC" && bad "admin-config.sh: must not manage admin keys or touch the database"
+# no ops script may call the accept endpoint (case-insensitive; ops/test only names it as the
+# forbidden pattern it checks for)
+acc=$(grep -rliE 'compliance/+accept' "$ROOT/deploy/sub2api/ops" --exclude-dir=test || true)
+[ -z "$acc" ] || bad "ops scripts must never call the compliance accept endpoint: $acc"
+[ "$(grep -o 'api [A-Z]* /api/v1/admin/compliance[^ "]*' "$AC")" = "api GET /api/v1/admin/compliance" ] || bad "admin-config.sh: the only compliance call is the GET status check"
+grep -Eq 'POST /api/v1/admin/accounts|DELETE ' "$AC" && bad "admin-config.sh: must not create or delete accounts or delete anything"
+grep -q 'x-api-key: %s.*head -1 "\$KEYF"' "$AC" && grep -q -- '-K -' "$AC" || bad "admin-config.sh: the key must go through a curl config on stdin"
+grep -q '在你改密码之前，服务器上的 root（包括我们）可以用 `.env` 里的初始密码以管理员身份登录' "$ROOT/deploy/sub2api/OWNER-GUIDE.md" || bad "OWNER-GUIDE: the owner must be told root can log in until the admin password is changed"
+grep -q '顺序不能换：先接受承诺，再建密钥' "$ROOT/deploy/sub2api/RUNBOOK.md" "$ROOT/deploy/sub2api/OWNER-GUIDE.md" || bad "RUNBOOK/OWNER-GUIDE: accept before creating the key"
+# upstream proxy s-old-socks5 (coco 2026-12-22): gated copy, never direct, checked before the switch
+SP="$ROOT/deploy/sub2api/ops/sold-proxy-copy.sh"
+grep -q '^\[ "${1:-}" = --sheet-approved \] ||' "$SP" || bad "sold-proxy-copy.sh must refuse without --sheet-approved"
+grep -Eq '^[^#]*(echo|printf|cat)[^#]*\$tmp' "$SP" && bad "sold-proxy-copy.sh must not print the copied proxy"
+grep -q '只有 coco 确认业主批准的上线确认单上有“worker 从 S-old 库复制代理凭据”这一行，才运行；在那之前谁都不读这份凭据，只读也不行。' "$ROOT/deploy/sub2api/RUNBOOK.md" || bad "RUNBOOK step 1: the gate on the proxy credential copy is missing"
+grep -q '探测失败就停下报告，不把账号改成直连。' "$ROOT/deploy/sub2api/RUNBOOK.md" || bad "RUNBOOK step 1: a failed probe must stop, never direct"
+grep -q 'do not switch the account to direct egress' "$AC" && ! grep -q '"direct"' "$AC" || bad "admin-config.sh: a failed probe must stop and nothing may set direct egress"
+grep -q "name <> 's-old-socks5'" "$CM" || bad "check-models.sh must require s-old-socks5 on every active account"
+grep -q '`到期回退` 选“不回退”' "$ROOT/deploy/sub2api/OWNER-GUIDE.md" || bad "OWNER-GUIDE: the owner fallback entry s-old-socks5 with no fallback is missing"
+grep -q 'scoped_admin_api_keys' "$CM" && grep -q "key = 'admin_api_key'" "$CM" || bad "check-models.sh must fail while an admin key is still usable"
+grep -q "sudo bash -c 'umask 077; IFS= read -rs k; printf \"%s\\\\n\" \"\$k\" > /root/fluxgate-step1.key'" "$ROOT/deploy/sub2api/RUNBOOK.md" "$ROOT/deploy/sub2api/OWNER-GUIDE.md" || bad "RUNBOOK/OWNER-GUIDE: the key handover command is missing or changed"
 grep -q 'ssh -N -L 18092:127.0.0.1:18092 fluxgate' "$ROOT/deploy/sub2api/OWNER-GUIDE.md" || bad "OWNER-GUIDE A: the tunnel must target the CSP listener 18092"
 grep -q 'ssh -N -L 18090:' "$ROOT/deploy/sub2api/OWNER-GUIDE.md" "$ROOT/deploy/sub2api/RUNBOOK.md" && bad "OWNER-GUIDE/RUNBOOK: the admin tunnel still targets 18090 (no second CSP)"
 grep -Eqi '^[^#]*proxy_hide_header[[:space:]]+Content-Security-Policy' "$CUT/nginx/fluxgate-sub2api.conf" "$PH" && bad "nginx hides sub2api's own CSP"

@@ -128,10 +128,10 @@ S-old 在 new-api 下线之前保持原样。下线后**停用**（不删除）�
 ## 8. 从 S-old 带过来的配置
 
 - 只在新后台**重新录入**，不复制表：
-  - 分组：改名为 `fluxgate-anthropic`，倍率 1，`claude_code_only=false`；
+  - 分组：改名为 `fluxgate-anthropic`，倍率**未定，由业主决定**（写进 `ops/owner-decisions.env`，见 §14 第 6 项），`claude_code_only=false`；
   - 上游账号：anthropic；
   - 必要的设置。
-- 上游凭据由业主本人在新后台录入，不经过文件或邮件。S-old 账号原来用的 socks5 代理，是否保留由 coco 决定。
+- 上游凭据由业主本人在新后台录入，不经过文件或邮件。S-old 账号原来用的 socks5 代理：**保留**（coco 2026-12-22 决定：上游账号在切换前后看到同一个出口地址）。新栈里的条目名为 `s-old-socks5`，它的地址、端口、用户名和密码不进仓库、聊天、邮件或报告；业主在后台自己录入，或在业主批准的上线确认单有那一行时由 worker 从 S-old 库复制（RUNBOOK §1“第 1 步”第 5、7 项）。账号绝不改成直连。
 - 合规承诺不能带过来，必须重新接受（§13）。
 
 S-old 残留清理清单（恢复副本只读核对的结果）。原则是能停用就不删除；每一次删除或重新初始化都是单独的一步，需要业主确认；加密备份一律保留：
@@ -201,12 +201,12 @@ S-old 残留清理清单（恢复副本只读核对的结果）。原则是能�
    - 后台：`default_concurrency` 和全部 7 个注册来源的默认并发（`auth_source_default_{dingtalk,email,github,google,linuxdo,oidc,wechat}_concurrency`，没启用的来源也算）共 8 个值都设为 3（这是每个用户的并发上限；coco 定 3，不是上游默认的 5，绝不设 0；以后可以在后台按用户调整）。切换前按 RUNBOOK §7 的“并发上限”一行检查。隔离栈 2026-12-22 发现其中 6 个来源仍是 5，QA 窗口结束后改成 3。
    - 每把 key 的并发：上游没有单 key 的并发上限，只有用户可以自己设的 USD 额度和 5h/1d/7d 限额（默认 0，即不限），所以并发由每个用户的上限约束。
    - 隔离测试（mock 上游返回固定 usage，小余额、并发请求加一个流式请求）在管理员解锁后运行，用来记录实际的透支幅度。
-   - **已知风险：每个用户最多透支多少**（gateway `sub2api-initial-config/MAX-OVERDRAFT.md`）。下面是按一批估算，不是硬上限，倍率按 1、并发 3：
+   - **已知风险：每个用户最多透支多少**（gateway `sub2api-initial-config/MAX-OVERDRAFT.md`）。下面是按一批估算，不是硬上限，并发 3。**金额是按倍率 1 算的上限示例**：倍率由业主定，实际金额等于这些数字乘以业主定的倍率，倍率小于 1 时更低：
      - 最坏的模型是 claude-opus-4-6、4-7、4-8（100 万输入、12.8 万输出，5 / 25 美元每百万 token）。单个最坏请求：普通输入 $8.20，输入全是 1 小时缓存写时 $13.20。一批 3 个：$24.60，最坏 $39.60。
      - 普通的 Claude Code 调用约 $0.03–0.07，一批 3 个约 $0.08–0.21。
-     - 为什么不是上限：结算是异步的，可能放进不止一批；鉴权快照最多滞后 300 秒；第一个在途请求不检查；没定价的模型、Redis 故障和 simple 模式都是放行；用户专属并发会改变批的大小；以上数字随分组倍率线性变化（倍率待业主定）。
+     - 为什么不是上限：结算是异步的，可能放进不止一批；鉴权快照最多滞后 300 秒；第一个在途请求不检查；没定价的模型、Redis 故障和 simple 模式都是放行；用户专属并发会改变批的大小；以上数字随分组倍率线性变化（按倍率 1 算，倍率由业主定）。
      - QA 实测（隔离栈，余额从 $0.01 开始，并发 3，默认预留）：两次分别到 -$3.268 和 -$9.824；排队请求的两轮（6 个、10 个并发）都停在 -$9.81 左右，多出来的排队请求被拒绝。
-     - **安全的最终结论（2026-12-22）：中等，接受，不阻塞上线。** 每个用户的透支被限制在大约 3 个请求的实际花费以内（倍率 1 时每批最坏 $24.60 到 $39.60）；空出一个并发位和扣款落地之间有大约 12 ms 的竞争窗口，偶尔会多放进一个请求，透支仍然有界。
+     - **安全的最终结论（2026-12-22）：中等，接受，不阻塞上线。** 每个用户的透支被限制在大约 3 个请求的实际花费以内（按倍率 1 算的上限：每批最坏 $24.60 到 $39.60；实际乘以业主定的倍率）；空出一个并发位和扣款落地之间有大约 12 ms 的竞争窗口，偶尔会多放进一个请求，透支仍然有界。
      - 应对：每天的负余额告警（§5），按 RUNBOOK §8 处理（停用用户或把并发改成 1，告诉业主结算，结算后恢复）。
    - **发现 G4**：排队中的请求因余额不足被拒时，HTTP 状态是 200，错误只在流里面。客户端（桌面和官网操练场）必须把流里的错误当作失败处理。
 2. **售价**：见 §11，coco 决定。
@@ -220,24 +220,27 @@ S-old 残留清理清单（恢复副本只读核对的结果）。原则是能�
 
 ## 14. 管理后台配置（业主已在隔离栈接受承诺；隔离栈已按此配置，2026-12-22）
 
-| # | 设置或操作 | 值 |
-| --- | --- | --- |
-| 1 | `registration_enabled` | **开启**（coco 决定，和现网一样）；新安装默认是关闭的，所以要改 |
-| 2 | `default_balance`、各注册来源的赠送、默认并发 | 余额 0，不赠送；`default_concurrency` 和各来源的并发都设为 3（§12） |
-| 3 | `channel_monitor_hide_user_ranking` | true |
-| 4 | `payment_enabled` | 保持 false（默认） |
-| 5 | `subscription_enabled` | **改为 false**（默认是开启的，会留下一个点了没用的"续费"按钮） |
-| 6 | 分组 | `fluxgate-anthropic`，**描述留空**（广场对所有人显示；切换前 `check-models.sh` 检查），anthropic，倍率**由业主定**（隔离栈 0.275 只用于测试），`claude_code_only=false`，长上下文计价开启，Sonnet 5 同名价卡（§11），不设用户专属倍率。业主建的分组「内测」保持原样，用途待业主说明 |
-| 7 | 上游账号 | 业主录入，挂到这个分组，并限定模型 |
-| 8 | 渠道和价卡 | 渠道 `fluxgate-anthropic-standard` 关联这个分组，列出 9 个模型；只有 Sonnet 4.5 一张区间价卡（§11），其余用官方基础价，不加覆盖 |
-| 9 | `model_plaza_enabled` / `model_plaza_require_auth` | true / false |
-| 10 | Google 登录 | 回调 `https://fluxgate.tech/api/v1/auth/oauth/google/callback`（可选） |
-| 11 | 站名和 logo | `Fluxgate`，`https://fluxgate.tech/brand/logo.svg?v=2` |
-| 12 | `contact_info` | 业主给的话就填，会显示在官网页脚 |
-| 13 | `login_agreement_documents` | 不配置，官网不显示协议链接 |
-| 14 | `balance_low_notify_recharge_url` | 不要填 `/purchase` |
-| 15 | 人工加余额 | 只由管理员在用户页操作，逐笔核对 |
-| 16 | `totp_enabled` / `step_up_enabled` | false / false（上游默认）。**首发关闭两步验证**（coco 决定，2026-12-22）：sub2api 0.2.31 没有恢复码，也没有管理员重置；上游加上其中任何一个时再考虑开启。`TOTP_ENCRYPTION_KEY` 照旧固定在 `.env` 里（§1）。切换前按 RUNBOOK §7 检查两个都是 false |
+分工（coco 定，2026-12-22）：业主只做必须本人做的事：接受合规承诺、首次登录后改管理员密码（改之前 root 能用 `.env` 里的初始密码登录）、录入上游凭据，接受承诺之后再给 worker 建一把 1 天有效的管理密钥（只有用登录会话的管理员能建）并放到服务器的 root 专用文件里，当天撤销。其余各项由 worker 用这把密钥经管理 API 设置，命令是 `ops/admin-config.sh`（先 `plan` 再 `apply`），结果由 `ops/check-models.sh` 和 RUNBOOK §7 核对。步骤见 RUNBOOK §1“第 1 步”。不直接写数据库。
+
+| # | 设置或操作 | 谁做 | 值 |
+| --- | --- | --- | --- |
+| 1 | `registration_enabled` | worker | **开启**（coco 决定，和现网一样）；新安装默认是关闭的，所以要改 |
+| 2 | `default_balance`、各注册来源的赠送、默认并发 | worker | 余额 0，不赠送；`default_concurrency` 和各来源的并发都设为 3（§12） |
+| 3 | `channel_monitor_hide_user_ranking` | worker | true |
+| 4 | `payment_enabled` | worker（保持） | 保持 false（默认） |
+| 5 | `subscription_enabled` | worker | **改为 false**（默认是开启的，会留下一个点了没用的"续费"按钮） |
+| 6 | 分组 | worker（倍率取自业主的决定） | `fluxgate-anthropic`，**描述留空**（广场对所有人显示；切换前 `check-models.sh` 检查），anthropic，倍率**由业主定**（隔离栈 0.275 只用于测试）：业主的决定提交到 `ops/owner-decisions.env` 的 `GROUP_RATE_MULTIPLIER`，`ops/admin-config.sh` 按它设置；文件里还是 `PENDING_OWNER` 或分组倍率和它不同，切换前 `check-models.sh` 就失败，`claude_code_only=false`，长上下文计价开启，Sonnet 5 同名价卡（§11），不设用户专属倍率。业主建的分组「内测」保持原样，用途待业主说明 |
+| 7 | 上游账号 | **业主**录入凭据；worker 挂分组、设白名单 | 业主在后台录入（OAuth 授权），代理选 `s-old-socks5`（§8）；worker 经管理 API 对代理探测一次（失败就停，不改直连），再把账号挂到这个分组、设好 9 个模型的白名单，凭据不经过 worker；切换前检查每个启用账号都用 `s-old-socks5` |
+| 8 | 渠道和价卡 | worker | 渠道 `fluxgate-anthropic-standard` 关联这个分组，列出 9 个模型；只有 Sonnet 4.5 一张区间价卡（§11），其余用官方基础价，不加覆盖 |
+| 9 | `model_plaza_enabled` / `model_plaza_require_auth` | worker | true / false |
+| 10 | Google 登录 | **业主**（可选，含 client secret） | 回调 `https://fluxgate.tech/api/v1/auth/oauth/google/callback`（可选） |
+| 11 | 站名和 logo | worker | `Fluxgate`，`https://fluxgate.tech/brand/logo.svg?v=2` |
+| 12 | `contact_info` | worker（业主给文字时） | 业主给的话就填，会显示在官网页脚 |
+| 13 | `login_agreement_documents` | worker（保持不配） | 不配置，官网不显示协议链接 |
+| 14 | `balance_low_notify_recharge_url` | worker（检查） | 不要填 `/purchase` |
+| 15 | 人工加余额 | 管理员（日常，不属于第 1 步） | 只由管理员在用户页操作，逐笔核对 |
+| 16 | `totp_enabled` / `step_up_enabled` | worker（保持 false） | false / false（上游默认）。**首发关闭两步验证**（coco 决定，2026-12-22）：sub2api 0.2.31 没有恢复码，也没有管理员重置；上游加上其中任何一个时再考虑开启。`TOTP_ENCRYPTION_KEY` 照旧固定在 `.env` 里（§1）。切换前按 RUNBOOK §7 检查两个都是 false |
+| 17 | 过载冷却（G2，coco 定） | worker | **开启、1 分钟**。业主接受合规承诺之后，经管理 API（`PUT /api/v1/admin/settings/overload-cooldown`）设置，不直接写数据库。gateway 确认 0.2.31 上 1 分钟有效（开启时范围 1–120）；没有这条设置时 sub2api 用内置的开启、10 分钟，不是配置文件里的值。切换前 `check-models.sh` 检查设置行 `overload_cooldown_settings` 是开启、1 分钟，不是就失败 |
 
 两步验证关闭的依据（读 v0.2.31 源码，eb78a33，`backend/`）：
 - 管理员不能清除别人的两步验证：后台只把 TOTP 当作 step-up 门槛（`handler/admin/user_handler.go:298`、`355`），管理页面没有相关操作。唯一清除 TOTP 字段的代码是 `repository/user_repo.go:1671-1677` 的 `DisableTotp`，只有用户自己的关闭操作调用它（`service/totp_service.go:308-330`，路由 `server/routes/user.go:67`），而且要密码或邮箱验证码（`totp_service.go:153-166`），丢了设备的用户登录不进去，也就用不了。
@@ -365,7 +368,7 @@ S-old 残留清理清单（恢复副本只读核对的结果）。原则是能�
 | 步骤 | 内容 | 前提 |
 | --- | --- | --- |
 | 0 | 业主生成备份密钥并交出公钥（OWNER-GUIDE）；合并本 PR；在生产机部署新栈（RUNBOOK §1）；首次备份；设置工作站的定时拉取 | 业主同意 |
-| 1 | 业主在新后台接受合规承诺，完成 §14 的配置 | 业主本人 |
+| 1 | 业主本人接受合规承诺、改管理员密码、录入上游账号、给 worker 建管理密钥；worker 用 `ops/admin-config.sh` 完成 §14 其余配置；业主撤销密钥（RUNBOOK §1“第 1 步”） | 业主本人；worker |
 | 2 | 跑余额测试和计费核对（隔离栈），以及 §17 的切换前检查 | 1 |
 | 3 | **18 次真实上游调用检查**（§11），全部通过；另发 1 次 Sonnet 4.5 超过 200k 的请求，记录上游接受还是拒绝（预期拒绝，不算失败）；再经 nginx 在 `https://fluxgate.tech/v1` 上做 1 次长的流式回复，用 `curl -N` 记录首字节时间和总时间，各块陆续到达、不是最后一次性到达才算通过（mock 只回 "ok"，隔离栈没法验证；RUNBOOK §7）；还要用 claude-sonnet-5 在 `/v1/chat/completions` 上做 1 次非流式和 1 次长的流式请求：响应是 Chat Completions 格式（choices、message 或 delta、finish_reason、usage，SSE 以 `data: [DONE]` 结束），经 nginx 逐块到达（`curl -N` 记录首字节和总时间），计费和 `/v1/messages` 用同一张 Sonnet 5 价卡。操练场依赖这个接口，**不通过就不能上线** | 1、2 |
 | 4 | 官网和操练场：从 main c12875c 构建并上传（PR #53 当天合并后重新构建） | B1 已在真实 nginx 上验证 |
