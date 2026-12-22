@@ -241,6 +241,17 @@ nginx 的 error_log 是 crit（QA 7.5），按请求的错误不再写进 error.
 
 目标：官网切到新站之后，新客户端尽快可以下载，中间的空档越短越好。安装包、`SHA256SUMS.txt` 和 `latest.json` 都提前准备，发布只是一次移动。
 
+0. **两种安装包和首次运行的门槛**（coco 决定，2026-12-22）。PR 37 在安全复核通过增量（冻结在 19ad676）后合并；**合并不等于发布**。两个包都由 release 从合并后的同一个 PR 37 提交用 `package-win` 构建：
+
+   | 包 | 构建类型 | 站点 | 什么时候验证什么 |
+   | --- | --- | --- | --- |
+   | A. 候选包 | `FLUXGATE_BUILD_KIND=qa` | 可以用 `FLUXGATE_SITE_ORIGIN` 指向隔离栈 | 切换前，在隔离栈上：启动、粘贴 key、模型目录、对话、美元余额；B1–B3 修复后没有重做的隔离栈实测；在旧版上覆盖安装（数据保留，要求重新连接） |
+   | B. 正式包 | `FLUXGATE_BUILD_KIND=release`（默认） | 写死为 `https://fluxgate.tech`，忽略 `FLUXGATE_SITE_ORIGIN` | 发布前只做两项不启动的检查（第 1 步末尾）；切换后在生产栈上粘贴 key 并完成一次对话（第 6 步）；记录发布的大小和 SHA256 |
+
+   - **门槛（两个包任何一个第一次运行之前都要满足）**：事故报告第 8 节第 1–6 项已满足；有安全复核的证据；已经通过 coco 取得业主同意。三项缺一项就不运行。
+   - 签名：**不签名，和以前一样**（coco 决定，2026-12-22）。Windows SmartScreen 会提示警告，这一条列在上线确认单上。因为没有签名，服务器上的文件和发布记录里的 SHA256 一致是唯一的完整性依据（第 3 步末尾的断言）。
+   - macOS 包不在这次上线范围内（PLAN §16）。
+
 1. **提前（切换前一天或更早）**：把桌面给的三个文件放到主机的暂存目录，和发布目录在同一个文件系统上，这样发布时的 `mv` 是原子的：
    ```sh
    sudo install -d -m 0755 -o root -g root /var/www/fluxgate/download /var/www/fluxgate/downloads/fluxgate-agent
@@ -250,6 +261,15 @@ nginx 的 error_log 是 crit（QA 7.5），按请求的错误不再写进 error.
    sudo chmod 0644 /var/www/fluxgate/.staging-download/*
    ```
    目录属主 root，文件 0644，nginx（www-data）只读。`.staging-download` 不在任何 nginx location 里（以点开头，静态规则不匹配），外部访问不到。
+
+   **正式包发布前的两项检查**（在构建机上对打包出的 resources 目录做，不启动应用；步骤见 PR 37 的 `docs/RELEASE.md`）。两项都通过，安装包才能进入第 3 步发布：
+   ```sh
+   node tools/build-kind.mjs <resources>          # 必须输出 "build kind: release"
+   cd apps/backend && FLUXGATE_RELEASE_PACKAGE=<resources> node --test test/site-origin.test.mjs
+   ```
+   第二项把 `FLUXGATE_SITE_ORIGIN` 设成别的地址，用假 key 连接；只要有请求的目标不是 `https://fluxgate.tech` 就失败。请求在进程内拦截，什么都不会发出去。
+
+   记录这次构建：合并后的提交、`package-win` 运行的 URL、安装包大小和 SHA256。
 2. **切站**（PLAN §18 第 7 步）：确认官网和 `/v1` 正常（RUNBOOK §7 的站点和流式检查）。
 3. **发布**（紧接着做，一次移动）：
    ```sh
@@ -258,6 +278,13 @@ nginx 的 error_log 是 crit（QA 7.5），按请求的错误不再写进 error.
    sudo mv latest.json /var/www/fluxgate/download/latest.json   # 最后放：旧客户端看到它才会去下载
    ```
    如果桌面要求 `/downloads/fluxgate-agent/` 也有一份，按同样顺序放到那里。
+
+   **断言（安装包不签名，这是唯一的完整性检查）**：在服务器上对放好的文件计算 SHA256，和第 1 步发布记录里的 SHA256 比较；发布记录里的就是通过了两项不启动检查的那个文件。不一致就按第 8 步撤回，不继续：
+   ```sh
+   sha256sum /var/www/fluxgate/download/<安装包>.exe     # 必须等于发布记录里的 SHA256
+   stat -c %s /var/www/fluxgate/download/<安装包>.exe     # 必须等于发布记录里的大小
+   ```
+   如果发布了 `latest.json`：它里面已有的大小和 sha256 也必须和发布记录一致（只核对已有字段，不新增字段）。
 4. **检查**：
    ```sh
    sh tools/deploy-check/download-check.sh https://fluxgate.tech
@@ -283,12 +310,12 @@ nginx 的 error_log 是 crit（QA 7.5），按请求的错误不再写进 error.
    | 新版首次启动，粘贴 key | 连接成功，能看到模型列表和美元余额，能完成一次对话 |
    | 在装有旧版数据的测试机上覆盖安装 | 要求重新连接；旧工作台会话不显示，数据文件仍在 |
 
-6. **正式安装包（发布构建）**，安装包发布之后、标记切换完成之前。正式包把站点写死在包里，只有测试包能指向隔离栈，所以要单独检查：
+6. **正式安装包（kind=release）**，安装包发布之后、标记切换完成之前。忽略站点覆盖变量的检查已在发布前做过（第 1 步末尾），这里只在生产上检查一次：
 
    | 检查 | 预期结果 |
    | --- | --- |
-   | 设置站点覆盖环境变量 `<变量名：等桌面在 PR 37 定稿后给出>` 后启动正式包（步骤：`<等桌面给出>`） | 仍然只连接生产站点 `https://fluxgate.tech`，从不连接变量里的地址 |
-   | 在已切换的生产栈上，用正式包粘贴 key 连接一次，再完成一次对话（步骤：`<等桌面给出>`） | 连接成功，对话完成 |
+   | 在已切换的生产栈上，用正式包粘贴 key 连接一次，再完成一次对话 | 连接成功，对话完成 |
+   | 官网上发布的安装包大小和 SHA256 | 与第 1 步记录的构建一致 |
 
 7. **业主操作（切换当天，安装包发布之后）**——旧版登录页的样子和“打开下载页”的效果只有源码和原功能的证据，没有实测（PLAN §17 已知风险；QA 1.7 改为“业主切换当天本人验证”）：
    1. 切换完成后，打开自己电脑上现有的 Fluxgate（旧版）。

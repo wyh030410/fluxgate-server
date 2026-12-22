@@ -229,8 +229,8 @@ S-old 残留清理清单（恢复副本只读核对的结果）。原则是能�
 
 ## 15. 官网与操练场
 
-- 官网（PR #46）、操练场（PR #48）和 web 的后续 PR #49、#51（测试）、#52（文档措辞）都已合入 main。**生产站点构建：main d3732f2**（Node 24，typecheck 通过，24/24 测试通过，17 个文件），产物上传到 `/var/www/fluxgate/`。#51 和 #52 不改部署说明和 nginx 要求。
-- d3732f2 在隔离栈的 WSL 生产 nginx 上复验（2026-12-22）：切换路由表 174 个 URL 全部通过；`/`、各页面、`/login`、`/dashboard`、`/api/v1/keys`、`/oauth/desktop/authorize` 各有一个 CSP 和一个 nosniff；`compat-check.sh` 通过（`reports\cutover-urls-d3732f2.txt`、`headers-d3732f2.txt`、`compat-check-d3732f2.txt`）。
+- 官网（PR #46）、操练场（PR #48）和 web 的后续 PR #49、#51（测试）、#52（文档措辞）、#54（操练场把流里的错误当作失败，G4）都已合入 main。**生产站点构建：main 5d2ccb0**（Node 24，typecheck 通过，27/27 测试通过，17 个文件），产物上传到 `/var/www/fluxgate/`。#51、#52 和 #54 不改部署说明和 nginx 要求。
+- 5d2ccb0 在隔离栈上复验（2026-12-22，QA 前端 18091 和 WSL 生产 nginx 都换成这个构建，原地替换加平滑重载）：切换路由表 174 个 URL 全部通过；`/`、各页面、`/login`、`/dashboard`、`/api/v1/keys`、`/oauth/desktop/authorize` 各有一个 CSP 和一个 nosniff；`compat-check.sh` 通过；无头浏览器检查各页面 0 个 CSP 违规、0 个控制台错误，官网页面不访问任何外部域名（`reports\verify-5d2ccb0.txt`、`csp-check-5d2ccb0.log`）。
 - 生产用的是 443 的 `fluxgate-sub2api.conf`；18091 的 QA 前端只用于测试，同样带升级页和 401 规则，以免测试源给出错误页面。
 - 所有 server 块 `absolute_redirect off`（跳转用相对地址，不会带出内部端口）；旧的 `/pricing` 和 `/pricing/*` 返回 404（QA 2026-12-22）。
 - 2dc396c 在隔离 QA 前端（18091）复验：`curl -sI` 显示 `/`、各页面和 `/site/` 都带 CSP 和 nosniff；headless Chrome 的 CSP 违规和控制台错误都是 0。
@@ -256,6 +256,8 @@ S-old 残留清理清单（恢复副本只读核对的结果）。原则是能�
 - 每次请求的用量明细在网页 `/usage` 上看，不在客户端里显示（已定）。
 - 保留：同一域名下的 `/api/v1` 和 `/v1`、静态的 `/download/` 和 `/downloads/`、分组 `fluxgate-anthropic`。
 - 隐藏语音输入：sub2api 没有 `/v1/audio/transcriptions`。
+- PR 37（coco 决定，2026-12-22）：安全复核通过增量（冻结在 19ad676）后合并；**合并不等于发布**。release 从合并后的同一个提交用 `package-win` 构建两个包：候选包（`FLUXGATE_BUILD_KIND=qa`，能用 `FLUXGATE_SITE_ORIGIN` 指向隔离栈，切换前在隔离栈上验证）和正式包（`release`，站点写死为 `https://fluxgate.tech`，发布前只做两项不启动的检查，切换后在生产上对话一次）。两个包第一次运行前都要满足门槛：事故报告第 8 节第 1–6 项、安全复核证据、经 coco 取得的业主同意。安装包不签名，和以前一样（coco 决定）：SmartScreen 会警告，列在上线确认单上；放到服务器后在服务器上算 SHA256，必须等于发布记录（通过两项不启动检查的同一个文件），`latest.json` 如果发布，其中的大小和 sha256 也要一致。表格和步骤在 RUNBOOK §10 第 0、1、6 步。
+- macOS 包不在这次上线范围内：`dist:mac` 仍然用旧的 better-sqlite3 路径，没有测试过。
 - 新客户端在切换当天发布。官网需要安装包的版本号、下载地址、大小和 SHA256，写进 `site/src/lib/links.ts`，然后重新构建。
 - 下载（desktop PR #37，coco 确认）：`/download/` 和 `/downloads/fluxgate-agent/` 是主机目录 `/var/www/fluxgate/download/`、`/var/www/fluxgate/downloads/fluxgate-agent/` 里的普通静态文件（`try_files $uri =404`），缺文件返回 404，绝不返回官网页面；`latest.json` 如果发布，是 `application/json`、`Cache-Control: no-cache`。
   - **改动**：coco 原先要求「`/download/latest.json` 返回 JSON」。桌面核对后更正：已知的已安装客户端（0.6.3 r1–r3、0.6.4、0.6.5 候选）都没有更新源，不读 `latest.json`，用户在切换当天从官网手动下载新安装包。所以现在的断言是「返回 JSON（已发布时）或 404，绝不返回官网 HTML」。是否开启自动更新由 coco 决定，开启后才发布 `latest.json`。新安装包、`SHA256SUMS.txt` 和 `latest.json` 提前放在主机上的暂存目录，切换当天一次移动发布，用 `tools/deploy-check/download-check.sh` 检查（RUNBOOK §10）。deploy-check 用真实 nginx 和样例文件断言这些行为。
@@ -290,6 +292,8 @@ S-old 残留清理清单（恢复副本只读核对的结果）。原则是能�
 - 旧客户端的升级页没有实测（§16）。
 - **流中途的余额不足不是合法 SSE**（上游行为，不打补丁）：流开始以后，Claude 路径把余额不足写成裸 JSON `{"error":{…,"type":"billing_error"}}`，没有 `data:` 前缀，也没有 `[DONE]`。客户端可能把它显示成连接断开。官网操练场的修复在 PR #54；桌面客户端同样要把它当作失败处理（与 §12 的 G4 同类）。
 - **上游账号全部失败时只有断开**（上游行为，不打补丁；只从源码得出，未实测）：排队 ping 之后流已经开始，所有上游账号又都失败时，`handleCCFailoverExhausted` 直接返回，不写任何错误（`handler/gateway_handler_chat_completions.go`：0.2.26 源码第 426 行，0.2.31 第 651 行）。客户端只看到连接断开。
+- **G4 的决定（coco，2026-12-22）**：排队以后余额不足，客户端可能只看到连接断开。不打补丁，留在 0.2.31（0.2.32 也没有修复）。`CONCURRENCY_PING_INTERVAL` 保持上游默认的 10 秒，不设成 0：compose 和 `.env.example` 都不设置它，deploy-check 断言它不存在或等于 10。
+  - 给用户看的中文说明：**待定**（gateway 在 QA 的 Claude Code 实测和桌面的源码核对之后给出，coco 转来后填入此处）。
 
 改进待办（不阻塞上线）：
 
@@ -315,7 +319,7 @@ S-old 残留清理清单（恢复副本只读核对的结果）。原则是能�
 | 1 | 业主在新后台接受合规承诺，完成 §14 的配置 | 业主本人 |
 | 2 | 跑余额测试和计费核对（隔离栈），以及 §17 的切换前检查 | 1 |
 | 3 | **18 次真实上游调用检查**（§11），全部通过；另发 1 次 Sonnet 4.5 超过 200k 的请求，记录上游接受还是拒绝（预期拒绝，不算失败）；再经 nginx 在 `https://fluxgate.tech/v1` 上做 1 次长的流式回复，用 `curl -N` 记录首字节时间和总时间，各块陆续到达、不是最后一次性到达才算通过（mock 只回 "ok"，隔离栈没法验证；RUNBOOK §7）；还要用 claude-sonnet-5 在 `/v1/chat/completions` 上做 1 次非流式和 1 次长的流式请求：响应是 Chat Completions 格式（choices、message 或 delta、finish_reason、usage，SSE 以 `data: [DONE]` 结束），经 nginx 逐块到达（`curl -N` 记录首字节和总时间），计费和 `/v1/messages` 用同一张 Sonnet 5 价卡。操练场依赖这个接口，**不通过就不能上线** | 1、2 |
-| 4 | 官网和操练场：从 main d3732f2 构建并上传 | B1 已在真实 nginx 上验证 |
+| 4 | 官网和操练场：从 main 5d2ccb0 构建并上传 | B1 已在真实 nginx 上验证 |
 | 5 | 网关配置（nginx 站点文件和 snippet，`nginx -t`） | 4 |
 | 6 | 发布桌面新版本，并更新官网的下载信息；文件放好后检查安装包和 `SHA256SUMS.txt` 都返回 200，哈希一致（RUNBOOK §7） | 和步骤 4 同时上线 |
 | 7 | DNS/nginx 切流量 | 3 通过；**阶段 4，等通知** |

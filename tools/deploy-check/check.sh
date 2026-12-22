@@ -52,6 +52,8 @@ appenv() { printf '%s\n' "$nsr" | awk -v k="$1" '/^services:/{s=1; next} s && /^
 [ "$(appenv JWT_ACCESS_TOKEN_EXPIRE_MINUTES)" = 15 ] || { echo "fresh compose: JWT_ACCESS_TOKEN_EXPIRE_MINUTES must be 15" >&2; exit 1; }
 [ "$(appenv JWT_REFRESH_TOKEN_EXPIRE_DAYS)" = 7 ] || { echo "fresh compose: JWT_REFRESH_TOKEN_EXPIRE_DAYS must be 7" >&2; exit 1; }
 [ "$(appenv TOTP_ENCRYPTION_KEY)" = x ] || { echo "fresh compose: TOTP_ENCRYPTION_KEY must come from .env" >&2; exit 1; }
+case "$(appenv CONCURRENCY_PING_INTERVAL)" in ""|10) ;; *) echo "fresh compose: CONCURRENCY_PING_INTERVAL must be absent or 10 (G4 decision, PLAN section 17)" >&2; exit 1 ;; esac
+! grep -Eq '^CONCURRENCY_PING_INTERVAL=' "$ROOT/deploy/sub2api/.env.example" || { echo ".env.example: CONCURRENCY_PING_INTERVAL must not be set (G4 decision)" >&2; exit 1; }
 [ -z "$(appenv BILLING_MINIMUM_BALANCE_RESERVE)" ] || { echo "fresh compose: BILLING_MINIMUM_BALANCE_RESERVE must not be set (upstream default)" >&2; exit 1; }
 # PostgreSQL and Redis are reachable only on the compose network: no published port (credential control 1).
 for svc in postgres redis; do
