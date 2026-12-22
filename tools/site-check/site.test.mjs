@@ -44,12 +44,15 @@ test("files referenced by the pages exist", () => {
   }
 });
 
-/** What is wrong with the values of `windowsClient` in links.ts. */
+/**
+ * What is wrong with the values of `windowsClient` in links.ts. The client's build names the file after the
+ * version. Only release versions pass, so a test build (0.6.5-qa-19ad676) cannot be published by mistake.
+ */
 function installerProblems({ version, href, file, sha256, size }) {
   const checks = {
     "a placeholder is left": ![version, href, file, sha256, size].some((value) => /placeholder/i.test(value)),
-    "version is not like 1.2.3 or 1.2.3 r4": /^\d+\.\d+\.\d+(?: r\d+)?$/.test(version),
-    "file does not contain the version": file.includes(`-${version.replace(" ", "-")}-`),
+    "version is not a release like 1.2.3 or 1.2.3 r4": /^\d+\.\d+\.\d+(?: r\d+)?$/.test(version),
+    "file is not named after the version": file === `Fluxgate-Setup-${version.replace(" ", "-")}-x64.exe`,
     "href is not /download/ and the file name": href === `/download/${file}`,
     "sha256 is not 64 hexadecimal digits": /^[0-9a-f]{64}$/i.test(sha256),
     "size does not start with whole bytes": /^(?:\d{1,3}(?:,\d{3})+|\d+) 字节/.test(size),
@@ -64,14 +67,24 @@ test("the Windows download has its final values", async () => {
 });
 
 test("the download check accepts a real release and notices each wrong value", () => {
-  const file = "Fluxgate-Setup-0.6.3-r3-x64.exe";
-  const good = { version: "0.6.3 r3", href: `/download/${file}`, file, sha256: "E5".repeat(32), size: "258,413,809 字节，约 246.44 MiB" };
-  assert.deepEqual(installerProblems(good), []);
+  const release = (version, name = version.replace(" ", "-")) => {
+    const file = `Fluxgate-Setup-${name}-x64.exe`;
+    return { version, href: `/download/${file}`, file, sha256: "E5".repeat(32), size: "258,413,809 字节，约 246.44 MiB" };
+  };
+  for (const version of ["0.6.5", "0.6.5 r1"]) assert.deepEqual(installerProblems(release(version)), [], version);
+
+  const good = release("0.6.5");
   for (const bad of [
-    { version: "0.6.3 r4" }, { version: "" }, { file: "Fluxgate-Setup-x64.exe" }, { href: `https://other.example/download/${file}` }, { href: `/download/${file}?x` },
-    { sha256: "E5".repeat(31) }, { sha256: "G5".repeat(32) }, { size: "246.44 MiB" }, { size: "258.4 字节" }, { size: "258,413,809 字节，PLACEHOLDER" },
+    // The version and the file name do not belong together.
+    release("0.6.5", "0.6.5-r1"), release("0.6.5 r1", "0.6.5"), release("0.6.5 r1", "0.6.5-r2"), release("0.6.5", "0.6.4"),
+    // Test builds, also when the version says so too.
+    ...["qa-19ad676", "qa", "dev", "test", "19ad676"].flatMap((mark) => [release("0.6.5", `0.6.5-${mark}`), release(`0.6.5-${mark}`), release(`0.6.5 ${mark}`)]),
+    release(""),
+    { ...good, href: `https://other.example${good.href}` }, { ...good, href: `${good.href}?x` },
+    { ...good, sha256: "E5".repeat(31) }, { ...good, sha256: "G5".repeat(32) },
+    { ...good, size: "246.44 MiB" }, { ...good, size: "258.4 字节" }, { ...good, size: "258,413,809 字节，PLACEHOLDER" },
   ]) {
-    assert.notDeepEqual(installerProblems({ ...good, ...bad }), [], JSON.stringify(bad));
+    assert.notDeepEqual(installerProblems(bad), [], JSON.stringify(bad));
   }
 });
 
