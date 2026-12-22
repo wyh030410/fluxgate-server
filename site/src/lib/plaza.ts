@@ -83,6 +83,10 @@ export const offersOf = (plaza: Plaza): Offer[] =>
     (group.models ?? []).map((model) => ({ key: `${group.id}:${model.platform}:${model.name}`, group, model })),
   )
 
+/** Model names for the sample command. Others are left out: users paste the command into a shell. */
+export const sampleModels = (plaza: Plaza): string[] =>
+  [...new Set(offersOf(plaza).map(({ model }) => model.name))].filter((name) => /^[A-Za-z0-9._:/-]+$/.test(name)).slice(0, 6)
+
 export const PRICE_FIELDS = [
   ['input_price', '输入'],
   ['output_price', '输出'],

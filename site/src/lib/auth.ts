@@ -8,6 +8,8 @@ const USER = 'auth_user'
 const REFRESH = 'refresh_token'
 const EXPIRES = 'token_expires_at'
 const REFRESH_LOCK = 'sub2api-auth-token-refresh'
+// The console waits for the same lock, so a stalled request must not hold it forever.
+const REFRESH_TIMEOUT = 30_000
 
 export interface User {
   id: number
@@ -38,7 +40,11 @@ async function renew(failed: string): Promise<string | null> {
     const refreshToken = localStorage.getItem(REFRESH)
     if (!refreshToken) return null
     try {
-      const pair = await api<TokenPair>('/auth/refresh', { method: 'POST', body: { refresh_token: refreshToken } })
+      const pair = await api<TokenPair>('/auth/refresh', {
+        method: 'POST',
+        body: { refresh_token: refreshToken },
+        signal: AbortSignal.timeout(REFRESH_TIMEOUT),
+      })
       // The user may have logged out or switched accounts while this was in flight.
       if (localStorage.getItem(REFRESH) !== refreshToken) return localStorage.getItem(TOKEN)
       localStorage.setItem(TOKEN, pair.access_token)

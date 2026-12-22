@@ -85,13 +85,21 @@ function Article({ section, query }: { section: Section; query: string }) {
   return <section ref={element} />
 }
 
-const languageOf = (hash: string): Language | null => {
-  const id = decodeURIComponent(hash.slice(1))
+/** The section id in the address, or '' when there is none or it is not valid percent-encoding. */
+function linkedId(): string {
+  try {
+    return decodeURIComponent(location.hash.slice(1))
+  } catch {
+    return ''
+  }
+}
+
+const languageOf = (id: string): Language | null => {
   return (['zh', 'en'] as const).find((language) => articles[language].some((section) => section.id === id)) ?? null
 }
 
 function initialLanguage(): Language {
-  const linked = languageOf(location.hash)
+  const linked = languageOf(linkedId())
   if (linked) return linked
   try {
     return localStorage.getItem(LANGUAGE_KEY) === 'en' ? 'en' : 'zh'
@@ -117,11 +125,12 @@ function Docs() {
   useEffect(() => {
     // The browser cannot find the target of a deep link before React renders it.
     const reveal = () => {
-      const linked = languageOf(location.hash)
+      const id = linkedId()
+      const linked = languageOf(id)
       if (!linked) return
       setLanguage(linked)
       setSearch('')
-      requestAnimationFrame(() => document.getElementById(decodeURIComponent(location.hash.slice(1)))?.scrollIntoView())
+      requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView())
     }
     reveal()
     window.addEventListener('hashchange', reveal)

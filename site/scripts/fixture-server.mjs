@@ -8,12 +8,12 @@ const DIST = fileURLToPath(new URL('../dist/', import.meta.url))
 const fixture = (name) => readFileSync(new URL(`../../tools/site-check/fixtures/${name}`, import.meta.url), 'utf8')
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon' }
 
-// The pages get the response headers that docs/SITE-DEPLOY.md prescribes, so the checks also cover the CSP.
-const note = readFileSync(new URL('../../docs/SITE-DEPLOY.md', import.meta.url), 'utf8')
-const PAGE_HEADERS = Object.fromEntries(
-  [.../location ~ \^\/\(models[\s\S]*?\n\}/.exec(note)[0].matchAll(/add_header (\S+) "([^"]+)"/g)].map((match) => [match[1], match[2]]),
+// Pages and /site/ files get the shared headers that docs/SITE-DEPLOY.md prescribes, so the checks also cover the CSP.
+const note = readFileSync(new URL('../../docs/SITE-DEPLOY.md', import.meta.url), 'utf8').replaceAll('\r\n', '\n')
+const SITE_HEADERS = Object.fromEntries(
+  [.../# snippets\/fluxgate-site-headers\.conf\n[\s\S]*?```/.exec(note)[0].matchAll(/add_header (\S+) "([^"]+)"/g)].map((match) => [match[1], match[2]]),
 )
-if (!PAGE_HEADERS['Content-Security-Policy']) throw new Error('no CSP in docs/SITE-DEPLOY.md')
+if (!SITE_HEADERS['Content-Security-Policy']) throw new Error('no CSP in docs/SITE-DEPLOY.md')
 
 export const TOKEN = 'fixture-session-token'
 export const user = { id: 7, email: 'fixture@example.com', username: '示例用户', balance: 12.345, avatar_url: 'https://avatar.example/a.png' }
@@ -42,7 +42,7 @@ export async function startServer() {
       response.writeHead(404)
       return response.end()
     }
-    response.writeHead(200, { 'content-type': TYPES[path.extname(file)] ?? 'application/octet-stream', ...(file.endsWith('.html') && PAGE_HEADERS) })
+    response.writeHead(200, { 'content-type': TYPES[path.extname(file)] ?? 'application/octet-stream', ...((file.endsWith('.html') || pathname.startsWith('/site/')) && SITE_HEADERS) })
     createReadStream(file).pipe(response)
   })
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))

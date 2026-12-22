@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import {
-  compareRows, formatUsd, officialSaving, officialTiers, offersOf, paidTiers, rateOf, savingLabel, tierLabel, unitPrices,
+  compareRows, formatUsd, officialSaving, officialTiers, offersOf, paidTiers, rateOf, sampleModels, savingLabel, tierLabel, unitPrices,
   type Offer, type Plaza,
 } from '../src/lib/plaza.ts'
 
@@ -80,4 +80,15 @@ test('comparison marks the lowest price and matches long-context tiers by start'
   const long = rows.find((row) => row.label === '输入 / 1M（>200K）')!
   assert.deepEqual(long.cells, ['$5.00', null])
   assert.deepEqual(long.best, [])
+})
+
+test('the sample command only gets model names that are safe in a shell', () => {
+  const named = (...names: string[]) => {
+    const data = plaza()
+    const model = data.groups![0]!.models![0]!
+    data.groups = [{ ...data.groups![0]!, models: names.map((name) => ({ ...model, name })) }]
+    return sampleModels(data)
+  }
+  assert.deepEqual(named('claude-opus-5-5', 'org/model_1.0:free', 'claude-opus-5-5'), ['claude-opus-5-5', 'org/model_1.0:free'])
+  assert.deepEqual(named("a'; rm -rf ~; '", 'a b', 'a"b', '$(id)', 'a\n', '模型', ''), [])
 })

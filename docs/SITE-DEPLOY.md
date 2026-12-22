@@ -31,28 +31,42 @@ npm run typecheck && npm test && npm run build    # Node 24+
 
 | 路径 | 处理 |
 | --- | --- |
-| `= /` | 返回 `home.html`（现有配置已经是这样） |
-| `/home.html`、`/models.html`、`/docs.html` | 静态文件（已有） |
+| `= /` | 返回 `home.html`（已有），**要加上安全响应头** |
+| `/home.html`、`/models.html`、`/docs.html` | 静态文件（已有），**要加上安全响应头** |
 | `/site/` | 静态文件，**新增**。缺了它所有页面都是空白 |
 | `/brand/`、`/favicon.ico`、`/download/` | 静态文件（已有） |
 | `/api/v1/` | 转发给 sub2api（已有） |
 | `/login`、`/register`、`/dashboard`、`/keys`、`/usage`、`/profile`、`/assets/` | 转发给 sub2api（已有） |
 
+安全响应头建议放进一个共用的 snippet，三处都 include 它，以后只改一个地方：
+
 ```nginx
+# snippets/fluxgate-site-headers.conf
+add_header Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'" always;
+add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+add_header X-Content-Type-Options "nosniff" always;
+```
+
+```nginx
+location = / {
+    root /var/www/fluxgate;
+    try_files /home.html =404;
+    add_header Cache-Control "no-cache" always;
+    include snippets/fluxgate-site-headers.conf;
+}
 location ~ ^/(models|home|docs)\.html$ {
     root /var/www/fluxgate;
     add_header Cache-Control "no-cache" always;
-    add_header Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'" always;
-    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
-    add_header X-Content-Type-Options "nosniff" always;
+    include snippets/fluxgate-site-headers.conf;
 }
 location ^~ /site/ {
     root /var/www/fluxgate;
     add_header Cache-Control "public, max-age=31536000, immutable";
+    include snippets/fluxgate-site-headers.conf;
 }
 ```
 
-这三个页面和控制台同源，能读到控制台保存在浏览器里的登录令牌，所以 CSP 不能省，也不要为了加统计或客服脚本而放宽。`= /` 返回的 `home.html` 也要带同样的响应头。页面不加载用户头像，页头只显示名字的首字母。
+这三个页面和控制台同源，能读到控制台保存在浏览器里的登录令牌，所以 CSP 不能省，也不要为了加统计或客服脚本而放宽。location 里只要有自己的 `add_header`，nginx 就不再继承 server 级的响应头（例如 `X-Fluxgate-Mode`），还需要的要在 location 里再写一次。页面不加载用户头像，页头只显示名字的首字母。
 
 静态资源用 `/site/` 而不用 `/assets/`，因为 `/assets/` 属于 sub2api 控制台。
 
@@ -97,6 +111,7 @@ sub2api 控制台的 `payment_enabled` 默认是关闭的，保持关闭即可�
 ## 上线后检查
 
 - `/`、`/models.html`、`/docs.html` 返回 200，浏览器控制台没有报错。
+- `/`、各个 `.html` 和任意一个 `/site/` 文件的响应都带有 `Content-Security-Policy` 和 `X-Content-Type-Options: nosniff`。
 - 未登录时模型广场能看到价格，并和后台配置的价格核对至少一个模型。
 - 在 `/login` 登录后回到首页，右上角显示账号和余额。
 - 未登录打开 `/keys` 会跳到 `/login?redirect=/keys`，登录后回到 `/keys`。

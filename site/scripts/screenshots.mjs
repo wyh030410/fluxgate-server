@@ -72,6 +72,10 @@ async function interactions() {
   await page.getByRole('heading', { name: '模型对比' }).waitFor()
   await page.screenshot({ path: path.join(out, 'compare-desktop.png') })
 
+  // Docs: an address with a broken hash still opens the page.
+  await page.goto(`${server.origin}/docs.html#%E0`)
+  await page.getByRole('heading', { name: '零基础 API 快速入门' }).waitFor()
+
   // Docs: search and language.
   await page.goto(`${server.origin}/docs.html`)
   await page.getByRole('searchbox').fill('Claude Code')

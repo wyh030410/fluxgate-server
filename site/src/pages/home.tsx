@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Copy } from '../components/Copy.tsx'
 import { apiOrigin, consolePaths, pages, windowsClient } from '../lib/links.ts'
-import { loadPlaza, offersOf } from '../lib/plaza.ts'
+import { loadPlaza, sampleModels } from '../lib/plaza.ts'
 import { mount } from '../mount.tsx'
 import { useSite } from '../session.tsx'
 
@@ -219,7 +219,7 @@ function Developers() {
     if (!ready) return
     // Only suggestions for the sample; the page works without them.
     loadPlaza(token).then(
-      (plaza) => setModels([...new Set(offersOf(plaza).map((offer) => offer.model.name))].slice(0, 6)),
+      (plaza) => setModels(sampleModels(plaza)),
       () => undefined,
     )
   }, [ready, token])

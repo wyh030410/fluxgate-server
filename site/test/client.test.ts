@@ -74,6 +74,19 @@ test('a rejected refresh is a guest, a server failure is an error', async () => 
   await assert.rejects(loadSession(), (error) => error instanceof ApiError && error.status === 502)
 })
 
+test('a stalled renewal gives up after 30 seconds and keeps the session', async (t) => {
+  signIn()
+  const before = [...store]
+  const timeout = t.mock.method(AbortSignal, 'timeout', () => AbortSignal.abort(new DOMException('timed out', 'TimeoutError')))
+  globalThis.fetch = async (url, init = {}) => {
+    if (init.signal?.aborted) throw init.signal.reason
+    return fail(401, String(url))
+  }
+  await assert.rejects(loadSession(), (error) => error instanceof ApiError && error.status === 0)
+  assert.deepEqual(timeout.mock.calls.map((call) => call.arguments), [[30_000]])
+  assert.deepEqual([...store], before)
+})
+
 test('logout clears the session even when the server fails', async () => {
   signIn()
   store.set('theme', 'light')

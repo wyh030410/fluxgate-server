@@ -49,6 +49,17 @@ test("the pages contain no inline script or style, which their CSP blocks", () =
   }
 });
 
+test("the documentation HTML contains nothing that can run or restyle the page", () => {
+  // docs.tsx inserts these files with innerHTML.
+  const active = /<\/?script|[\s/"']on[a-z]+\s*=|javascript\s*:|<style|[\s/"']style\s*=/i;
+  for (const bad of ["<script src=x>", "<img src=x onerror=a()>", "<svg/onload = a()>", '<a href="JavaScript:a()">', "<style>", '<p style="color:red">']) {
+    assert.match(bad, active);
+  }
+  const files = readdirSync(path.join(SITE, "src/docs")).filter((name) => name.endsWith(".html"));
+  assert.ok(files.length >= 2, "no documentation files");
+  for (const name of files) assert.doesNotMatch(read("site/src/docs", name), active, name);
+});
+
 test("internal links lead to a site page, a page section, or a sub2api console route", () => {
   const routes = new Set([...read("src/sub2api/frontend/src/router/index.ts").matchAll(/^\s*path: '(\/[^']*)'/gm)].map((m) => m[1]));
   assert.ok(routes.has("/login") && routes.has("/keys"), "router paths not found");
