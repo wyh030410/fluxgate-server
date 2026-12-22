@@ -40,16 +40,19 @@
   - `pg_dump -Fc` 和 app-data 先用 gpg **公钥**加密，再写入 `/var/backups/fluxgate-sub2api`。这个目录不在容器卷里。
   - 同时生成 `.counts`（每表行数）和 MANIFEST（大小、sha256、收件人 key id）。
   - 本机保留 14 天，且至少保留最新的 3 份。只清理自己生成的文件。
-  - 服务器上只有公钥，每次备份都会检查本机没有私钥。
+  - 服务器上只有公钥，每次备份都会检查本机没有私钥：除了脚本自己的临时 keyring，还检查 root 和每个账号的 `~/.gnupg`（`private-keys-v1.d`、`secring.gpg`），发现就失败并告警（安全复核 S4）。
+  - 仓库不再带旧的测试公钥 `ops/backup-pubkey.asc`。业主公钥放进去之前，备份会失败并告警，不会用业主没有的密钥加密。
 - **异机副本在业主工作站**（这台 Windows，F:），不用 S3：
-  - 工作站每天按计划用 SSH 拉取加密文件，到 `F:\fluxgate-backups\sub2api\`（只有当前用户可读），用的是 `ops/pull-backups.sh`。
-  - 每个文件都按 MANIFEST 核对 sha256。脚本只处理加密文件和行数文件，从不读取私钥。
+  - 工作站每天按计划用 SFTP 拉取加密文件，到 `F:\fluxgate-backups\sub2api\`（只有当前用户可读），用的是 `ops/pull-backups.sh`。
+  - 拉取用**专用账号** `fluxgate-pull`：没有 sudo，只允许 internal-sftp，只在 `fluxgate-backup` 组里；工作站用它自己的一把 key（`~/.ssh/fluxgate-backup-pull`），不用运维账号和 `~/.ssh/fluxgate`（RUNBOOK §2）。
+  - 不信任服务器给的文件名（安全复核 S7）：只拉 MANIFEST 里列出、且符合固定命名格式的文件（拒绝 `/` 和 `..`）；`.counts` 也写进 MANIFEST，和密文一样核对 sha256；读不到 MANIFEST 或列表、有任何被拒或校验失败的文件，都以非零退出。负面测试 `ops/test/pull-backups-test.sh`（替身服务器，10 项）。
   - 服务器上用 `BACKUP_PULL_GROUP` 让拉取账号能读这些密文（0640），别的权限不变。
   - 工作站关机时，服务器照常保留本地副本，下次拉取会补齐。
 - **私钥**：
   - 业主用一条命令生成，放在 `F:\owner-keys\fluxgate-backup\`。这个文件夹不在任何 bot 或 worker 的目录下，也不在同步文件夹里。
   - 私钥带口令，口令只有业主知道，不写在这台机器上的任何地方。
   - 私钥文件的第二份放在业主的密码管理器或 U 盘里。
+  - gpg-agent 不缓存口令：私钥目录的 `gpg-agent.conf` 设 `default-cache-ttl 0` 和 `max-cache-ttl 0`，每次用完运行 `gpgconf --kill gpg-agent`（安全复核 S5，OWNER-GUIDE B）。否则同一 Windows 用户下的任何程序都能在口令输入后直接解密。
   - 服务器上永远只有公钥。
 - **业主要做的**：用一条命令生成备份密钥，设一个只有你知道的强口令（至少 20 个随机字符，或 6 个 diceware 单词，存在你的密码管理器里），把私钥文件另存一份到密码管理器或 U 盘，并在每季度的恢复演练时来输入口令（步骤见 [OWNER-GUIDE.md](OWNER-GUIDE.md)）。
 - **恢复演练**：
@@ -57,11 +60,12 @@
     ```sh
     gpg -d X.db.dump.gpg | bash ops/restore-drill.sh X.counts
     ```
-  - 数据恢复到同一镜像的临时容器（internal 网络，不开端口），逐表比较行数并记录耗时，容器用完即删（RUNBOOK §3）。
+  - 数据恢复到同一镜像的临时容器（internal 网络，不开端口），用 `--no-owner --no-privileges`（备份里可能有临时容器没有的角色授权，如 QA 的只读账号），逐表比较行数并记录耗时，容器用完即删（RUNBOOK §3）。
+  - 行数不一致时退出码非零（安全复核 S3；`ops/test/restore-drill-test.sh` 用合成库验证：一致为 0、不一致为 1）。
 - **QA 结果**（隔离栈，用的是**只用于测试**的密钥对，与生产无关）：
   - 备份用时 2 秒：库 545,116 B，app-data 28,054 B。
   - 恢复用时 2 秒：105 张表行数全部一致（共 395 行）。
-  - 拉取脚本测试（用本地的 ssh/scp 替身）：新文件全部按 sha256 校验通过，第二次运行没有新文件。4 个早期测试失败留下的、不在 MANIFEST 里的文件被拒收，这是预期的行为。
+  - 拉取脚本（S7 修复后，SFTP 替身服务器）：正常文件全部按 sha256 校验通过；`../` 和带 `/` 的名字、不在 MANIFEST 里的文件、被改过的 `.counts` 和密文、列表或 MANIFEST 读取失败都按预期处理（10/10）。
 - **旧 M2 材料**：F: 受限目录里那把旧的 gnupg 私钥没有口令，而且和复制到 F: 的加密备份放在同一台机器上。它应当按同一规则处理：加上口令，备份副本不和私钥放在同一处。这一步会碰到现有的受保护备份，需要业主确认，本次不动。
 
 ## 5. 监控、告警与日志
@@ -135,31 +139,33 @@ S-old 残留清理清单（恢复副本只读核对的结果）。原则是能�
   - `total_cost` 先按分组 `model_pricing` 计算，没有则用渠道 `model_pricing`，再没有则用基础价；
   - `actual_cost = total_cost × 分组倍率`。
   - 只有在基础价就是官方价、折扣用分组倍率、没有覆盖、也没有用户专属倍率时，"官方价与实收"两列才有原生意义。
-- 上线范围（业主已定）：
-  - 13 个在售模型全部按官方美元基础价，包括官方的长上下文档位；
-  - `fluxgate-anthropic` 倍率为 1；
-  - 分组和渠道都不填偏离官方价的价格。
+- 上线范围（已定，2026-12-22）：上架 **9 个模型**，都按官方美元基础价：
+  - 8 个有官方价的模型用 0.2.31 自带的官方价（含官方长上下文档位）：claude-opus-4-8、claude-opus-5-5、claude-sonnet-4-5-20250929、claude-opus-4-5-20251101、claude-opus-4-6、claude-opus-4-7、claude-haiku-4-5-20251001、claude-haiku-5-5。
+  - claude-sonnet-5 用分组同名 token 价卡，按供应商公布价：输入 2、输出 10、缓存读 0.2、5 分钟写 2.5、1 小时写 4（美元/百万 token）。来源 https://platform.claude.com/docs/en/models/sonnet-5/overview（网关 `pricing-and-groups.json`）。
+  - claude-sonnet-4-5-20250929 另加渠道区间价卡（做法一，coco 定；网关按 0.2.31 源码确认形式）：(0, 200000] 为 3 / 15 / 0.3 / 3.75 / 6，(200000, 不限] 为 6 / 22.5 / 0.6 / 7.5 / 12（输入、输出、缓存读、5 分钟写、1 小时写，美元/百万 token），基础字段同第一档。原因：0.2.31 对 Sonnet 4.5 不自动套用长档，隔离核对时超过 200k 的请求按短档计费。
+  - **Sonnet 4.5 超过 200k 不开放**（coco 定）：保持 sub2api 默认 Beta 策略，对 Sonnet 4.x 剥掉 context-1m，不加放行规则。区间价卡只作保险。
+  - 不上架：Mythos 5.2、Opus 5、Sonnet 5.5、Sonnet 4.6。N-old 恢复副本里这 4 个和 Sonnet 5 都没有任何成功计费记录（12-09 至 12-21 共 485 次计费，全部来自 Haiku 4.5、Haiku 5.5、Opus 5.5、Opus 4.6）。以后要上架，由业主在后台按完整模型名建分组 token 价卡，核对实际扣费后再加入白名单。
+  - 绝不使用零价或空价卡，不导入 new-api 的兜底价。
+  - 白名单在上游账号的 `model_mapping` 里（9 个），渠道列出同样的 9 个；不在白名单的模型返回 404。
+- 分组倍率：**由业主定**，经 coco 转达。网关文件里是占位「待业主定」且 `importable=false`，不能直接导入。隔离栈用 **0.275，只用于测试**。
 - 价格变化：
-  - Haiku 4.5 现在按官方价的 2 倍（输入）和 4 倍（输出）卖，上线后会降价；
-  - Opus 5.5 和 Haiku 5.5 现在约为官方价的 0.27 倍，上线后会涨价；
-  - 逐模型对照表见网关的 `sub2api-initial-config/pricing-and-groups.json`。
-  - 13 个模型全部上线（已定）。有官方价的模型用官方美元价、倍率 1。
-  - 5 个没有公开价的模型（Mythos 5.2、Opus 5、Sonnet 5.5、Sonnet 5、Sonnet 4.6）用今天线上的售价作为基础价、倍率 1，在价目表里标注「无官方价，沿用现价」（已定）。
-    - 它们的基础价还**没有核实**。new-api 原本没有给它们定价，请求要么被拒绝，要么按默认兜底价计费（输入和输出约每百万 token 75 美元，Sonnet 4.6 的输出是 375 美元）。
-    - 价格核实之前不导入这 5 个模型。空值绝不能变成 0 或空的价卡。
-    - 价格填好后，在 `fluxgate-anthropic` 的 `model_pricing` 里按完整模型名各加一张分组 token 价卡。分组价卡优先于渠道价卡、LiteLLM 和兜底价，但只覆盖基础档。
-  - 对照表：网关的 `sub2api-initial-config/PRICE-CHANGES.md` 和 `pricing-and-groups.json`。
+  - Haiku 4.5 现在按官方价的 2 倍（输入）和 4 倍（输出）卖，缓存按输入计费；上线后按官方价，缓存读写分开计费；
+  - Opus 5.5 和 Haiku 5.5 现在约为官方价的 0.27 倍；
+  - 逐模型对照表见网关的 `sub2api-initial-config/PRICE-CHANGES.md` 和 `pricing-and-groups.json`。
   - 价目表和切换时间一起在上线前交给业主，不阻塞本方案和隔离验收。
-- **隔离栈计费核对**（mock 上游，管理员解锁后进行）：
-  - 短上下文、超过 200k、每一种缓存维度：官方价 × 用量 = `total_cost`；`total_cost` × 倍率 = `actual_cost`；两者都要和钱包扣款以及广场显示一致。
-  - Haiku 4.5：缓存读和缓存写分别按官方价计费（旧站把它们按输入计费）。
-  - Sonnet 4.5：超过 200k 的请求按官方长上下文价计费。
-  - Opus 5.5 和 Haiku 5.5：按完整官方价计费，其中 1 小时缓存写是短缓存写的 1.6 倍。
-- **上线阻断检查（26 次调用）**：
+- **隔离栈计费核对结果**（2026-12-22，mock 上游，倍率 0.275，证据在 `F:\fluxgate-build-tmp\sub2api-fresh\reports\billing\`）：
+  - 9 个模型、流式和非流式：官方价 × 用量 = `total_cost`；`total_cost` × 0.275 = `actual_cost`；钱包扣款等于 `actual_cost` 之和；广场显示价 × 用量 = `total_cost`。
+  - Haiku 4.5 缓存读（0.1）和缓存写（5 分钟 1.25、1 小时 2）分开按官方价计费。
+  - Opus 5.5 和 Haiku 5.5 按完整官方价，1 小时写是 5 分钟写的 1.6 倍；Haiku 5.5 超过 100k 按官方长档。
+  - Sonnet 4.5 加区间卡后：C05（21 万输入含缓存）$1.05 / 实收 $0.28875，C06 $1.4025 / $0.3856875；边界 200000 输入 $0.615，200001 输入 $1.222506。`long_context_billing_applied` 即使命中长档也是 false，不能用来验收。
+  - 白名单外的 Sonnet 4.6、Mythos 5.2 返回 404，不计费。
+  - 余额为负：余额 0.60（高于 0.50 预留）时一次大请求扣 0.6875，余额到 -0.0875；下一次请求返回 403 insufficient balance（§12）。
+- **上线阻断检查（18 次调用 + 1 次长上下文）**：
   - 时机：生产新栈配置完、管理员设置完成之后，DNS/nginx 切流量之前。
   - 账号：专用测试用户，放在 `fluxgate-anthropic`，用小额余额作为花费上限。key 在切换当天创建，只通过 0600 的 qa-access 文件交给 QA。
-  - 内容：QA 对 13 个模型各做 1 次流式和 1 次非流式调用，只做这 26 次。每次记录状态码、响应里的 model、usage 记录，并核对 `total_cost`、`actual_cost` 与官方价。
-  - 26 次全部通过后才切流量。用完把 key **停用**（不删除）。
+  - 内容：QA 对 9 个模型各做 1 次流式和 1 次非流式调用，只做这 18 次。每次记录状态码、响应里的 model、usage 记录，并核对 `total_cost`、`actual_cost` 与官方价。
+  - 另发 1 次 Sonnet 4.5 超过 200k 的请求，记录真实上游是接受还是拒绝。按 coco 的决定，**预期被上游拒绝，这不算失败**；如果被接受，核对是否按区间卡长档计费，并报告。
+  - 18 次全部通过后才切流量。用完把 key **停用**（不删除）。
 
 ## 12. 余额为负与售价（已定，不再阻塞上线）
 
@@ -180,7 +186,7 @@ S-old 残留清理清单（恢复副本只读核对的结果）。原则是能�
 - 要特别注意 §4.3：在缺乏必要授权、资质、备案、许可、评估或合同安排的情况下，不得向公众或不特定对象提供 API 中转、模型调用转售或付费调用等服务。是否满足这些条件由业主判断。
 - 12-08 在 S-old 上的那次接受是否属于业主本人，正在问业主。
 
-## 14. 管理后台配置（全部等业主接受承诺后再做）
+## 14. 管理后台配置（业主已在隔离栈接受承诺；隔离栈已按此配置，2026-12-22）
 
 | # | 设置或操作 | 值 |
 | --- | --- | --- |
@@ -189,9 +195,9 @@ S-old 残留清理清单（恢复副本只读核对的结果）。原则是能�
 | 3 | `channel_monitor_hide_user_ranking` | true |
 | 4 | `payment_enabled` | 保持 false（默认） |
 | 5 | `subscription_enabled` | **改为 false**（默认是开启的，会留下一个点了没用的"续费"按钮） |
-| 6 | 分组 | `fluxgate-anthropic`，anthropic，倍率 1，`claude_code_only=false`，不设用户专属倍率 |
+| 6 | 分组 | `fluxgate-anthropic`，anthropic，倍率**由业主定**（隔离栈 0.275 只用于测试），`claude_code_only=false`，长上下文计价开启，Sonnet 5 同名价卡（§11），不设用户专属倍率。业主建的分组「内测」保持原样，用途待业主说明 |
 | 7 | 上游账号 | 业主录入，挂到这个分组，并限定模型 |
-| 8 | 渠道和价卡 | 渠道关联这个分组，8 个模型用官方基础价和长上下文档位，不加覆盖；5 个没有官方价的模型等价格核实后，在分组 `model_pricing` 里加价卡（§11） |
+| 8 | 渠道和价卡 | 渠道 `fluxgate-anthropic-standard` 关联这个分组，列出 9 个模型；只有 Sonnet 4.5 一张区间价卡（§11），其余用官方基础价，不加覆盖 |
 | 9 | `model_plaza_enabled` / `model_plaza_require_auth` | true / false |
 | 10 | Google 登录 | 回调 `https://fluxgate.tech/api/v1/auth/oauth/google/callback`（可选） |
 | 11 | 站名和 logo | `Fluxgate`，`https://fluxgate.tech/brand/logo.svg?v=2` |
@@ -204,13 +210,14 @@ S-old 残留清理清单（恢复副本只读核对的结果）。原则是能�
 
 ## 15. 官网与操练场
 
-- 官网（PR #46）和操练场（PR #48）都已通过安全复核并合入 main。生产和隔离栈都从 **main 560ff4b** 构建（Node 24，21/21 测试通过），产物上传到 `/var/www/fluxgate/`。web 还有一个上线前的后续 PR，合入后改用它在 main 上的提交，重新构建并重跑下面的检查。
+- 官网（PR #46）、操练场（PR #48）和 web 的后续 PR #49 都已合入 main。生产和隔离栈都从 **main 2dc396c** 构建（Node 24，typecheck 通过，23/23 测试通过，17 个文件），产物上传到 `/var/www/fluxgate/`。#49 只改了 CI、测试、操练场的一句提示和 key 请求的 no-store，部署说明和 nginx 要求不变。
+- 2dc396c 在隔离 QA 前端（18091）复验：`curl -sI` 显示 `/`、各页面和 `/site/` 都带 CSP 和 nosniff；headless Chrome 的 CSP 违规和控制台错误都是 0。
 - 安全响应头（安全复核 B1）：
   - CSP、Referrer-Policy 和 nosniff 放在共用 snippet `nginx/fluxgate-site-headers.conf` 里；
   - `= /`、各页面（home、models、docs、playground）和 `/site/` 都 include 它，`= /` 还要另写一次 `X-Fluxgate-Mode`；
   - deploy-check 会静态检查所有返回 HTML 的 location，也检查路由表里每个页面的响应头。
 - **B1 修好并验证之前，`/` 不得切到新站。**
-- 隔离验证结果（main 560ff4b 的构建）：
+- 早先的隔离验证结果（main 560ff4b 的构建）：
   - 本分支的生产 nginx 文件（`fluxgate-sub2api.conf` 和 `pool.hardened.conf`）在真实 nginx 上运行，前面是 0.2.31 的隔离栈，用自签证书。切换路由表 172 个 URL 全部通过。
   - `curl -sI` 检查：`/`、`/home.html`、`/models.html`、`/docs.html`、`/playground.html` 和 `/site/` 资源都带完整 CSP 和 nosniff；`/` 带 `X-Fluxgate-Mode: sub2api`；`/api/v1/keys` 带 `Cache-Control: no-store`；http 返回 301。
   - QA 前端 18091 使用同样的 snippet。headless Chrome 检查：CSP 违规 0、页面错误 0，也没有外部请求。控制台里唯一的报错是模型广场返回 404，因为广场还没开启。
@@ -228,6 +235,10 @@ S-old 残留清理清单（恢复副本只读核对的结果）。原则是能�
 - 保留：同一域名下的 `/api/v1` 和 `/v1`、静态的 `/download/` 和 `/downloads/`、分组 `fluxgate-anthropic`。
 - 隐藏语音输入：sub2api 没有 `/v1/audio/transcriptions`。
 - 新客户端在切换当天发布。官网需要安装包的版本号、下载地址、大小和 SHA256，写进 `site/src/lib/links.ts`，然后重新构建。
+- 下载（desktop PR #37，coco 确认）：`/download/` 和 `/downloads/fluxgate-agent/` 是主机目录 `/var/www/fluxgate/download/`、`/var/www/fluxgate/downloads/fluxgate-agent/` 里的普通静态文件（`try_files $uri =404`），缺文件返回 404，绝不返回官网页面；`latest.json` 如果发布，是 `application/json`、`Cache-Control: no-cache`。
+  - **改动**：coco 原先要求「`/download/latest.json` 返回 JSON」。桌面核对后更正：已知的已安装客户端（0.6.3 r1–r3、0.6.4、0.6.5 候选）都没有更新源，不读 `latest.json`，用户在切换当天从官网手动下载新安装包。所以现在的断言是「返回 JSON（已发布时）或 404，绝不返回官网 HTML」。是否开启自动更新由 coco 决定，开启后才发布 `latest.json`。新安装包、`SHA256SUMS.txt` 和 `latest.json` 提前放在主机上的暂存目录，切换当天一次移动发布，用 `tools/deploy-check/download-check.sh` 检查（RUNBOOK §10）。deploy-check 用真实 nginx 和样例文件断言这些行为。
+- 旧客户端的 `POST /api/v1/desktop/token` 返回 401 和 `{"error":"unauthorized"}`（精确匹配，不影响其他路由）：旧客户端收到 401 会清掉会话、不再重试；收到 404 或 503 会每 60 秒重试。**这是临时规则，切换日 + 30 天后删除**（nginx 文件里有同样的注释）。
+- 时区：应用容器 `TZ=Asia/Shanghai`，sub2api 启动时把它读成自己的时区（日志显示 `Timezone initialized: Asia/Shanghai`），用量和限额里的"今天"按上海时间算，和桌面客户端一致。PostgreSQL 保持 UTC，时间都存成 timestamptz。deploy-check 断言应用的 TZ。
 
 ## 17. 上线底线
 
@@ -237,11 +248,11 @@ S-old 残留清理清单（恢复副本只读核对的结果）。原则是能�
 | --- | --- | --- | --- | --- |
 | 1 | 只开放 443 和 80（80 只做跳转），SSH 限制来源，PG、Redis、sub2api 只在本机 | compose 只发布 127.0.0.1:18090 | 外部 `nmap -Pn -p- <IP>`；主机 `ss -lntp`；导出安全组规则 | 切换前 |
 | 2 | 强制 HTTPS | 现有 80 server 返回 301 | `curl -sI http://fluxgate.tech/` 返回 301；`openssl s_client -connect fluxgate.tech:443 -servername fluxgate.tech` 证书有效 | 切换前 |
-| 3 | 管理端只对 allow-list 开放 | 公网主机上 `/api/v1/admin/` 返回 404；管理员通过 SSH 隧道或带 allow-list 的管理域名访问 | 非 allow-list 来源请求返回 404 或 403；`/api/v1/auth/login` 正常 | QA 18091 返回 404；切换前再验 |
+| 3 | 管理端不对公网开放 | 公网主机上 `/api/v1/admin/` 返回 404；管理域名 `sub2api.fluxgate.tech` 在 nginx 的 443 server 里一律 `return 403;`，管理员只走 SSH 隧道（安全复核 S1） | 外部访问管理域名任意路径返回 403；`/api/v1/auth/login` 正常；deploy-check 断言 `return 403;` | 隔离真实 nginx 上 172 个网址通过（管理域名全部 403）；切换前再验 |
 | 4 | 没有默认密钥，setup 关闭，注册默认关闭 | gen-env 生成 32 字节随机值；setup 安装后不再注册 | 6 个密钥都是 64 hex 且互不相同；弱口令返回 401；`/setup/install` 返回 404；注册返回 403 | QA 通过 |
 | 5 | 密钥只在 0600 的 env 文件里 | `.env` 0600 root | `stat`；gitleaks 0；三个镜像的 `docker history` 都干净；Redis 密码不在进程参数里 | QA 通过 |
 | 6 | 数据库角色不是超级用户，外部访问 5432 被拒 | initdb 创建 `sub2api` 角色 | `rolsuper=f`；主机上没有 5432 和 6379 | QA 通过 |
-| 7 | 日志里没有密钥 | `fg_noquery` 日志格式 | 在 header、query、body、cookie 里放 canary，nginx、docker 和 app 日志 grep 都是 0 | QA 通过 |
+| 7 | 日志里没有密钥 | `fg_noquery` 日志格式，每个 server（包括 80 端口）都有自己的 `access_log ... fg_noquery`（安全复核 S2，deploy-check 逐个 server 断言） | 在 header、query、body、cookie 里放 canary，nginx、docker 和 app 日志 grep 都是 0；生产 nginx 再做一次 canary | QA 通过；切换前再验 |
 | 8 | 每天加密备份，私钥不在服务器上，恢复有记录 | §4：服务器只有公钥，工作站拉取密文，私钥带口令放在 `F:\owner-keys\`，第二份在密码管理器或 U 盘，每季度真私钥演练 | 备份和恢复演练（耗时、行数和比较结果）；工作站拉取日志；业主生成密钥 | **通过，附已知风险**：私钥和异机副本在同一台工作站，靠只有业主知道的口令来隔开 |
 | 9 | 支付回调验签且幂等，只有管理员能改余额 | 支付不开启（`payment_enabled=false`，回调没有可处理的订单）；加余额只走管理员路由 | 普通用户调管理员加余额接口返回 401 或 403（等管理员解锁后测）；保持支付关闭 | 部分 |
 | 10 | 镜像固定 | tag@digest | `docker compose config` 能看到 digest；deploy-check 会断言 | QA 通过 |
@@ -253,7 +264,13 @@ S-old 残留清理清单（恢复副本只读核对的结果）。原则是能�
 - HSTS 和控制台 CSP 收紧；
 - 日志保留期；
 - 依赖漏洞扫描；
-- 每个运维人员一把 SSH key。
+- 每个运维人员一把 SSH key；
+- 安全复核 PR #50 的改进项（不阻塞，2026-12-22）：
+  - CSP 断言按整行比较，并覆盖 alias；
+  - 封掉 0.2.31 新增的 `/files` 路径；
+  - 清除客户端自带的 `CF-Connecting-IP` 头；
+  - 注册已开启：邮箱验证或验证码作为业主可选项列出，不自行开启；
+  - `gen-env.sh` 加邮件参数。
 
 ## 18. 发布顺序与时序
 
@@ -262,10 +279,10 @@ S-old 残留清理清单（恢复副本只读核对的结果）。原则是能�
 | 0 | 业主生成备份密钥并交出公钥（OWNER-GUIDE）；合并本 PR；在生产机部署新栈（RUNBOOK §1）；首次备份；设置工作站的定时拉取 | 业主同意 |
 | 1 | 业主在新后台接受合规承诺，完成 §14 的配置 | 业主本人 |
 | 2 | 跑余额测试和计费核对（隔离栈），以及 §17 的切换前检查 | 1 |
-| 3 | **26 次真实上游调用检查**（§11），全部通过 | 1、2 |
-| 4 | 官网和操练场：从 main 构建并上传（web 的后续 PR 合入后用它的提交） | B1 已在真实 nginx 上验证 |
+| 3 | **18 次真实上游调用检查**（§11），全部通过；另发 1 次 Sonnet 4.5 超过 200k 的请求，记录上游接受还是拒绝（预期拒绝，不算失败）；再经 nginx 在 `https://fluxgate.tech/v1` 上做 1 次长的流式回复，用 `curl -N` 记录首字节时间和总时间，各块陆续到达、不是最后一次性到达才算通过（mock 只回 "ok"，隔离栈没法验证；RUNBOOK §7）；还要用 claude-sonnet-5 在 `/v1/chat/completions` 上做 1 次非流式和 1 次长的流式请求：响应是 Chat Completions 格式（choices、message 或 delta、finish_reason、usage，SSE 以 `data: [DONE]` 结束），经 nginx 逐块到达（`curl -N` 记录首字节和总时间），计费和 `/v1/messages` 用同一张 Sonnet 5 价卡。操练场依赖这个接口，**不通过就不能上线** | 1、2 |
+| 4 | 官网和操练场：从 main 2dc396c 构建并上传 | B1 已在真实 nginx 上验证 |
 | 5 | 网关配置（nginx 站点文件和 snippet，`nginx -t`） | 4 |
-| 6 | 发布桌面新版本，并更新官网的下载信息 | 和步骤 4 同时上线 |
+| 6 | 发布桌面新版本，并更新官网的下载信息；文件放好后检查安装包和 `SHA256SUMS.txt` 都返回 200，哈希一致（RUNBOOK §7） | 和步骤 4 同时上线 |
 | 7 | DNS/nginx 切流量 | 3 通过；**阶段 4，等通知** |
 | 8 | 停止 new-api 和 S-old，保留 30 天，之后按 §8 停用；清理另行确认 | 业主确认 |
 
@@ -276,7 +293,7 @@ S-old 残留清理清单（恢复副本只读核对的结果）。原则是能�
 | 事项 | 决定 |
 | --- | --- |
 | 余额为负 | 接受上游语义，不打补丁；用预留额和并发上限降低概率，小额负数由管理员处理（§12） |
-| 售价 | 有官方价的用官方价、倍率 1；5 个没有官方价的用现价、倍率 1，并标注；13 个模型全部上线；价目表和切换时间一起在上线前交给业主（§11） |
+| 售价 | 9 个模型按官方美元价上架（Sonnet 5 按公布价的分组价卡，Sonnet 4.5 加区间卡）；Mythos 5.2、Opus 5、Sonnet 5.5、Sonnet 4.6 不上架；Sonnet 4.5 超过 200k 不开放；价目表和切换时间一起在上线前交给业主（§11） |
 | 注册 | 开启，和现网一样；新用户余额为 0 |
 | 告警 | 发到 release bot 的 Orca webhook，由协调人转发（§5） |
 | 备份异机副本和私钥 | 都放在业主工作站 F:；私钥带口令，第二份在密码管理器或 U 盘；每季度演练（§4）；第 8 项为通过，附已知风险 |
@@ -290,7 +307,9 @@ S-old 残留清理清单（恢复副本只读核对的结果）。原则是能�
 | 事项 | 选项 |
 | --- | --- |
 | 老用户导入 | a 不导入（默认）；b 只导入有邮箱的账号；c 再加上业主批准的余额 |
-| 合规承诺 | 业主本人在后台接受（步骤见 OWNER-GUIDE.md）；12-08 的那次是否属于业主本人 |
+| 分组倍率 | 业主定，经 coco 转达（隔离栈 0.275 只用于测试） |
+| 合规承诺 | 隔离栈已由业主本人接受（2026-12-22，v2026.06.10）；生产新栈切换时再接受一次；12-08 的那次是否属于业主本人 |
+| 分组「内测」 | 业主在隔离栈建的，原样保留；用途待业主说明 |
 | 切换时间 | 业主定；价目表和切换时间一起交给业主 |
 
 ## 20. deploy/sub2api-cutover 目录

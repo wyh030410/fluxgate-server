@@ -34,7 +34,9 @@ GET	/api/token/	404	sub2api	not_found	new-api admin API retired
 GET	/api/oauth/state	404	sub2api	not_found	new-api OAuth state retired
 GET	/api/pricing	503	sub2api	pending_contract	PENDING public pricing contract
 GET	/api/status	503	sub2api	pending_contract	PENDING public status contract
-POST	/api/v1/desktop/token	503	sub2api	pending_contract	PENDING desktop contract
+POST	/api/v1/desktop/token	401	sub2api	unauthorized	old desktop client: 401 clears its session, no 60 s retries (desktop PR #37)
+GET	/api/v1/desktop/other	503	sub2api	pending_contract	the rest of /api/v1/desktop/ stays PENDING (token is exact-match only)
+GET	/download/latest.json	404	-	-	missing download file is 404, never the SPA (desktop PR #37)
 POST	/api/user/epay/notify	503	sub2api	retry	payment callback: retryable, never 404
 POST	/api/subscription/epay/notify	503	sub2api	retry	payment callback
 POST	/api/stripe/webhook	503	sub2api	retry	payment callback

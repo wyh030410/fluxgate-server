@@ -22,7 +22,12 @@
 
 ### 生产新栈（切换时）
 
-- 网址：`https://<切换时填写的管理地址>/login`。公网主机 fluxgate.tech 上的管理接口是关闭的，所以这里要用 allow-list 里的管理域名，或者通过 SSH 隧道访问 `127.0.0.1:18090`。
+- 管理后台不对公网开放：管理域名 `sub2api.fluxgate.tech` 在 nginx 里一律返回 403（`return 403;`），从外面访问任何路径都只会得到 403；公网主机 fluxgate.tech 上的管理接口也是关闭的（404）。
+- 只能通过 SSH 隧道访问。在 Git Bash 里运行下面的命令，保持窗口开着，然后在本机浏览器打开 `http://127.0.0.1:18090/login`：
+  ```sh
+  ssh -N -L 18090:127.0.0.1:18090 fluxgate
+  ```
+  用完后在这个窗口按 Ctrl+C 关闭隧道。
 - 账号：服务器上 `/opt/fluxgate-sub2api/.env` 里的 `ADMIN_EMAIL` 和 `ADMIN_PASSWORD` 两行，只有 root 可读。请通过 SSH 查看，不要复制到别处。
 - 之后按上面第 3 到第 6 步操作。
 
@@ -30,13 +35,19 @@
 
 一句话：用一条命令生成备份密钥，设一个只有你知道的强口令（至少 20 个随机字符，或 6 个 diceware 单词，存在你的密码管理器里），把私钥文件另存一份到密码管理器或 U 盘，并在每季度的恢复演练时来输入口令。
 
-1. 打开 Git Bash，运行下面的命令。gpg 会两次提示输入口令，请输入你新生成的口令：
+1. 打开 Git Bash，先运行下面的命令，让 gpg-agent 不缓存口令（安全复核 S5）。否则口令输入一次后会留在 gpg-agent 里，这台机器上以同一 Windows 用户运行的任何程序都能在之后直接解密，不再需要口令：
    ```sh
    mkdir -p /f/owner-keys/fluxgate-backup/gnupg && chmod 700 /f/owner-keys/fluxgate-backup/gnupg
+   printf 'default-cache-ttl 0\nmax-cache-ttl 0\n' > /f/owner-keys/fluxgate-backup/gnupg/gpg-agent.conf
+   gpgconf --homedir /f/owner-keys/fluxgate-backup/gnupg --kill gpg-agent
+   ```
+   然后生成密钥。gpg 会两次提示输入口令，请输入你新生成的口令：
+   ```sh
    gpg --homedir /f/owner-keys/fluxgate-backup/gnupg --pinentry-mode loopback --quick-generate-key "Fluxgate sub2api backup" rsa4096 encrypt never
    ```
    - `F:\owner-keys\` 不在任何 bot 或 worker 的目录下（例如 `F:\fluxgate-*`、`F:\OrcaBots`），也不在同步文件夹里。不要把它移到这些地方。
    - 口令不要写进任何文件、环境变量或聊天，也不要告诉任何 bot 或 worker。这台机器上的所有 bot 都以同一个 Windows 用户运行，文件夹权限挡不住它们。
+   - 检查缓存确实关闭：`cat /f/owner-keys/fluxgate-backup/gnupg/gpg-agent.conf` 应显示上面两行。
 2. 导出公钥，交给我们。公钥不是秘密：
    ```sh
    mkdir -p /f/fluxgate-build-tmp/sub2api-fresh/owner-pubkey
@@ -46,8 +57,10 @@
 3. 把私钥另存一份（导出的文件仍受口令保护），存进密码管理器作为附件，或者存到 U 盘。下面以 U 盘盘符 E: 为例：
    ```sh
    gpg --homedir /f/owner-keys/fluxgate-backup/gnupg --pinentry-mode loopback --armor --export-secret-keys "Fluxgate sub2api backup" > /e/fluxgate-backup-secret.asc
+   gpgconf --homedir /f/owner-keys/fluxgate-backup/gnupg --kill gpg-agent
    ```
+   - 每次用完私钥（生成、导出、演练解密）都运行最后这条 `gpgconf ... --kill gpg-agent`，让 gpg-agent 退出，内存里不留任何东西。
    - 建议（不强制）：平时只把私钥放在密码管理器或 U 盘里，演练时才拿出来。
-4. 每季度的恢复演练由我们安排，你在场输入口令，步骤见 RUNBOOK §3。
+4. 每季度的恢复演练由我们安排，你在场输入口令，步骤见 RUNBOOK §3。演练开始前我们会确认 `gpg-agent.conf` 仍是上面两行，结束后运行 `--kill gpg-agent`。
 
 在你完成之前，隔离栈继续使用它自己的测试密钥对。那对密钥只用于测试，和生产无关。

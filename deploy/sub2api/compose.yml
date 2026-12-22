@@ -59,7 +59,10 @@ services:
       - SECURITY_URL_ALLOWLIST_UPSTREAM_HOSTS=${UPSTREAM_HOSTS:?}
       - SECURITY_URL_ALLOWLIST_ALLOW_PRIVATE_HOSTS=false
       - SECURITY_URL_ALLOWLIST_ALLOW_INSECURE_HTTP=false
-      - TZ=UTC
+      # Container clock and the app timezone (sub2api reads TZ into its "timezone" setting):
+      # "today" in usage and limits is the Shanghai day, as the desktop client expects.
+      # PostgreSQL stays UTC; timestamps are stored as timestamptz either way (PLAN section 1).
+      - TZ=Asia/Shanghai
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }

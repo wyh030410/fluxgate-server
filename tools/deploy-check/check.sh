@@ -43,6 +43,9 @@ printf '%s\n' "$nsr" | grep '^ *image: ' | grep -vqE '@sha256:[0-9a-f]{64}$' && 
 [ "$(printf '%s\n' "$nsr" | grep -c 'published:')" = 1 ] && printf '%s\n' "$nsr" | grep -q 'host_ip: 127.0.0.1' && printf '%s\n' "$nsr" | grep -q 'published: "18090"' \
   || { echo "fresh compose: exactly one published port, 127.0.0.1:18090 (floor 1, 6)" >&2; exit 1; }
 printf '%s\n' "$nsr" | grep -q 'SECURITY_URL_ALLOWLIST_ENABLED: "true"' || { echo "fresh compose: URL allowlist not on" >&2; exit 1; }
+# The app runs on Shanghai time (container TZ, read by sub2api as its timezone; desktop PR #37).
+tzapp=$(printf '%s\n' "$nsr" | awk '/^services:/{s=1; next} s && /^  [a-z]/{svc=$1} s && svc=="sub2api:" && /^ +TZ: /{print $2}')
+[ "$tzapp" = Asia/Shanghai ] || { echo "fresh compose: sub2api TZ must be Asia/Shanghai (got '${tzapp:-none}')" >&2; exit 1; }
 [ "$(printf '%s\n' "$nsr" | awk '/^[a-z]/{f=($0=="services:")} f' | grep -c 'max-size: 20m')" = 3 ] || { echo "fresh compose: every service needs capped logs" >&2; exit 1; }
 
 echo "== nginx -t ($NGINX_IMAGE)"
@@ -77,7 +80,35 @@ echo "$fmt" | grep -Eq '\$(request|args|query_string|request_uri|http_referer)([
 for f in "$CUT/nginx/fluxgate-sub2api.conf" "$CUT/nginx/fluxgate-maintenance.conf" "$CUT/nginx/pool.hardened.conf" "$CUT/nginx/pool.maintenance.conf"; do
   grep -Eq '^[[:space:]]*access_log[^;]*fg_noquery' "$f" || bad "$f: access_log without fg_noquery"
   grep -E '^[[:space:]]*access_log' "$f" | grep -vqE 'fg_noquery|off;' && bad "$f: an access_log not using fg_noquery"
+  # security S2: every server block, port 80 included, has its own fg_noquery access_log
+  # (without one, nginx logs ?key= in the default format). pool.live.conf is the verbatim
+  # pre-cutover copy kept for rollback and is not installed after the cutover.
+  awk -v F="$f" '
+    /^[[:space:]]*#/ { next }
+    /^server[[:space:]]*\{/ { ins=1; d=0; start=NR; hl=0 }
+    ins { o=gsub(/\{/, "{"); c=gsub(/\}/, "}"); d+=o-c
+          if ($0 ~ /^[[:space:]]*access_log[^;]*fg_noquery/) hl=1
+          if (d==0) { if (!hl) { printf "%s:%d: server block without access_log ... fg_noquery\n", F, start; bad=1 } ins=0 } }
+    END { exit bad }' "$f" >&2 || bad "$f: a server block logs without fg_noquery (S2)"
 done
+# Exactly one nosniff on proxied responses: a location that adds its own nosniff in front of
+# sub2api (which sends one too) must hide the upstream header (web test 2026-12-22).
+for f in "$CUT/nginx/fluxgate-sub2api.conf" "$ROOT/deploy/sub2api/qa/front-server.inc"; do
+  awk -v F="$f" '
+    /^[[:space:]]*#/ { next }
+    /location[^{]*\{/ { inl=1; d=0; add=0; hide=0; prox=0; start=NR }
+    inl { o=gsub(/\{/, "{"); c=gsub(/\}/, "}"); d+=o-c
+          if ($0 ~ /add_header X-Content-Type-Options/) add=1
+          if ($0 ~ /proxy_hide_header X-Content-Type-Options/) hide=1
+          if ($0 ~ /proxy_pass|fluxgate-sub2api-proxy/) prox=1
+          if (d<=0) { if (add && prox && !hide) { printf "%s:%d: proxied location adds nosniff without proxy_hide_header\n", F, start; bad=1 } inl=0 } }
+    END { exit bad }' "$f" >&2 || bad "$f: duplicate nosniff on a proxied location"
+done
+# security S1: the admin hostname is closed to the internet: a server-level "return 403;" in
+# the 443 server (it runs before every location), or the owner allow-list snippet.
+awk '/^[[:space:]]*#/ {next} /listen 443/ {s=1} s && /^    (return 403;|include snippets\/fluxgate-admin-allow\.conf;)/ {ok=1} END {exit !ok}' "$CUT/nginx/pool.hardened.conf" \
+  || bad "pool.hardened: admin hostname must be closed (server-level return 403; or the allow-list include) (S1)"
+grep -Eq '^[^#]*allow all' "$CUT/nginx/pool.hardened.conf" && bad "pool.hardened: allow all on the admin hostname (S1)"
 # Rate limits on login and admin on both hosts.
 for f in "$CUT/nginx/fluxgate-sub2api.conf" "$CUT/nginx/pool.hardened.conf"; do
   grep -Eq 'limit_req zone=fg_auth' "$f" || bad "$f: no limit_req on auth"
@@ -235,7 +266,7 @@ for site in fluxgate-sub2api.conf fluxgate-maintenance.conf; do
   done
 done
 echo "-- pool.hardened.conf with the operator allow-list enabled"
-sed 's|# include snippets/fluxgate-admin-allow.conf;|include snippets/fluxgate-admin-allow.conf;|' "$CUT/nginx/pool.hardened.conf" > "$WORK/pool.allow.conf"
+sed 's|^\(    \)return 403;|\1include snippets/fluxgate-admin-allow.conf;|' "$CUT/nginx/pool.hardened.conf" > "$WORK/pool.allow.conf"
 grep -q '^ *include snippets/fluxgate-admin-allow.conf;' "$WORK/pool.allow.conf" || { echo "allow-list include not found in pool.hardened.conf" >&2; exit 1; }
 docker run --rm \
   -v "$CUT/nginx/fluxgate-limits.conf:/etc/nginx/conf.d/00-fluxgate-limits.conf:ro" \
@@ -249,5 +280,26 @@ docker run --rm \
   -v "$CUT/nginx/fluxgate-admin-allow.conf.example:/etc/nginx/snippets/fluxgate-admin-allow.conf:ro" \
   -v "$le2:/etc/letsencrypt:ro" \
   "$NGINX_IMAGE" nginx -t -q
+
+echo "== downloads: static files, never the SPA (desktop PR #37), on real nginx with a fixture"
+grep -Eq '^location = /download/latest\.json|^    location = /download/latest\.json' "$CUT/nginx/fluxgate-static.conf" || { echo "fluxgate-static: no exact location for /download/latest.json" >&2; exit 1; }
+[ "$(grep -c 'try_files \$uri =404;' "$CUT/nginx/fluxgate-static.conf")" -ge 6 ] || { echo "fluxgate-static: download locations must use try_files \$uri =404" >&2; exit 1; }
+DL="$WORK/dl"; mkdir -p "$DL/www/download" "$DL/www/downloads/fluxgate-agent" "$DL/conf"
+printf '{"version":"0.0.0-fixture"}\n' > "$DL/www/download/latest.json"
+printf 'fixture installer\n' > "$DL/www/download/Fluxgate-Setup-fixture-x64.exe"
+(cd "$DL/www/download" && sha256sum Fluxgate-Setup-fixture-x64.exe > SHA256SUMS.txt)
+chmod -R a+rX "$DL"
+printf 'server {\n    listen 8080;\n    server_name _;\n    include snippets/fluxgate-static.conf;\n    location / { default_type text/html; return 200 "<html>spa</html>"; }\n}\n' > "$DL/conf/dl.conf"
+dlc=$(docker run -d -p 127.0.0.1::8080 -v "$DL/conf:/etc/nginx/conf.d:ro" -v "$DL/www:/var/www/fluxgate:ro" \
+  -v "$CUT/nginx/fluxgate-static.conf:/etc/nginx/snippets/fluxgate-static.conf:ro" \
+  -v "$CUT/nginx/fluxgate-site-headers.conf:/etc/nginx/snippets/fluxgate-site-headers.conf:ro" "$NGINX_IMAGE")
+sleep 2; dlport=$(docker port "$dlc" 8080/tcp | head -1 | sed 's/.*://')
+dlrc=0; sh "$ROOT/tools/deploy-check/download-check.sh" "http://127.0.0.1:$dlport" || dlrc=1
+rm "$DL/www/download/latest.json"
+sh "$ROOT/tools/deploy-check/download-check.sh" "http://127.0.0.1:$dlport" >/dev/null 2>&1 || { echo "download-check must accept an unpublished latest.json (404)" >&2; dlrc=1; }
+printf '<html>not json</html>\n' > "$DL/www/download/latest.json"
+sh "$ROOT/tools/deploy-check/download-check.sh" "http://127.0.0.1:$dlport" >/dev/null 2>&1 && { echo "download-check passed with a non-JSON latest.json (negative case)" >&2; dlrc=1; }
+docker rm -f "$dlc" >/dev/null
+[ "$dlrc" = 0 ] || { echo "download checks failed" >&2; exit 1; }
 
 echo "deploy config OK"

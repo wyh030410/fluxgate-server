@@ -5,7 +5,7 @@
 #   sub2api-<UTC>-<label>.db.dump.gpg    pg_dump -Fc of database sub2api
 #   sub2api-<UTC>-<label>.appdata.tgz.gpg  the app-data volume (config.yaml, pricing file)
 #   sub2api-<UTC>-<label>.counts        row count per table (no content), for restore-drill.sh
-#   MANIFEST                               one line per file: time, size, sha256, key id
+#   MANIFEST                               one line per file: time, size, sha256, key id (none for .counts)
 # Plaintext never touches the disk: pg_dump and tar stream through gpg, encrypted to
 # the public key BACKUP_GPG_FPR only. This host has no private key (checked each run).
 # Retention: files of this script older than BACKUP_KEEP_DAYS are removed, but the
@@ -38,6 +38,15 @@ gh=$(mktemp -d); trap 'rm -rf "$gh"' EXIT
 gpg --homedir "$gh" --batch -q --import "$pub" 2>/dev/null || fail "cannot import $pub"
 gpg --homedir "$gh" --batch --with-colons --list-keys "$fpr" 2>/dev/null | grep -q "^fpr:::::::::$fpr:" || fail "BACKUP_GPG_FPR does not match $pub"
 [ -z "$(gpg --homedir "$gh" --batch --list-secret-keys 2>/dev/null)" ] || fail "a private key is present"
+# no private key anywhere on this host (security S4): root's and every account's GnuPG home.
+# File checks only (GnuPG 2.1+ keeps secret keys in private-keys-v1.d, 1.x in secring.gpg),
+# so no other keyring is opened or modified.
+for home in $( { echo /root; getent passwd | cut -d: -f6; ls -d /home/* 2>/dev/null; } | sort -u); do
+  g=$home/.gnupg; [ -d "$g" ] || continue
+  if [ -n "$(ls -A "$g/private-keys-v1.d" 2>/dev/null)" ] || [ -s "$g/secring.gpg" ]; then
+    fail "a private key is present in $g (backups must only be decryptable on the owner's workstation)"
+  fi
+done
 enc() { gpg --homedir "$gh" --batch --yes --trust-model always --compress-algo none -e -r "$fpr" -o "$1"; }
 ts=$(date -u +%Y%m%dT%H%M%SZ); base="$dir/sub2api-$ts-$label"
 # 1. database (custom format, consistent snapshot, low priority)
@@ -58,6 +67,8 @@ for f in "$base.db.dump.gpg" "$base.appdata.tgz.gpg"; do
   [ -n "$kid" ] || fail "no public-key encryption header in $(basename "$f")"
   printf '%s %s size=%s sha256=%s keyid=%s\n' "$ts" "$(basename "$f")" "$(stat -c %s "$f")" "$(sha256sum "$f" | cut -d' ' -f1)" "$kid" >> "$dir/MANIFEST"
 done
+# the row counts are listed too, so the workstation pull can verify them (security S7)
+printf '%s %s size=%s sha256=%s keyid=none\n' "$ts" "$(basename "$base.counts")" "$(stat -c %s "$base.counts")" "$(sha256sum "$base.counts" | cut -d' ' -f1)" >> "$dir/MANIFEST"
 chmod 0600 "$base".* "$dir/MANIFEST"
 if [ -n "$pullgrp" ]; then chgrp "$pullgrp" "$base".* "$dir/MANIFEST" && chmod 0640 "$base".* "$dir/MANIFEST" || fail "chgrp $pullgrp failed"; fi
 # 4. retention: only this script's files, never the newest 3 database backups
