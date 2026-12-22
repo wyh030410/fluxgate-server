@@ -6,7 +6,10 @@ interface ErrorBody {
 
 /** An error the API reported. Only its message is kept, never the request or the rest of the body. */
 export class ChatError extends Error {
-  /** The account has no money left, so sending again cannot work. */
+  /**
+   * The balance does not cover the request. sub2api gives the same answer when the money is
+   * only reserved by the account's other running requests, so this may pass by itself.
+   */
   readonly noBalance: boolean
 
   constructor(body: ErrorBody | null, fallback: string) {
@@ -45,6 +48,9 @@ export function takeEvents(buffer: string): { events: string[]; rest: string } {
   return { events: lines.filter((line) => /^(?:data:|\{)/.test(line)).map((line) => line.replace(/^data:/, '').trim()), rest }
 }
 
+/** The longest line accepted, in characters. A line that never ends would fill the memory. */
+const MAX_LINE = 1024 * 1024
+
 export type ChatEnd = 'done' | 'length' | 'interrupted'
 
 /**
@@ -70,21 +76,29 @@ export async function streamChat(
   let end: ChatEnd = 'interrupted'
   for (;;) {
     const { done, value } = await reader.read()
-    const { events, rest } = takeEvents(done ? `${buffer}\n` : buffer + value)
+    buffer += done ? '\n' : value
+    if (buffer.length > MAX_LINE && !buffer.includes('\n')) {
+      reader.cancel().catch(() => undefined)
+      throw new ChatError(null, '回复数据异常')
+    }
+    // Only split when a line has ended: splitting the whole buffer for every chunk is slow.
+    if (!done && !value.includes('\n')) continue
+    const { events, rest } = takeEvents(buffer)
     buffer = rest
     for (const event of events) {
       if (event === '[DONE]') {
         if (end === 'interrupted') end = 'done'
         continue
       }
-      let chunk: ErrorBody & {
-        choices?: { delta?: { content?: string | null }; finish_reason?: string | null }[]
-      }
+      let chunk:
+        | (ErrorBody & { choices?: { delta?: { content?: string | null }; finish_reason?: string | null }[] })
+        | null
       try {
         chunk = JSON.parse(event)
       } catch {
         continue
       }
+      if (typeof chunk !== 'object' || chunk === null) continue
       if (chunk.error) throw new ChatError(chunk, '模型返回错误')
       const choice = chunk.choices?.[0]
       if (choice?.delta?.content) onText(choice.delta.content)

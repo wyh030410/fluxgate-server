@@ -22,7 +22,9 @@ const STATE_NOTE: Partial<Record<Turn['state'], string>> = {
   length: '已达到输出长度上限，回复不完整。',
 }
 
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : '未知错误')
+/** A TypeError is the browser's own, in English: fetch throws one when the connection fails. */
+const messageOf = (error: unknown) =>
+  error instanceof TypeError ? '网络连接失败' : error instanceof Error ? error.message : '未知错误'
 
 // Prompts, replies and server messages are shown as React text only: no HTML, no
 // Markdown, no links. tools/site-check enforces this for every file the page uses.
@@ -151,7 +153,7 @@ function Chat({ keys }: { keys: KeyChoice[] }) {
               {turn.state === 'done' && !turn.reply && <p className="muted">模型没有返回文字内容。</p>}
               {STATE_NOTE[turn.state] && <p className="note">{STATE_NOTE[turn.state]}</p>}
               {turn.state === 'error' && turn.reply && <p className="note">回复中断，内容不完整。</p>}
-              {turn.state === 'error' && <p className="error">{turn.noBalance ? `余额不足，充值${CONTACT}` : `请求失败：${turn.error}`}</p>}
+              {turn.state === 'error' && <p className="error">{turn.noBalance ? `余额不足或额度暂时不够，请稍后再试。仍不行时，充值${CONTACT}` : `请求失败：${turn.error}`}</p>}
               {index === turns.length - 1 && !turn.noBalance && (turn.state === 'error' || turn.state === 'interrupted') && (
                 <>
                   {(turn.state === 'interrupted' || turn.reply) && <p className="note">重试会重新发送这条消息，并重新计费。</p>}

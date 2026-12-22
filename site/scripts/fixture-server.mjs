@@ -64,6 +64,10 @@ export async function startServer() {
       if (pathname === '/v1/models') return json(200, { object: 'list', data: [{ id: 'claude-opus-5-5' }, { id: 'claude-sonnet-5-5' }] })
       response.writeHead(200, { 'content-type': 'text/event-stream' })
       const parts = [...REPLY.match(/[\s\S]{1,12}/g).map((content) => ({ delta: { content }, finish_reason: null })), { delta: {}, finish_reason: 'stop' }]
+      if (state.failure === 'reset') {
+        response.write(`data: ${JSON.stringify({ choices: [parts[0]] })}\n\n`)
+        return setTimeout(() => response.destroy(), 200)
+      }
       if (state.failure) return response.end(FAILURES[state.failure](`data: ${JSON.stringify({ choices: [parts[0]] })}\n\n`))
       response.end(`${parts.map((part) => `data: ${JSON.stringify({ choices: [part] })}\n\n`).join('')}data: [DONE]\n\n`)
       return
