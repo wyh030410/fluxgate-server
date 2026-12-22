@@ -1,0 +1,37 @@
+# reverse.done
+t_final_watermark_sha256=6403517a4fbe76ae54725196a50ac8bdeea8026f42cc4606e60bf062c30ba46c
+nold_caughtup_watermark_sha256=76689f7770ed1e54bd323f14efc0b35703cea06256e067c1fda0316339f774c4
+users=4
+at=2026-12-21T19:13:07Z
+# reverse.out (stub tool, last run)
+reverse_users=4
+reverse_keys=4
+reverse_charges=173
+reverse_logs_total=173
+changed=see reverse_logs_total; handover_id=20261221T190752Z-1143811
+# reverse-verifier.out (gateway 7fd8690, inside rollback.sh)
+reconcile_differences=0
+# reverse-reconcile.diff: 0 lines; customers reconciled: 4
+# t-fixed.diff: 0 lines; n-fixed.diff: 0 lines
+# reverse-capabilities.txt
+covers=source_reader
+covers=user_balance
+covers=user_status
+covers=user_password
+covers=user_email
+covers=user_deletion
+covers=user_registration
+covers=usage_charges
+covers=key_value
+covers=key_revocation
+covers=key_expiry
+covers=key_quota
+covers=key_group
+covers=key_ip_allowlist
+covers=key_limits_t_only
+covers=key_model_limits
+covers=user_group
+covers=user_concurrency
+covers=user_rpm
+covers=user_subscriptions
+covers=user_platform_quotas

@@ -1,0 +1,12 @@
+2026-12-21T23:15:51Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.sub2api -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
+2026-12-21T23:15:51Z site pool: /root/drill/nginx/sites-available/pool.hardened -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
+2026-12-21T23:15:53Z handover state new_writable -> new_frozen (20261221T231515Z-1808739)
+2026-12-21T23:16:06Z N6: T Redis 0 in-flight keys, usage_logs settled at max_id:count:dedup=213:213:0; sealing T
+2026-12-21T23:16:10Z no T business write since opening: rollback allowed
+2026-12-21T23:16:18Z S-old data equals its sealed watermark
+2026-12-21T23:16:25Z N-old data equals its baseline newapi-sealed.txt
+2026-12-21T23:16:25Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.maintenance -> /root/drill/nginx/sites-available/fluxgate.pre-cutover (reloaded)
+2026-12-21T23:16:25Z site pool: /root/drill/nginx/sites-available/pool.maintenance -> /root/drill/nginx/sites-available/pool.pre-cutover (reloaded)
+2026-12-21T23:16:27Z handover state new_frozen -> old_writable (20261221T231515Z-1808739)
+2026-12-21T23:16:29Z N-old writer state: archived (handover 20261221T231515Z-1808739)
+2026-12-21T23:16:29Z drill: killed between moving the files and renaming the record

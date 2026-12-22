@@ -164,3 +164,12 @@ GET	admin:/.well-known/oauth-protected-resource/api/v1/mcp	404	-	not_found	root 
 GET	admin:/v3/.env	404	-	not_found	scanner path: no SPA fallback
 GET	admin:/live/.env	404	-	not_found	scanner path
 GET	admin:/api/user/self	404	-	not_found	not an allow-listed path
+GET	/files	404	sub2api	not_found	N1 allow-list: a root route added with r.Handle is not reachable
+POST	/batches	404	sub2api	not_found	N1 allow-list: a root route in a new routes file is not reachable
+POST	/v4/contents/generations/tasks	404	sub2api	not_found	N1 allow-list: a new prefix in the prefix loop is not reachable
+POST	/rerank	404	sub2api	not_found	N1 allow-list: a new rootRoute alias is not reachable
+GET	/some-new-root-path	404	sub2api	not_found	N1 allow-list: unknown root path, no SPA fallback
+GET	/login/anything	200	sub2api	-	N1 allow-list: SPA route prefix still served (as /)
+GET	/robots.txt	200	sub2api	-	N1 allow-list: root static file of the SPA
+GET	admin:/files	404	-	not_found	N1: not an allow-listed path
+POST	admin:/v4/contents/generations/tasks	404	-	not_found	N1: not an allow-listed path

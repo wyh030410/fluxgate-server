@@ -1,0 +1,8 @@
+2026-12-21T23:17:40Z phase preflight already done, skipping
+2026-12-21T23:17:40Z phase freeze already done, skipping
+2026-12-21T23:17:43Z N-old already sealed; sealed watermark verified
+2026-12-21T23:17:45Z S-old Redis: 0 in-flight reservation/slot keys
+2026-12-21T23:17:48Z S-old sealed: users.sum_balance|1995.59000000 usage_logs.max_id|213
+2026-12-21T23:17:48Z handover state old_writable -> old_frozen (20261221T231748Z-1822993)
+2026-12-21T23:17:50Z N-old writer state: old_frozen (handover 20261221T231748Z-1822993)
+2026-12-21T23:17:50Z FATAL: S-old USERS DIFFER from the baseline (1 admin, 0 other): admins 1, other accounts 1 (ids: 2); by role (active|deleted): admin|1|0 user|1|0 - state stays old_frozen; decide the mapping first (README §2)

@@ -1,0 +1,5 @@
+2026-12-21T23:05:44Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.maintenance -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
+2026-12-21T23:05:44Z site pool: /root/drill/nginx/sites-available/pool.maintenance -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
+2026-12-21T23:05:47Z T took business writes since opening (t-writes-since-open.diff): reverse catch-up required
+Error response from daemon: container 17a98f3ce74b9a2aaa9284997967690f44824ad64fc9fc490a7ce7b738d1f77e is not running
+2026-12-21T23:05:48Z ROLLBACK STOPPED (READ ERROR): N-old database unreadable (reverse interface check). State new_frozen, site in maintenance.

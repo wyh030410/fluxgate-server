@@ -1,0 +1,15 @@
+2026-12-21T23:17:09Z T .env T_POSTGRES_PASSWORD length=64
+2026-12-21T23:17:09Z T .env T_REDIS_PASSWORD length=64
+2026-12-21T23:17:09Z T .env T_JWT_SECRET length=64
+2026-12-21T23:17:09Z T .env T_TOTP_ENCRYPTION_KEY length=64
+2026-12-21T23:17:09Z T .env T_ADMIN_PASSWORD length=28
+2026-12-21T23:17:11Z G4: T isolated (8080/tcp -> 127.0.0.1:18090)
+2026-12-21T23:17:11Z phase preflight done
+2026-12-21T23:17:11Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.pre-cutover -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
+2026-12-21T23:17:11Z site pool: /root/drill/nginx/sites-available/pool.pre-cutover -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
+2026-12-21T23:17:13Z phase freeze done
+2026-12-21T23:17:16Z drain: no open connection to new-api at 2026-12-21T23:17:16.787552073Z
+2026-12-21T23:17:29Z flush: store empty (silent tick after drain); last batch line: 2026-12-21T23:11:46.228337293Z [SYS] 2026/12/21 - 23:11:46 | batch update finished
+2026-12-21T23:17:39Z sealed: new-api stopped, restart=no; watermark users.sum_quota|148888750 logs.max_id|357
+2026-12-21T23:17:40Z R3: Redis fgcut95-sub2api-redis unreadable (PING exit 0: AUTH failed: WRONGPASS invalid username-password pair or user is disabled.); in-flight state UNKNOWN
+2026-12-21T23:17:40Z FATAL: R3: S-old Redis unreadable, in-flight state UNKNOWN; drain stopped, state old_writable

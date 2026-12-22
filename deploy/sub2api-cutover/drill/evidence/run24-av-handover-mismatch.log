@@ -1,0 +1,27 @@
+2026-12-21T23:18:52Z T .env T_POSTGRES_PASSWORD length=64
+2026-12-21T23:18:52Z T .env T_REDIS_PASSWORD length=64
+2026-12-21T23:18:52Z T .env T_JWT_SECRET length=64
+2026-12-21T23:18:52Z T .env T_TOTP_ENCRYPTION_KEY length=64
+2026-12-21T23:18:52Z T .env T_ADMIN_PASSWORD length=28
+2026-12-21T23:18:57Z G4: T isolated (8080/tcp -> 127.0.0.1:18090)
+2026-12-21T23:18:57Z phase preflight done
+2026-12-21T23:18:57Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.pre-cutover -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
+2026-12-21T23:18:57Z site pool: /root/drill/nginx/sites-available/pool.pre-cutover -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
+2026-12-21T23:18:59Z phase freeze done
+2026-12-21T23:19:02Z drain: no open connection to new-api at 2026-12-21T23:19:02.348345430Z
+2026-12-21T23:19:14Z flush: store empty (silent tick after drain); last batch line: 2026-12-21T23:11:46.228337293Z [SYS] 2026/12/21 - 23:11:46 | batch update finished
+2026-12-21T23:19:24Z sealed: new-api stopped, restart=no; watermark users.sum_quota|148888750 logs.max_id|357
+2026-12-21T23:19:26Z S-old Redis: 0 in-flight reservation/slot keys
+2026-12-21T23:19:29Z S-old sealed: users.sum_balance|997.79500000 usage_logs.max_id|213
+2026-12-21T23:19:29Z handover state old_writable -> old_frozen (20261221T231929Z-1828310)
+2026-12-21T23:19:31Z N-old writer state: old_frozen (handover 20261221T231929Z-1828310)
+2026-12-21T23:19:32Z S-old users: 1 admin, 0 other accounts (baseline)
+2026-12-21T23:19:32Z phase drain done
+label=cutover-20261221T231932Z (drill: hashed, not stored)
+newapi consistent=yes created=20261221T231933Z plain_sha256=3cfa2385d842644c4a6975e3a96709216dc4196f9f954d5c8eb576c12d870ae3
+sub2api consistent=yes created=20261221T231934Z plain_sha256=aa088b02ea2d07e0b31a21981e3b4d5ef0fa4f07c7ee6a60658507835b78e80c
+BACKUP_DIR=none (drill)
+2026-12-21T23:19:34Z source snapshot (handover 20261221T231929Z-1828310);newapi consistent=yes created=20261221T231933Z plain_sha256=3cfa2385d842644c4a6975e3a96709216dc4196f9f954d5c8eb576c12d870ae3;sub2api consistent=yes created=20261221T231934Z plain_sha256=aa088b02ea2d07e0b31a21981e3b4d5ef0fa4f07c7ee6a60658507835b78e80c;BACKUP_DIR=none (drill);N-old sealed watermark sha256=a47e58b6ccdd7d0ec27440de7b5ac7ca30c9a880fbdde80b35b57bd5cf199f0d users.sum_quota|148888750 tokens.sum_used_quota|1005500 logs.max_id|357 ;S-old sealed watermark sha256=bf7701381caf7b485fec98dd18a2f8e2f8eb6016af606a0a92515e3a6aaae64d users.sum_balance|997.79500000 usage_logs.max_id|213 usage_logs.count|213 ;
+2026-12-21T23:19:34Z phase backup done
+2026-12-21T23:19:36Z G4: T isolated (8080/tcp -> 127.0.0.1:18090)
+AUTHSTATE REFUSED: interface is 'fluxgate-authstate/0|fluxgate-newapi-n-old', expected 'fluxgate-authstate/1|fluxgate-newapi-n-old'; nothing written to T

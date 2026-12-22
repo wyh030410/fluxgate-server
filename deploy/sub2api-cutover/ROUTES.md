@@ -120,7 +120,7 @@ QA 用 PR41 `0d126be` + PR35 `6abc030` 实测的当前结果（2026-12-21）。�
 | 7 | `GET /api/v1/settings/public` | `{success:true, data:{support_contacts:[...]}}` | 经 nginx 到 T：200，但缺 `success` 与 `data.support_contacts` | 经 nginx 请求，断言两个字段存在且 `support_contacts` 与现网 `DESKTOP_PUBLIC_SETTINGS` 一致 |
 | 8 | 导入（G1/G2） | — | 演练用替身 `drill/fake-import.sh` 通过对账（REHEARSAL.md） | gateway 交付正式导入命令后替换 `PIN_IMPORTER_PATH`，在隔离演练重跑 H1/R/G2b，对账全过后关闭 GATE_IMPORTER |
 | 9 | 反向追平（G6） | — | 正式工具未交付；`rollback.sh` 的后半段（冻结 T → 工具 → 逐用户对账 → 新基线 → 回滚）已接好，演练 E2 用替身 `drill/fake-reverse.sh` 跑通；没有钉住工具时仍以退出码 3 拒绝（演练 E） | 用正式工具替换 `PIN_REVERSE_TOOL_PATH`/`SHA256`，在隔离演练重跑 E、E2，逐用户对账全过后再关闭 GATE_REVERSE_TOOL |
-| 10 | 根路径模型接口与 SPA 路由（M1） | — | 0.2.26：fluxgate.tech 用 `fluxgate-sub2api-rootapi.conf` 关闭；管理域名白名单；deploy-check 从源码核对 | 最终 SHA 的 `routes/gateway.go`、`routes/mcp.go`、`frontend/src/router` 有新增时 deploy-check 会失败：按新路由更新 rootapi 和白名单，重跑演练 C |
+| 10 | 根路径模型接口与 SPA 路由（M1、N1） | — | 0.2.26：两个域名都是白名单（fluxgate.tech 另有 `fluxgate-sub2api-rootapi.conf` 作第二道防线）；deploy-check 从源码核对，并做结构断言：会转发给 T 的 location 只能是审定的那几个 | `internal/server` 下任何非测试 `.go` 文件出现新的路由首段时，deploy-check 都会失败（`route-inventory.sh` 对照 `sub2api-route-segments.txt`，不论接收者、文件和写法）；`frontend/src/router` 有新增时也会失败。按新路由审定首段清单、白名单和 rootapi，重跑演练 C |
 
 ## 6. 只读核对结论（与上表相关）
 

@@ -1,0 +1,6 @@
+public_acl_before|database|{root=CTc/root,cutover_reverse_ro=c/root,cutover_reverse_writer=Tc/root,cutover_import_ro=c/root}
+public_acl_before|schema public|{pg_database_owner=UC/pg_database_owner,cutover_reverse_writer=U/pg_database_owner,cutover_import_ro=U/pg_database_owner}
+public_acl_before|functions in public executable by PUBLIC|0
+other_login_roles|-
+public_acl_after|database|{root=CTc/root,cutover_reverse_ro=c/root,cutover_reverse_writer=Tc/root,cutover_import_ro=c/root}
+public_acl_after|schema public|{pg_database_owner=UC/pg_database_owner,cutover_reverse_writer=U/pg_database_owner,cutover_import_ro=U/pg_database_owner}

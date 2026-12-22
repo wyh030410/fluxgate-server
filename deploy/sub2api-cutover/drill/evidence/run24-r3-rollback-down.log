@@ -1,0 +1,4 @@
+2026-12-21T23:10:49Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.maintenance -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
+2026-12-21T23:10:49Z site pool: /root/drill/nginx/sites-available/pool.maintenance -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
+2026-12-21T23:10:51Z R3: Redis sub2api-t-redis unreadable (PING exit 1: Error response from daemon: container 8e210cc74f49f0e5aef1b9a2872d7a093fdcc9a2de); in-flight state UNKNOWN
+2026-12-21T23:10:51Z ROLLBACK STOPPED (READ ERROR): R3: T Redis unreadable, in-flight state UNKNOWN; T not sealed. State new_frozen, site in maintenance.

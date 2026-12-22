@@ -1,0 +1,26 @@
+2026-12-22T01:30:44Z writer_check|recorded=new_frozen:20261222T012108Z-2385477|effective=new_frozen_inactive|catchup_session=false|frozen=false|scope_rows=4|writer_can_write=false
+2026-12-22T01:30:46Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.maintenance -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
+2026-12-22T01:30:46Z site pool: /root/drill/nginx/sites-available/pool.maintenance -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
+2026-12-22T01:30:50Z T took business writes since opening (t-writes-since-open.diff): reverse catch-up required
+2026-12-22T01:30:55Z N-old writer state: new_frozen (handover 20261222T012108Z-2385477)
+2026-12-22T01:30:56Z catch-up scope: scope|mapped=3|registered_on_t=1|admin_excluded=0|receipt_source=new-api
+2026-12-22T01:30:57Z reverse catch-up: <repo>/deploy/sub2api-cutover/drill/fake-reverse.sh (coverage declared for 21 fields)
+2026-12-22T01:30:58Z N1: catch-up session open on N-old
+reverse_users=4
+reverse_out_of_scope=0
+reverse_keys=4
+reverse_charges=174
+reverse_logs_total=174
+exit=0
+2026-12-22T01:31:06Z N1: catch-up session closed on N-old
+2026-12-22T01:31:06Z per-user reconciliation OK: 4 customers (balance, status, enabled keys of every format with expiry, quota, group and IP allow-list, password, charges); T-only fields unchanged since opening; N-old-only fields untouched; verifier: reconcile_differences=0
+2026-12-22T01:31:17Z S-old data equals its sealed watermark
+2026-12-22T01:31:18Z N-old writer state: released (handover 20261222T012108Z-2385477)
+2026-12-22T01:31:19Z writer_check|recorded=released:20261222T012108Z-2385477|effective=released|catchup_session=false|frozen=false|scope_rows=0|writer_can_write=false
+2026-12-22T01:31:26Z N-old data equals its baseline newapi-caughtup.txt
+2026-12-22T01:31:26Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.maintenance -> /root/drill/nginx/sites-available/fluxgate.pre-cutover (reloaded)
+2026-12-22T01:31:26Z site pool: /root/drill/nginx/sites-available/pool.maintenance -> /root/drill/nginx/sites-available/pool.pre-cutover (reloaded)
+2026-12-22T01:31:28Z handover state new_frozen -> old_writable (20261222T012108Z-2385477)
+2026-12-22T01:31:29Z N-old writer state: archived (handover 20261222T012108Z-2385477)
+2026-12-22T01:31:29Z handover 20261222T012108Z-2385477 archived to archive.20261222T012108Z-2385477
+2026-12-22T01:31:29Z rolled back to N-old + S-old (handover 20261222T012108Z-2385477, after reverse catch-up and per-user reconciliation; files in archive.20261222T012108Z-2385477)

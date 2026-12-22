@@ -1,0 +1,60 @@
+2026-12-22T01:32:12Z writer_check|recorded=archived:20261222T012108Z-2385477|effective=archived|catchup_session=false|frozen=false|scope_rows=0|writer_can_write=false
+2026-12-22T01:32:12Z handover state initialised: old_writable
+2026-12-22T01:32:16Z T .env T_POSTGRES_PASSWORD length=64
+2026-12-22T01:32:16Z T .env T_REDIS_PASSWORD length=64
+2026-12-22T01:32:16Z T .env T_JWT_SECRET length=64
+2026-12-22T01:32:16Z T .env T_TOTP_ENCRYPTION_KEY length=64
+2026-12-22T01:32:16Z T .env T_ADMIN_PASSWORD length=28
+2026-12-22T01:32:20Z G4: T isolated (8080/tcp -> 127.0.0.1:18090)
+2026-12-22T01:32:20Z phase preflight done
+2026-12-22T01:32:20Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.pre-cutover -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
+2026-12-22T01:32:20Z site pool: /root/drill/nginx/sites-available/pool.pre-cutover -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
+2026-12-22T01:32:22Z phase freeze done
+2026-12-22T01:32:25Z drain: no open connection to new-api at 2026-12-22T01:32:25.668714670Z
+2026-12-22T01:32:38Z flush: store empty (silent tick after drain); last batch line: 2026-12-22T01:31:36.412703290Z [SYS] 2026/12/22 - 01:31:36 | batch update finished
+2026-12-22T01:32:48Z sealed: new-api stopped, restart=no; watermark users.sum_quota|148699750 logs.max_id|393
+2026-12-22T01:32:49Z S-old Redis: 0 in-flight reservation/slot keys
+2026-12-22T01:32:53Z S-old sealed: users.sum_balance|997.53250000 usage_logs.max_id|238
+2026-12-22T01:32:53Z handover state old_writable -> old_frozen (20261222T013253Z-2467647)
+2026-12-22T01:32:53Z N-old writer state: old_frozen (handover 20261222T013253Z-2467647)
+2026-12-22T01:32:53Z S-old users: 1 admin, 0 other accounts (baseline)
+2026-12-22T01:32:53Z phase drain done
+label=cutover-20261222T013253Z (drill: hashed, not stored)
+newapi consistent=yes created=20261222T013255Z plain_sha256=ba8d74c7eeeb50761675d29ac9375c463360ff4a7454ea4302bb1b656856843c
+sub2api consistent=yes created=20261222T013257Z plain_sha256=fe3b95566fbbd4af956c3594168b475b15792305786e7c9736f1e3568d48c231
+BACKUP_DIR=none (drill)
+2026-12-22T01:32:57Z source snapshot (handover 20261222T013253Z-2467647);newapi consistent=yes created=20261222T013255Z plain_sha256=ba8d74c7eeeb50761675d29ac9375c463360ff4a7454ea4302bb1b656856843c;sub2api consistent=yes created=20261222T013257Z plain_sha256=fe3b95566fbbd4af956c3594168b475b15792305786e7c9736f1e3568d48c231;BACKUP_DIR=none (drill);N-old sealed watermark sha256=ac4db0c9962826e21305cc70a2e91956ecda1e9dd6bea27c21b0a486cac20d05 users.sum_quota|148699750 tokens.sum_used_quota|1136750 logs.max_id|393 ;S-old sealed watermark sha256=4c759a3379eb136084c45e456f8b686a17646e1f35c6d9b555c6849b94dcd45e users.sum_balance|997.53250000 usage_logs.max_id|238 usage_logs.count|238 ;
+2026-12-22T01:32:57Z phase backup done
+2026-12-22T01:32:59Z G4: T isolated (8080/tcp -> 127.0.0.1:18090)
+authstate: interface fluxgate-authstate/1|fluxgate-newapi-n-old; every user to import has one known eligibility row
+NOTICE:  relation "cutover_import_receipts" already exists, skipping
+import done: T users 4, keys 3, history 238
+2026-12-22T01:33:15Z L11: N-old and S-old unchanged by the import
+2026-12-22T01:33:15Z phase import done
+2026-12-22T01:33:17Z G4: T isolated (8080/tcp -> 127.0.0.1:18090)
+== N-old ledger -> T (users, keys, balances)
+OK   users imported (N-old not deleted): 4
+OK   enabled keys imported: 3
+OK   balance increase USD = N-old (quota+aff)/500000: 297.39950000
+OK   negative balances on T: 0
+OK   frozen balance increase: 0.00000000
+OK   total_recharged increase: 0.00000000
+== S-old records -> T (history only, no new charge)
+OK   history usage rows imported: 238
+OK   usage_billing_dedup new rows: 0
+OK   usage_billing_dedup_archive new rows: 0
+OK   billing_usage_entries new rows: 0
+OK   user_subscriptions new rows: 0
+OK   payment_orders new rows: 0
+OK   admins on T = S-old admins (+approved N-old: 0): 1
+OK   users_pw_backup absent on T (excluded): false
+2026-12-22T01:33:18Z reconciliation post-import passed
+2026-12-22T01:33:18Z phase verify done
+2026-12-22T01:33:20Z G4: T isolated (8080/tcp -> 127.0.0.1:18090)
+2026-12-22T01:33:21Z handover state old_frozen -> new_writable (20261222T013253Z-2467647)
+2026-12-22T01:33:22Z N-old writer state: new_writable (handover 20261222T013253Z-2467647)
+2026-12-22T01:33:22Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.maintenance -> /root/drill/nginx/sites-available/fluxgate.sub2api (reloaded)
+2026-12-22T01:33:22Z site pool: /root/drill/nginx/sites-available/pool.maintenance -> /root/drill/nginx/sites-available/pool.hardened (reloaded)
+2026-12-22T01:33:27Z G4: T isolated (8080/tcp -> 127.0.0.1:18090)
+2026-12-22T01:33:27Z phase open done
+2026-12-22T01:33:27Z handover complete: only T is writable

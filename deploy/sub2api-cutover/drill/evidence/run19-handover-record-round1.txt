@@ -1,0 +1,9 @@
+handover_id=20261221T190752Z-1143811
+started_at=2026-12-21T19:07:52Z
+operator=root
+new_writable_at=2026-12-21T19:08:19Z
+rolled_back_at=2026-12-21T19:13:25Z
+reverse_t_final_watermark_sha256=6403517a4fbe76ae54725196a50ac8bdeea8026f42cc4606e60bf062c30ba46c
+reverse_nold_caughtup_watermark_sha256=76689f7770ed1e54bd323f14efc0b35703cea06256e067c1fda0316339f774c4
+reverse_users=4
+reverse_at=2026-12-21T19:13:07Z

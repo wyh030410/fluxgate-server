@@ -1,0 +1,1 @@
+2026-12-21T23:16:31Z FATAL: R2: files of an earlier handover are still in /root/drill/state (newapi-sealed.txt sold-sealed.txt ); run rollback.sh to archive them first

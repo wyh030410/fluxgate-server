@@ -1,0 +1,8 @@
+check|cutover_import_ro|column|public.users.id|SELECT|expected=t|actual=t|ok
+check|cutover_import_ro|column|public.users.password_hash|SELECT|expected=f|actual=f|ok
+check|cutover_import_ro|db|sub2api|CREATE|expected=f|actual=f|ok
+check|cutover_import_ro|table|public.passkey_credentials|SELECT|expected=f|actual=f|ok
+check|cutover_import_ro|table|public.users|INSERT|expected=f|actual=f|ok
+check|cutover_import_ro|table|public.users|UPDATE|expected=f|actual=f|ok
+privilege_side=s
+privilege_mismatches=0 of 6

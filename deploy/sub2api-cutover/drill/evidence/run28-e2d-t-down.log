@@ -1,0 +1,5 @@
+2026-12-22T01:28:36Z writer_check|recorded=new_frozen:20261222T012108Z-2385477|effective=new_frozen_inactive|catchup_session=false|frozen=false|scope_rows=0|writer_can_write=false
+2026-12-22T01:28:38Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.maintenance -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
+2026-12-22T01:28:38Z site pool: /root/drill/nginx/sites-available/pool.maintenance -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
+Error response from daemon: container 38dfb8e54754397d00349fcaac4d0285b1d3dcf6090a053e8f07452bbd8e5f0c is not running
+2026-12-22T01:28:41Z ROLLBACK STOPPED (READ ERROR): T database unreadable or empty result (sub2api-counts.sql, psql exit 1). State new_frozen, site in maintenance.

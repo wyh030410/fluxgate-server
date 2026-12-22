@@ -1,0 +1,5 @@
+2026-12-22T01:25:16Z writer_check|recorded=new_writable:20261222T012108Z-2385477|effective=new_writable|catchup_session=false|frozen=false|scope_rows=0|writer_can_write=false
+2026-12-22T01:25:17Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.maintenance -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
+2026-12-22T01:25:17Z site pool: /root/drill/nginx/sites-available/pool.maintenance -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
+2026-12-22T01:25:21Z T took business writes since opening (t-writes-since-open.diff): reverse catch-up required
+2026-12-22T01:25:21Z ROLLBACK REFUSED: reverse tool cutover-replay-7fd8690 does not declare N3 coverage of: source_reader user_balance user_status user_password user_email user_deletion user_registration usage_charges key_value key_revocation key_expiry key_quota key_group key_ip_allowlist key_limits_t_only key_model_limits user_group user_concurrency user_rpm user_subscriptions user_platform_quotas (REVERSE-SOURCE-CONTRACT.md §3, §4). State new_frozen, site in maintenance.

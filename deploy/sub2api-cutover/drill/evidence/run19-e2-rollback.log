@@ -1,0 +1,17 @@
+2026-12-21T19:12:55Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.maintenance -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
+2026-12-21T19:12:55Z site pool: /root/drill/nginx/sites-available/pool.maintenance -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
+2026-12-21T19:12:58Z T took business writes since opening (t-writes-since-open.diff): reverse catch-up required
+2026-12-21T19:13:00Z reverse catch-up: <repo>/deploy/sub2api-cutover/drill/fake-reverse.sh (coverage declared for 21 fields)
+reverse_users=4
+reverse_keys=4
+reverse_charges=173
+reverse_logs_total=173
+changed=see reverse_logs_total; handover_id=20261221T190752Z-1143811
+2026-12-21T19:13:07Z per-user reconciliation OK: 4 customers (balance, status, enabled keys of every format with expiry, quota, group and IP allow-list, password, charges); T-only fields unchanged since opening; N-old-only fields untouched; verifier: reconcile_differences=0
+2026-12-21T19:13:16Z S-old data equals its sealed watermark
+2026-12-21T19:13:23Z N-old data equals its baseline newapi-caughtup.txt
+2026-12-21T19:13:23Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.maintenance -> /root/drill/nginx/sites-available/fluxgate.pre-cutover (reloaded)
+2026-12-21T19:13:23Z site pool: /root/drill/nginx/sites-available/pool.maintenance -> /root/drill/nginx/sites-available/pool.pre-cutover (reloaded)
+2026-12-21T19:13:25Z handover state new_frozen -> old_writable (20261221T190752Z-1143811)
+2026-12-21T19:13:25Z handover 20261221T190752Z-1143811 archived to archive.20261221T190752Z-1143811
+2026-12-21T19:13:25Z rolled back to N-old + S-old (handover 20261221T190752Z-1143811, after reverse catch-up and per-user reconciliation; files in archive.20261221T190752Z-1143811)

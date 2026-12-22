@@ -1,0 +1,21 @@
+fluxgate.tech [::]:443|location = /health|proxy_pass http://127.0.0.1:18090
+fluxgate.tech [::]:443|location = /setup/status|proxy_pass http://127.0.0.1:18090
+fluxgate.tech [::]:443|location ^~ /api/v1/admin/|proxy_pass http://127.0.0.1:18090
+fluxgate.tech [::]:443|location ^~ /api/v1/auth/|proxy_pass http://127.0.0.1:18090
+fluxgate.tech [::]:443|location ^~ /api/v1/|proxy_pass http://127.0.0.1:18090
+fluxgate.tech [::]:443|location ^~ /assets/|proxy_pass http://127.0.0.1:18090
+fluxgate.tech [::]:443|location ^~ /v1/|proxy_pass http://127.0.0.1:18090
+fluxgate.tech [::]:443|location ^~ /v1beta/|proxy_pass http://127.0.0.1:18090
+fluxgate.tech [::]:443|location ~ ^/(admin|affiliate|auth|available-channels|batch-image|custom|dashboard|email-verify|forgot-password|home|key-usage|keys|legal|login|model-plaza|monitor|oauth|orders|payment|profile|purchase|redeem|register|reset-password|settings|subscriptions|usage)(/|$)|proxy_pass http://127.0.0.1:18090
+fluxgate.tech [::]:443|location ~ ^/(admin|affiliate|auth|available-channels|batch-image|custom|dashboard|email-verify|forgot-password|home|key-usage|keys|legal|login|model-plaza|monitor|oauth|orders|payment|profile|purchase|redeem|register|reset-password|settings|subscriptions|usage)(/|$)|rewrite ^ /? break
+fluxgate.tech [::]:443|location ~ ^/[A-Za-z0-9_-]+\.(svg|ico|png|webp|txt|webmanifest)$|proxy_pass http://127.0.0.1:18090
+sub2api.fluxgate.tech 443|location = /health|proxy_pass http://127.0.0.1:18090
+sub2api.fluxgate.tech 443|location = /setup/status|proxy_pass http://127.0.0.1:18090
+sub2api.fluxgate.tech 443|location = /|proxy_pass http://127.0.0.1:18090
+sub2api.fluxgate.tech 443|location ^~ /api/v1/admin/|proxy_pass http://127.0.0.1:18090
+sub2api.fluxgate.tech 443|location ^~ /api/v1/auth/|proxy_pass http://127.0.0.1:18090
+sub2api.fluxgate.tech 443|location ^~ /api/v1/|proxy_pass http://127.0.0.1:18090
+sub2api.fluxgate.tech 443|location ^~ /assets/|proxy_pass http://127.0.0.1:18090
+sub2api.fluxgate.tech 443|location ~ ^/(admin|affiliate|auth|available-channels|batch-image|custom|dashboard|email-verify|forgot-password|home|key-usage|keys|legal|login|model-plaza|monitor|oauth|orders|payment|profile|purchase|redeem|register|reset-password|settings|subscriptions|usage)(/|$)|proxy_pass http://127.0.0.1:18090
+sub2api.fluxgate.tech 443|location ~ ^/(admin|affiliate|auth|available-channels|batch-image|custom|dashboard|email-verify|forgot-password|home|key-usage|keys|legal|login|model-plaza|monitor|oauth|orders|payment|profile|purchase|redeem|register|reset-password|settings|subscriptions|usage)(/|$)|rewrite ^ /? break
+sub2api.fluxgate.tech 443|location ~ ^/[A-Za-z0-9_-]+\.(svg|ico|png|webp|txt|webmanifest)$|proxy_pass http://127.0.0.1:18090

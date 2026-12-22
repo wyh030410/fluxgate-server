@@ -1,0 +1,5 @@
+2026-12-21T23:05:30Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.maintenance -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
+2026-12-21T23:05:30Z site pool: /root/drill/nginx/sites-available/pool.maintenance -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
+2026-12-21T23:05:33Z T took business writes since opening (t-writes-since-open.diff): reverse catch-up required
+2026-12-21T23:05:36Z N-old writer state: new_frozen (handover 20261221T225957Z-1715269)
+2026-12-21T23:05:37Z ROLLBACK REFUSED: the catch-up mapping is missing, ambiguous or conflicting; nothing written to N-old: refuse|t:2|receipts>1; (reverse-scope.txt). State new_frozen, site in maintenance.

@@ -1,0 +1,41 @@
+# reverse.done
+t_final_watermark_sha256=27de7ad65bc0f7527d049ed9fe15ff0b55e33e7375a6ca951804cee1b222fa63
+nold_caughtup_watermark_sha256=1f4c670401aa1e709bed87af6d8d661141b9d16f125436924dd796c855281c3b
+users=4
+at=2026-12-22T01:31:07Z
+# reverse.out (stub tool, last run)
+reverse_users=4
+reverse_out_of_scope=0
+reverse_keys=4
+reverse_charges=174
+reverse_logs_total=174
+exit=0
+# reverse-verifier.out (gateway 7fd8690, inside rollback.sh)
+reconcile_differences=0
+exit=0
+# reverse-reconcile.diff: 0 lines; customers reconciled: 4
+# t-fixed.diff: 0 lines; n-fixed.diff: 0 lines
+# reverse-capabilities.txt
+covers=source_reader
+covers=user_balance
+covers=user_status
+covers=user_password
+covers=user_email
+covers=user_deletion
+covers=user_registration
+covers=usage_charges
+covers=key_value
+covers=key_revocation
+covers=key_expiry
+covers=key_quota
+covers=key_group
+covers=key_ip_allowlist
+covers=key_limits_t_only
+covers=key_model_limits
+covers=user_group
+covers=user_concurrency
+covers=user_rpm
+covers=user_subscriptions
+covers=user_platform_quotas
+# reverse-scope.txt (mapping by receipt, ids only)
+scope|mapped=3|registered_on_t=1|admin_excluded=0|receipt_source=new-api

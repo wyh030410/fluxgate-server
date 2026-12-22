@@ -1,0 +1,11 @@
+2026-12-21T23:11:18Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.maintenance -> /root/drill/nginx/sites-available/fluxgate.maintenance (reloaded)
+2026-12-21T23:11:18Z site pool: /root/drill/nginx/sites-available/pool.maintenance -> /root/drill/nginx/sites-available/pool.maintenance (reloaded)
+2026-12-21T23:11:22Z no T business write since opening: rollback allowed
+2026-12-21T23:11:28Z S-old data equals its sealed watermark
+2026-12-21T23:11:35Z N-old data equals its baseline newapi-sealed.txt
+2026-12-21T23:11:35Z site fluxgate: /root/drill/nginx/sites-available/fluxgate.maintenance -> /root/drill/nginx/sites-available/fluxgate.pre-cutover (reloaded)
+2026-12-21T23:11:35Z site pool: /root/drill/nginx/sites-available/pool.maintenance -> /root/drill/nginx/sites-available/pool.pre-cutover (reloaded)
+2026-12-21T23:11:37Z handover state new_frozen -> old_writable (20261221T231006Z-1784314)
+2026-12-21T23:11:39Z N-old writer state: archived (handover 20261221T231006Z-1784314)
+2026-12-21T23:11:39Z handover 20261221T231006Z-1784314 archived to archive.20261221T231006Z-1784314
+2026-12-21T23:11:39Z rolled back to N-old + S-old (handover 20261221T231006Z-1784314; files in archive.20261221T231006Z-1784314)

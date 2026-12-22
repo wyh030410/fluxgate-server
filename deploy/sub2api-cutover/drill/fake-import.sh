@@ -19,14 +19,37 @@ set -Eeuo pipefail
 gid=$(cat /root/drill/t-group-id)
 # Sources are read in read-only transactions (security L11): cutover.sh passes
 # SOURCE_PGOPTIONS='-c default_transaction_read_only=on'.
-nq() { $DOCKER exec -i -e PGOPTIONS="${SOURCE_PGOPTIONS:?}" "$NEWAPI_PG" psql -q -U root -d new-api -At -F $'\t' -v ON_ERROR_STOP=1 "$@"; }
-sq() { $DOCKER exec -i -e PGOPTIONS="${SOURCE_PGOPTIONS:?}" "$SOLD_PG" psql -q -U sub2api -d sub2api -At -F $'\t' -v ON_ERROR_STOP=1 "$@"; }
+# With SOURCE_*_DB_USER set (drill: cutover_import_ro, SELECT only) the sources cannot be
+# written at all, whatever the session sets (security L11/N5).
+nq() { $DOCKER exec -i -e PGOPTIONS="${SOURCE_PGOPTIONS:?}" "$NEWAPI_PG" psql -q -U "${SOURCE_NEWAPI_DB_USER:-root}" -d new-api -At -F $'\t' -v ON_ERROR_STOP=1 "$@"; }
+sq() { $DOCKER exec -i -e PGOPTIONS="${SOURCE_PGOPTIONS:?}" "$SOLD_PG" psql -q -U "${SOURCE_SOLD_DB_USER:-sub2api}" -d sub2api -At -F $'\t' -v ON_ERROR_STOP=1 "$@"; }
 tq() { $DOCKER exec -i "$T_PG" psql -q -U sub2api -d sub2api -At -F $'\t' -v ON_ERROR_STOP=1 "$@"; }
 admin_id=$(tq -c "select id from users where role='admin' and deleted_at is null order by id limit 1")
 [ -n "$admin_id" ] || { echo "T has no bootstrap admin"; exit 1; }
 sold_admin_email=$(sq -c "select email from users where role='admin' and deleted_at is null order by id limit 1")
 [ "$(tq -c "select email from users where id=$admin_id")" = "$sold_admin_email" ] || { echo "G3: T admin is not S-old's admin identity"; exit 1; }
 
+# Login eligibility, fluxgate-authstate/1 (REVERSE-SOURCE-CONTRACT.md §6), before any
+# write to T: the interface must be exactly the pinned version and source, and every
+# user to import must have exactly one eligibility row with no NULL. Else refuse.
+want_v=${AUTHSTATE_VERSION:-fluxgate-authstate/1}; want_s=fluxgate-newapi-n-old
+iv=$(nq -c "select version || '|' || source_instance from cutover_source_auth_interface" 2>&1) || { echo "AUTHSTATE REFUSED: interface unreadable ($iv); nothing written to T"; exit 1; }
+[ "$iv" = "$want_v|$want_s" ] || { echo "AUTHSTATE REFUSED: interface is '$(printf '%s' "$iv" | tr '\n' ' ')', expected '$want_v|$want_s'; nothing written to T"; exit 1; }
+abad=$(nq -c "select string_agg(u.id::text, ',' order by u.id) from users u
+  left join lateral (select count(*) as n, bool_and(a.password_eligible is not null and a.totp_enabled is not null and a.oauth_only is not null) as known
+                       from cutover_source_auth_state a where a.source_instance = '$want_s' and a.user_id = u.id) x on true
+  where u.deleted_at is null and (x.n <> 1 or not coalesce(x.known, false))" 2>&1) || { echo "AUTHSTATE REFUSED: eligibility unreadable ($abad); nothing written to T"; exit 1; }
+[ -z "$abad" ] || { echo "AUTHSTATE REFUSED: eligibility missing, duplicated or unknown for N-old users $abad; nothing written to T"; exit 1; }
+echo "authstate: interface $iv; every user to import has one known eligibility row"
+
+# Import receipts (REVERSE-SOURCE-CONTRACT.md §2; same table as gateway's
+# tools/sub2api-cutover/sql/253_cutover_import_receipts.sql). entity_type 'user' and
+# 'key' (source_id = N-old users.id / tokens.id, target_id = T id); source_instance
+# RECEIPT_SOURCE_INSTANCE (default new-api, until gateway confirms the value).
+RSRC=${RECEIPT_SOURCE_INSTANCE:-new-api}
+tq -c "create table if not exists cutover_import_receipts (source_instance text not null, entity_type text not null, source_id bigint not null,
+       target_id bigint not null, fingerprint text not null, created_at timestamptz not null default now(), updated_at timestamptz not null default now(),
+       primary key (source_instance, entity_type, source_id))" >/dev/null
 # (inside the read loops, tq gets </dev/null so docker exec -i cannot swallow the loop's input)
 # 1. N-old users (not deleted) -> T, role user
 nq -c "select id, coalesce(nullif(email,''), username || '@import.invalid'), username, status, quota + aff_quota from users where deleted_at is null order by id" |
@@ -35,6 +58,8 @@ while IFS=$'\t' read -r id email uname st q; do
          select '$email', '!imported-no-password', 'user', round($q::numeric / 500000, 8), 5,
                 case when $st = 1 then 'active' else 'disabled' end, now(), now(), '$uname', 'new-api:$id'
          where not exists (select 1 from users where notes = 'new-api:$id')" </dev/null >/dev/null
+  tq -c "insert into cutover_import_receipts(source_instance, entity_type, source_id, target_id, fingerprint)
+         select '$RSRC', 'user', $id, id, 'drill' from users where notes = 'new-api:$id' on conflict do nothing" </dev/null >/dev/null
 done
 # 2. N-old enabled, not deleted keys -> T (same client-visible value sk-<key>)
 nq -c "select t.id, t.user_id, t.key, t.name from tokens t join users u on u.id = t.user_id where t.deleted_at is null and u.deleted_at is null and t.status = 1 order by t.id" |
@@ -43,6 +68,8 @@ while IFS=$'\t' read -r tid uid key name; do
          select u.id, 'sk-$key', 'new-api:$tid $name', $gid, 'active', now(), now(), 0, 0
          from users u where u.notes = 'new-api:$uid'
          on conflict (key) do nothing" </dev/null >/dev/null
+  tq -c "insert into cutover_import_receipts(source_instance, entity_type, source_id, target_id, fingerprint)
+         select '$RSRC', 'key', $tid, id, 'drill' from api_keys where key = 'sk-$key' on conflict do nothing" </dev/null >/dev/null
 done
 # 3. S-old history usage -> T as records (owner: T admin; a disabled history key)
 hk=$(tq -c "select id from api_keys where name = 's2a-old: history (disabled)' order by id limit 1")
