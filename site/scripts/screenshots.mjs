@@ -7,7 +7,7 @@ import { mkdirSync } from 'node:fs'
 import path from 'node:path'
 import { chromium } from 'playwright'
 import { formatCny } from '../src/lib/plaza.ts'
-import { cnyRate } from '../src/lib/price.ts'
+import { CNY_PER_USD } from '../src/lib/price.ts'
 import { keys, launchPlaza, REPLY, startServer, TOKEN } from './fixture-server.mjs'
 
 const out = process.argv[2]
@@ -232,7 +232,7 @@ async function prices() {
       await save('compare-end')
 
       await page.goto(server.origin, { waitUntil: 'networkidle' })
-      await page.locator('.heroDiscount', { hasText: zh }).getByText(`1 美元额度 = ${cnyRate} 元`).waitFor()
+      await page.locator('.heroDiscount', { hasText: zh }).getByText(`按 1 美元余额 = ${CNY_PER_USD} 元人民币折算`).waitFor()
       assert.ok((await description()).includes(zh))
       await fits('home')
       await save('home')
@@ -242,10 +242,10 @@ async function prices() {
       await save('home-faq')
       await page.locator('.menu summary').click()
       await page.getByRole('button', { name: '充值' }).click()
-      await page.getByRole('dialog').getByText(`1 美元额度 = ${cnyRate} 元。模型价格为${zh}。`).waitFor()
+      await page.getByRole('dialog').getByText(`充值按 1 美元余额 = ${CNY_PER_USD} 元人民币折算。模型价格为${zh}。`).waitFor()
       await save('topup')
 
-      for (const [id, discount, yuan] of [['billing', zh, `1 美元额度 = ${cnyRate} 元`], ['en-billing', en, `1 US dollar of credit costs ${cnyRate} yuan`]]) {
+      for (const [id, discount, yuan] of [['billing', zh, `按 1 美元余额 = ${CNY_PER_USD} 元人民币折算`], ['en-billing', en, `US$1 of balance = ${CNY_PER_USD} yuan`]]) {
         await page.goto(`${server.origin}/docs.html#${id}`, { waitUntil: 'networkidle' })
         const section = page.locator('.docsBody section', { has: page.locator(`#${id}`) })
         await section.getByText(discount).waitFor()

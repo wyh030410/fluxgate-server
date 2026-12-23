@@ -3,7 +3,7 @@ import { Copy } from '../components/Copy.tsx'
 import { useDiscountDescription } from '../description.ts'
 import { apiOrigin, consolePaths, pages, windowsClient } from '../lib/links.ts'
 import { discountLabel, plazaDiscount, sampleModels } from '../lib/plaza.ts'
-import { cnyRate } from '../lib/price.ts'
+import { CNY_PER_USD } from '../lib/price.ts'
 import { mount } from '../mount.tsx'
 import { useSite } from '../session.tsx'
 
@@ -35,7 +35,7 @@ function Hero() {
         </p>
         {discount && (
           <p className="heroDiscount">
-            全部模型<strong>{discount}</strong>，1 美元额度 = {cnyRate} 元。
+            全部模型<strong>{discount}</strong>，按 1 美元余额 = {CNY_PER_USD} 元人民币折算。
           </p>
         )}
         <div className="actions">
@@ -259,7 +259,7 @@ function Faq() {
         <summary>怎么计费？</summary>
         <p>
           按实际使用的 token 计费，单位是美元 / 每百万 token，输入和输出价格不同。支持缓存的模型，缓存读取和缓存写入单独计价。
-          {discount && `全部模型${discount}。`}1 美元额度 = {cnyRate} 元。具体价格见
+          {discount && `全部模型${discount}。`}人民币价按 1 美元余额 = {CNY_PER_USD} 元人民币折算。具体价格见
           <a href={pages.models}>模型广场</a>，实际扣费以控制台的使用记录为准。
         </p>
       </details>

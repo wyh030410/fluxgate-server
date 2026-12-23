@@ -200,9 +200,9 @@ function formatMoney(symbol: string, value: number | null | undefined): string {
 
 export const formatUsd = (usd: number | null | undefined) => formatMoney('$', usd)
 
-/** What a price in US dollars of credit costs in yuan. */
+/** A price in US dollars of balance, in yuan. */
 export const formatCny = (usd: number | null | undefined, rate = CNY_PER_USD) =>
-  usd != null && rate == null ? '¥待定' : formatMoney('¥', usd == null || rate == null ? null : usd * rate)
+  formatMoney('¥', usd == null ? null : usd * rate)
 
 export interface PricedTier {
   tier: Tier

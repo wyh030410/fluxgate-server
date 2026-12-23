@@ -111,16 +111,18 @@ test("only clients that work with the Claude group are offered", () => {
   assert.deepEqual(sources.filter(({ name, text }) => name !== "src/lib/plaza.ts" && unsupported.test(text)).map(({ name }) => name), []);
 });
 
-// Fails on purpose until the owner has named the number: no guessed yuan price may go live.
-test("the price of one US dollar of credit in yuan is set", async () => {
+// Stops the owner's number from being turned back into a placeholder.
+test("the yuan price of one US dollar of balance is a positive number", async () => {
   const { CNY_PER_USD } = await import("../../site/src/lib/price.ts");
-  assert.ok(typeof CNY_PER_USD === "number" && CNY_PER_USD > 0, "CNY_PER_USD in site/src/lib/price.ts is still a placeholder");
+  const valid = (value) => Number.isFinite(value) && value > 0;
+  for (const bad of [null, undefined, "7", 0, -7, NaN, Infinity]) assert.ok(!valid(bad), String(bad));
+  assert.ok(valid(CNY_PER_USD), `CNY_PER_USD in site/src/lib/price.ts is ${CNY_PER_USD}`);
 });
 
 test("discounts and yuan prices are computed, not written into the pages", () => {
   // The multiplier is set in sub2api and the yuan rate in price.ts, so a number in the text would go stale.
-  const fixed = /[一二三四五六七八九\d]\s*折|\d\s*% (?:of|off|below)|比官方|美元额度 = \d|credit costs \d|[¥￥]\s*\d/;
-  for (const bad of ["官方价三折", "2.75 折", "30% of official price", "比官方低 70%", "1 美元额度 = 5 元", "¥15"]) assert.match(bad, fixed);
+  const fixed = /[一二三四五六七八九\d]\s*折|\d\s*% (?:of|off|below)|比官方|美元余额 = \d|of balance = \d|[¥￥]\s*\d/;
+  for (const bad of ["官方价三折", "2.75 折", "30% of official price", "比官方低 70%", "1 美元余额 = 7 元", "US$1 of balance = 7 yuan", "¥15"]) assert.match(bad, fixed);
   assert.deepEqual(sources.filter(({ text }) => fixed.test(text)).map(({ name }) => name), []);
 });
 

@@ -19,7 +19,7 @@ npm run screenshots -- /path/to/output          # drives Chrome against fixture 
 ```
 
 - The client version, download link and checksum are in `src/lib/links.ts`. Update them with each installer release.
-- What one US dollar of credit costs in yuan is `CNY_PER_USD` in `src/lib/price.ts`, and nowhere else. `tools/site-check` fails while it is a placeholder.
+- The yuan prices use `CNY_PER_USD` in `src/lib/price.ts`, the owner's fixed number of yuan per US dollar of balance. It is written nowhere else and only affects what is shown. `tools/site-check` fails when it is not a positive number.
 - The discount in the texts is computed from the prices and multiplier sub2api returns. It is left out when a model has no official price or is not cheaper. In the docs, write `{{discount}}` and `{{cnyRate}}`.
 - The contact line in `src/components/TopUp.tsx` uses the same wording as the desktop client. Keep both in step.
 - The theme is shared with the console through the `theme` key in `localStorage`.

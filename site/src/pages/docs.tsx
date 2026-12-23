@@ -3,7 +3,7 @@ import { mount } from '../mount.tsx'
 import chinese from '../docs/zh.html?raw'
 import english from '../docs/en.html?raw'
 import { discountLabel, discountLabelEn, plazaDiscount } from '../lib/plaza.ts'
-import { cnyRate } from '../lib/price.ts'
+import { CNY_PER_USD } from '../lib/price.ts'
 import { useSite } from '../session.tsx'
 
 // The articles are plain HTML files in src/docs: edit those to change the text.
@@ -62,8 +62,9 @@ function parse(html: string, copy: string): Section[] {
 }
 
 /** Fills in {{discount}}, a sentence that is left out while the discount is unknown, and {{cnyRate}}. */
+// The values end up in innerHTML unescaped, so they may only come from numbers or constants in the code.
 function buildArticles(share: number | null): Record<Language, Section[]> {
-  const fillPrices = (html: string, discount: string) => html.replaceAll('{{discount}}', discount).replaceAll('{{cnyRate}}', cnyRate)
+  const fillPrices = (html: string, discount: string) => html.replaceAll('{{discount}}', discount).replaceAll('{{cnyRate}}', String(CNY_PER_USD))
   return {
     zh: parse(fillPrices(chinese, share == null ? '' : `全部模型${discountLabel(share)}。`), TEXT.zh.copy),
     en: parse(fillPrices(english, share == null ? '' : `All models cost ${discountLabelEn(share)}. `), TEXT.en.copy),

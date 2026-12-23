@@ -8,7 +8,7 @@ import { apiOrigin, consolePaths, pages } from '../lib/links.ts'
 import {
   discountLabel, formatCny, formatUsd, offersOf, paidTiers, plazaDiscount, platformName, type Offer, type Plaza, type PlazaGroup,
 } from '../lib/plaza.ts'
-import { cnyRate } from '../lib/price.ts'
+import { CNY_PER_USD } from '../lib/price.ts'
 import { mount } from '../mount.tsx'
 import { useSite } from '../session.tsx'
 
@@ -156,7 +156,7 @@ function PlazaState() {
           <p className="plazaDiscount">
             <strong>全部模型{discount}</strong>
             <span>
-              例如官方价 {formatUsd(10)} 的用量，实收 {formatUsd(10 * share)}，即人民币 {formatCny(10 * share)}。
+              例如官方价 {formatUsd(10)} 的用量，实收 {formatUsd(10 * share)} 余额，约人民币 {formatCny(10 * share)}。
             </span>
           </p>
         )}
@@ -189,7 +189,7 @@ function Models() {
     <main className="page">
       <h1>模型广场</h1>
       <p className="lede">
-        价格以美元计，已包含分组倍率。人民币价按 1 美元额度 = {cnyRate} 元换算。可用模型取决于密钥所在的分组，实际扣费以控制台的使用记录为准。
+        价格以美元计，已包含分组倍率。人民币价按 1 美元余额 = {CNY_PER_USD} 元人民币折算。可用模型取决于密钥所在的分组，实际扣费以控制台的使用记录为准。
       </p>
       <PlazaState />
       <section className="endpoints">

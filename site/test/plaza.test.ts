@@ -134,7 +134,6 @@ test('yuan prices are the dollar price times the configured rate, without roundi
   assert.equal(formatCny(0.0000001, 5), '¥5e-7')
   assert.equal(formatCny(0, 5), '¥0.00')
   assert.equal(formatCny(null, 5), '—')
-  assert.equal(formatCny(3, null), '¥待定')
 })
 
 test('comparison marks the lowest price and matches long-context tiers by start', () => {

@@ -1,4 +1,4 @@
-import { cnyRate } from '../lib/price.ts'
+import { CNY_PER_USD } from '../lib/price.ts'
 import { discountLabel, plazaDiscount } from '../lib/plaza.ts'
 import { useSite } from '../session.tsx'
 import { useRef } from 'react'
@@ -27,7 +27,7 @@ export function TopUp() {
           <div>
             <p id="contact-text">{CONTACT}</p>
             <p id="contact-rate">
-              1 美元额度 = {cnyRate} 元。{discount && `模型价格为${discount}。`}
+              充值按 1 美元余额 = {CNY_PER_USD} 元人民币折算。{discount && `模型价格为${discount}。`}
             </p>
             <button type="button" onClick={() => dialog.current?.close()}>
               关闭
