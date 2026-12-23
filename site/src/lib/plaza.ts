@@ -1,4 +1,5 @@
 import { api } from './api.ts'
+import { CNY_PER_USD } from './price.ts'
 
 // Response of GET /api/v1/model-plaza. Prices are USD per token (or per image /
 // request) before the group multiplier; see model_plaza_handler.go in sub2api.
@@ -187,27 +188,87 @@ export function unitPrices(offer: Offer): { label: string; price: number }[] {
 
 export const unitOf = (model: PlazaModel) => (billingMode(model) === 'image' ? '张' : '次')
 
-export function formatUsd(value: number | null | undefined): string {
+/** At least two decimals, and as many as the price needs: a small price is never rounded to zero. */
+function formatMoney(symbol: string, value: number | null | undefined): string {
   if (value == null || !Number.isFinite(value)) return '—'
-  if (value !== 0 && Math.abs(value) < 0.000001) return `$${value}`
-  const text = String(tidy(value))
+  const exact = tidy(value)
+  if (exact !== 0 && Math.abs(exact) < 0.000001) return `${symbol}${exact}`
+  const text = String(exact)
   const decimals = text.split('.')[1]?.length ?? 0
-  return `$${decimals < 2 ? value.toFixed(2) : text}`
+  return `${symbol}${decimals < 2 ? exact.toFixed(2) : text}`
 }
 
-/** Positive when Fluxgate is cheaper than the official base input price. */
-export function officialSaving(offer: Offer): number | null {
-  const paid = paidTiers(offer)[0]?.prices.input_price
-  const official = officialTiers(offer.model)[0]?.prices.input_price
-  return paid == null || !official ? null : 1 - paid / official
+export const formatUsd = (usd: number | null | undefined) => formatMoney('$', usd)
+
+/** What a price in US dollars of credit costs in yuan. */
+export const formatCny = (usd: number | null | undefined, rate = CNY_PER_USD) =>
+  usd != null && rate == null ? '¥待定' : formatMoney('¥', usd == null || rate == null ? null : usd * rate)
+
+export interface PricedTier {
+  tier: Tier
+  /** The official prices of the same tier, only where this offer costs less: a price that is not lower is not compared. */
+  official: Tier['prices']
 }
 
-export function savingLabel(saving: number | null): string | null {
-  if (saving == null) return null
-  const percent = Math.round(Math.abs(saving) * 1000) / 10
-  if (percent === 0) return '与官方同价'
-  return `比官方${saving > 0 ? '低' : '高'} ${percent}%`
+/** The official tier that starts at the same length as a paid one. */
+const officialFor = (official: Tier[], tier: Tier, index: number) =>
+  official.find((entry) => entry.min === tier.min) ?? (index === 0 ? official[0] : undefined)
+
+/** Pairs each paid tier with the official tier that starts at the same length. */
+export function pricedTiers(offer: Offer): PricedTier[] {
+  const official = officialTiers(offer.model)
+  return paidTiers(offer).map((tier, index) => {
+    const match = officialFor(official, tier, index)
+    const prices = Object.fromEntries(
+      PRICE_FIELDS.map(([field]) => {
+        const [paid, reference] = [tier.prices[field], match?.prices[field]]
+        return [field, paid != null && reference != null && paid < reference ? reference : null]
+      }),
+    ) as Tier['prices']
+    return { tier, official: prices }
+  })
 }
+
+/** Official tiers that start where this offer has none. Empty when the base input price is not lower than the official one. */
+export function extraOfficialTiers(offer: Offer): Tier[] {
+  const paid = pricedTiers(offer)
+  if (paid[0]?.official.input_price == null) return []
+  return officialTiers(offer.model).slice(1).filter((entry) => !paid.some(({ tier }) => tier.min === entry.min))
+}
+
+/**
+ * The share of the official price that this offer costs (0.3 = 30%), which is the group multiplier when sub2api's
+ * base price is the official one. Null unless every price with an official counterpart has this same share, below 1.
+ */
+export function discountOf(offer: Offer): number | null {
+  const official = officialTiers(offer.model)
+  const shares = paidTiers(offer).flatMap((tier, index) => {
+    const match = officialFor(official, tier, index)
+    return PRICE_FIELDS.flatMap(([field]) => {
+      const [paid, reference] = [tier.prices[field], match?.prices[field]]
+      return paid != null && reference ? [Number((paid / reference).toFixed(4))] : []
+    })
+  })
+  const share = shares[0]
+  return share && share < 1 && shares.every((other) => other === share) ? share : null
+}
+
+/** The discount that holds for every offer at any time of day, or null when there is none. */
+export function plazaDiscount(plaza: Plaza | null): number | null {
+  const offers = plaza ? offersOf(plaza) : []
+  const share = offers[0] ? discountOf(offers[0]) : null
+  const same = offers.every((offer) => discountOf(offer) === share && !offer.group.peak_rate_enabled && !offer.model.time_pricing)
+  return same ? share : null
+}
+
+/** 0.3 in Chinese is "3 parts of 10"; whole parts are written as a Chinese numeral. */
+export function discountLabel(share: number | null): string | null {
+  if (share == null) return null
+  const parts = tidy(share * 10)
+  return `官方价${'一二三四五六七八九'[parts - 1] ?? `${parts} `}折`
+}
+
+export const discountLabelEn = (share: number | null) => (share == null ? null : `${tidy(share * 100)}% of official price`)
 
 export interface CompareRow {
   label: string
@@ -225,9 +286,14 @@ export function compareRows(offers: Offer[]): CompareRow[] {
     const ranked = known.length > 1 && lowest !== Math.max(...known)
     return {
       label,
-      cells: values.map((value) => (value == null ? null : formatUsd(value))),
+      cells: values.map((value) => (value == null ? null : `${formatUsd(value)}\n${formatCny(value)}`)),
       best: ranked ? values.flatMap((value, index) => (value === lowest ? [index] : [])) : [],
     }
+  }
+
+  const officialText = (offer: Offer, field: PriceField) => {
+    const price = pricedTiers(offer)[0]?.official[field]
+    return price == null ? null : formatUsd(price)
   }
 
   const tiers = offers.map(paidTiers)
@@ -253,15 +319,9 @@ export function compareRows(offers: Offer[]): CompareRow[] {
     ...unitLabels.map((label) =>
       money(label ? `单价（${label}）` : '单价', units.map((list) => list.find((unit) => unit.label === label)?.price)),
     ),
-    text('官方输入 / 1M', offers.map(({ model }) => {
-      const price = officialTiers(model)[0]?.prices.input_price
-      return price == null ? null : formatUsd(price)
-    })),
-    text('官方输出 / 1M', offers.map(({ model }) => {
-      const price = officialTiers(model)[0]?.prices.output_price
-      return price == null ? null : formatUsd(price)
-    })),
-    text('基础档输入对比', offers.map((offer) => savingLabel(officialSaving(offer)))),
+    text('官方输入 / 1M', offers.map((offer) => officialText(offer, 'input_price'))),
+    text('官方输出 / 1M', offers.map((offer) => officialText(offer, 'output_price'))),
+    text('折扣', offers.map((offer) => discountLabel(discountOf(offer)))),
   ]
   return rows.filter((row) => row.cells.some((cell) => cell != null))
 }

@@ -111,6 +111,19 @@ test("only clients that work with the Claude group are offered", () => {
   assert.deepEqual(sources.filter(({ name, text }) => name !== "src/lib/plaza.ts" && unsupported.test(text)).map(({ name }) => name), []);
 });
 
+// Fails on purpose until the owner has named the number: no guessed yuan price may go live.
+test("the price of one US dollar of credit in yuan is set", async () => {
+  const { CNY_PER_USD } = await import("../../site/src/lib/price.ts");
+  assert.ok(typeof CNY_PER_USD === "number" && CNY_PER_USD > 0, "CNY_PER_USD in site/src/lib/price.ts is still a placeholder");
+});
+
+test("discounts and yuan prices are computed, not written into the pages", () => {
+  // The multiplier is set in sub2api and the yuan rate in price.ts, so a number in the text would go stale.
+  const fixed = /[一二三四五六七八九\d]\s*折|\d\s*% (?:of|off|below)|比官方|美元额度 = \d|credit costs \d|[¥￥]\s*\d/;
+  for (const bad of ["官方价三折", "2.75 折", "30% of official price", "比官方低 70%", "1 美元额度 = 5 元", "¥15"]) assert.match(bad, fixed);
+  assert.deepEqual(sources.filter(({ text }) => fixed.test(text)).map(({ name }) => name), []);
+});
+
 test("the pages load nothing from another host", () => {
   const remote = /<(?:script|img|iframe|link)\b[^>]*(?:src|href)=["'{`]*(?:https?:)?\/\/|@import|url\(\s*["']?(?:https?:)?\/\//i;
   assert.deepEqual(sources.filter(({ text }) => remote.test(text)).map(({ name }) => name), []);
@@ -140,7 +153,7 @@ const known = (object, struct, where) => {
   for (const key of Object.keys(object)) assert.ok(struct.has(key), `${where}: sub2api does not send "${key}"`);
 };
 
-test("the model-plaza fixture has the shape sub2api sends", () => {
+test("the model-plaza fixtures have the shape sub2api sends", () => {
   const structs = {
     response: goStruct(go.plaza, "modelPlazaResponse"),
     group: goStruct(go.plaza, "modelPlazaGroup"),
@@ -151,9 +164,9 @@ test("the model-plaza fixture has the shape sub2api sends", () => {
     pricing: goStruct(go.channel, "userSupportedModelPricing"),
     interval: goStruct(go.channel, "userPricingIntervalDTO"),
   };
-  const plaza = fixture("model-plaza.json");
-  known(plaza, structs.response, "response");
-  for (const group of plaza.groups) {
+  const plazas = ["model-plaza.json", "model-plaza-launch.json"].map(fixture);
+  for (const plaza of plazas) known(plaza, structs.response, "response");
+  for (const group of plazas.flatMap((plaza) => plaza.groups)) {
     known(group, structs.group, group.name);
     for (const [key, { optional }] of structs.group) assert.ok(optional || key in group, `${group.name}: missing "${key}"`);
     for (const model of group.models) {

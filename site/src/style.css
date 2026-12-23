@@ -40,6 +40,8 @@ code, pre { font-family: var(--mono); font-size: 0.92em; }
 input, select, textarea, button { font: inherit; color: inherit; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .muted { color: var(--muted); }
+.heroDiscount { font-size: 17px; }
+.heroDiscount strong { color: var(--accent); }
 .lede { color: var(--muted); font-size: 17px; max-width: 46em; }
 .error { color: var(--danger); }
 .note { color: var(--muted); font-size: 13px; margin: 8px 0 0; }
@@ -162,11 +164,14 @@ button:disabled, select:disabled { opacity: 0.55; cursor: not-allowed; }
 
 /* Model prices */
 .plazaDescription { white-space: pre-line; }
+.plazaDiscount { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; margin: 20px 0 0; }
+.plazaDiscount strong { color: var(--accent); font-size: 22px; }
 .offerGroup { margin-top: 40px; }
 .offerGroup > header p { margin: 8px 0 0; }
 .modelHead { display: flex; align-items: center; gap: 12px; }
 .tags { display: flex; flex-wrap: wrap; gap: 6px; }
 .tags span { padding: 1px 9px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); font-size: 12px; }
+.tags .discount { border-color: var(--accent); color: var(--accent); font-weight: 600; }
 .offers { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 350px), 1fr)); gap: 14px; margin-top: 16px; }
 .offer { padding: 18px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
 .offer.picked { border-color: var(--accent); }
@@ -180,6 +185,7 @@ button:disabled, select:disabled { opacity: 0.55; cursor: not-allowed; }
 .prices td, .prices thead th + th { text-align: right; padding-left: 10px; white-space: nowrap; }
 .prices tbody tr { border-top: 1px solid var(--line); }
 .prices td b { font: 600 14px var(--mono); }
+.prices td span { display: block; font: 13px var(--mono); }
 .prices td small { display: block; color: var(--muted); font-size: 11px; }
 .unitPrices { display: flex; flex-wrap: wrap; gap: 8px 18px; }
 .tray { position: sticky; bottom: 16px; z-index: 5; display: flex; align-items: center; gap: 16px; width: fit-content; margin: 24px auto 0; padding: 10px 12px 10px 20px; border: 1px solid var(--accent); border-radius: 14px; background: var(--panel); box-shadow: 0 12px 40px #0006; }
@@ -195,7 +201,7 @@ button:disabled, select:disabled { opacity: 0.55; cursor: not-allowed; }
 .compare thead th > * { display: block; }
 .compare tbody th { color: var(--muted); font-weight: 400; }
 .compare th:first-child { position: sticky; left: 0; min-width: 116px; background: var(--panel); }
-.compare td { font-family: var(--mono); }
+.compare td { font-family: var(--mono); white-space: pre-line; }
 .compare .best { color: var(--accent); font-weight: 700; }
 .endpoints { margin-top: 56px; }
 .endpoints dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin: 18px 0; }

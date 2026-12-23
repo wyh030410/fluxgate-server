@@ -1,7 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Copy } from '../components/Copy.tsx'
+import { useDiscountDescription } from '../description.ts'
 import { apiOrigin, consolePaths, pages, windowsClient } from '../lib/links.ts'
-import { loadPlaza, sampleModels } from '../lib/plaza.ts'
+import { discountLabel, plazaDiscount, sampleModels } from '../lib/plaza.ts'
+import { cnyRate } from '../lib/price.ts'
 import { mount } from '../mount.tsx'
 import { useSite } from '../session.tsx'
 
@@ -14,7 +16,9 @@ function DownloadLink({ className }: { className?: string }) {
 }
 
 function Hero() {
-  const { session, settings } = useSite()
+  const { session, settings, plaza } = useSite()
+  const discount = discountLabel(plazaDiscount(plaza))
+  useDiscountDescription(discount)
   return (
     <section className="hero" id="download">
       <div className="beams" aria-hidden="true">
@@ -29,6 +33,11 @@ function Hero() {
         <p className="lede">
           Fluxgate 是按用量计费的 Claude API 网关。把 API 密钥粘贴到 Windows 客户端即可对话，也可以接入 Claude Code 或自己的应用。
         </p>
+        {discount && (
+          <p className="heroDiscount">
+            全部模型<strong>{discount}</strong>，1 美元额度 = {cnyRate} 元。
+          </p>
+        )}
         <div className="actions">
           <a className="button primary" href={pages.models}>
             查看模型与价格
@@ -173,20 +182,10 @@ function Claude() {
 }
 
 function Developers() {
-  const { session } = useSite()
-  const [models, setModels] = useState<string[]>([])
+  const { plaza } = useSite()
   const [model, setModel] = useState('')
-  const ready = session !== undefined
-  const token = session?.token
-
-  useEffect(() => {
-    if (!ready) return
-    // Only suggestions for the sample; the page works without them.
-    loadPlaza(token).then(
-      (plaza) => setModels(sampleModels(plaza)),
-      () => undefined,
-    )
-  }, [ready, token])
+  // Only suggestions for the sample; the page works without them.
+  const models = plaza ? sampleModels(plaza) : []
 
   const chosen = model || models[0] || '模型名称'
   const snippet = `curl ${apiOrigin}/v1/chat/completions \\
@@ -246,6 +245,7 @@ function Developers() {
 }
 
 function Faq() {
+  const discount = discountLabel(plazaDiscount(useSite().plaza))
   return (
     <section className="section faq" id="faq">
       <h2>常见问题</h2>
@@ -258,7 +258,8 @@ function Faq() {
       <details>
         <summary>怎么计费？</summary>
         <p>
-          按实际使用的 token 计费，单位是美元 / 每百万 token，输入和输出价格不同。支持缓存的模型，缓存读取和缓存写入单独计价。具体价格见
+          按实际使用的 token 计费，单位是美元 / 每百万 token，输入和输出价格不同。支持缓存的模型，缓存读取和缓存写入单独计价。
+          {discount && `全部模型${discount}。`}1 美元额度 = {cnyRate} 元。具体价格见
           <a href={pages.models}>模型广场</a>，实际扣费以控制台的使用记录为准。
         </p>
       </details>

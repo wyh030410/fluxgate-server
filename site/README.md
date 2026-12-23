@@ -4,12 +4,12 @@ Static React pages served from the site root of `fluxgate.tech`. Accounts, keys,
 
 | Page | Source | Data |
 | --- | --- | --- |
-| `/` (`home.html`) | `src/pages/home.tsx` | model names from `/api/v1/model-plaza` |
+| `/` (`home.html`) | `src/pages/home.tsx` | `/api/v1/model-plaza` |
 | `/models.html` | `src/pages/models.tsx` | `/api/v1/model-plaza` |
 | `/docs.html` | `src/pages/docs.tsx`; the text is in `src/docs/zh.html` and `en.html` | none |
 | `/playground.html` | `src/pages/playground.tsx`, `src/lib/keys.ts`, `src/lib/chat.ts` | `/api/v1/keys`, `/v1/models`, `/v1/chat/completions` |
 
-Every page also reads `/api/v1/settings/public`, and `/api/v1/auth/me` when the console's login token is in `localStorage`.
+Every page also reads `/api/v1/settings/public`, `/api/v1/model-plaza` (the top-up dialog names the discount), and `/api/v1/auth/me` when the console's login token is in `localStorage`.
 
 ```sh
 npm ci
@@ -19,7 +19,9 @@ npm run screenshots -- /path/to/output          # drives Chrome against fixture 
 ```
 
 - The client version, download link and checksum are in `src/lib/links.ts`. Update them with each installer release.
-- The top-up dialog in `src/components/TopUp.tsx` uses the same wording as the desktop client. Keep both in step.
+- What one US dollar of credit costs in yuan is `CNY_PER_USD` in `src/lib/price.ts`, and nowhere else. `tools/site-check` fails while it is a placeholder.
+- The discount in the texts is computed from the prices and multiplier sub2api returns. It is left out when a model has no official price or is not cheaper. In the docs, write `{{discount}}` and `{{cnyRate}}`.
+- The contact line in `src/components/TopUp.tsx` uses the same wording as the desktop client. Keep both in step.
 - The theme is shared with the console through the `theme` key in `localStorage`.
 - The playground handles the user's API key. Keep replies as plain text, and keep only the selected key in memory. Changes to it need a security review.
 - Fixtures are in `tools/site-check/fixtures/`. `tools/site-check/` compares them, the types and the console links with `src/sub2api`, so run it after updating sub2api.

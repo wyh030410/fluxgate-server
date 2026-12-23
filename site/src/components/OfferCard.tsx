@@ -1,13 +1,14 @@
 import {
   billingMode,
+  discountLabel,
+  discountOf,
+  extraOfficialTiers,
+  formatCny,
   formatUsd,
-  officialSaving,
-  officialTiers,
-  paidTiers,
   platformName,
   PRICE_FIELDS,
+  pricedTiers,
   rateOf,
-  savingLabel,
   unitOf,
   unitPrices,
   type Offer,
@@ -18,22 +19,15 @@ import { Copy } from './Copy.tsx'
 const clock = (time: string) => time.replace(/^(\d{2}:\d{2}):00$/, '$1')
 
 function TokenPrices({ offer }: { offer: Offer }) {
-  const paid = paidTiers(offer)
-  const official = officialTiers(offer.model)
-  if (!paid.length) return <p className="muted">暂无价格</p>
-  // Pair each paid tier with the official tier that starts at the same length.
-  const columns = paid.map((tier, index) => ({
-    tier,
-    official: official.find((entry) => entry.min === tier.min) ?? (index === 0 ? official[0] : undefined),
-  }))
-  const unmatched = official.filter((entry) => !columns.some((column) => column.official === entry))
+  const columns = pricedTiers(offer)
+  if (!columns.length) return <p className="muted">暂无价格</p>
   const rows = PRICE_FIELDS.filter(([field]) => columns.some(({ tier }) => tier.prices[field] != null))
   return (
     <>
       <table className="prices">
         <thead>
           <tr>
-            <th scope="col">美元 / 1M token</th>
+            <th scope="col">每 1M token</th>
             {columns.map(({ tier }) => (
               <th scope="col" key={tier.min}>
                 {tier.label || '价格'}
@@ -45,24 +39,25 @@ function TokenPrices({ offer }: { offer: Offer }) {
           {rows.map(([field, label]) => (
             <tr key={field}>
               <th scope="row">{label}</th>
-              {columns.map(({ tier, official: reference }) => (
+              {columns.map(({ tier, official }) => (
                 <td key={tier.min}>
                   <b>{formatUsd(tier.prices[field])}</b>
-                  {reference?.prices[field] != null && <small>官方 {formatUsd(reference.prices[field])}</small>}
+                  {tier.prices[field] != null && <span>{formatCny(tier.prices[field])}</span>}
+                  {official[field] != null && <small>官方 {formatUsd(official[field])}</small>}
                 </td>
               ))}
             </tr>
           ))}
         </tbody>
       </table>
-      {paid.length > 1 && (
+      {columns.length > 1 && (
         <p className="note">
           {offer.model.long_context_basis === 'marginal'
             ? '长上下文：只有超出部分按更高档位计价。'
             : '长上下文：输入达到更高档位时，整次请求按该档计价。'}
         </p>
       )}
-      {unmatched.map((tier) => (
+      {extraOfficialTiers(offer).map((tier) => (
         <p className="note" key={tier.min}>
           官方在 {tier.label} 另有档位：输入 {formatUsd(tier.prices.input_price)}，输出 {formatUsd(tier.prices.output_price)}。
         </p>
@@ -79,7 +74,7 @@ function UnitPrices({ offer }: { offer: Offer }) {
       {prices.map(({ label, price }) => (
         <span key={label}>
           {label && `${label} `}
-          <b>{formatUsd(price)}</b> / {unitOf(offer.model)}
+          <b>{formatUsd(price)}</b>（{formatCny(price)}）/ {unitOf(offer.model)}
         </span>
       ))}
     </p>
@@ -114,7 +109,7 @@ interface Props {
 
 export function OfferCard({ offer, title, picked, pickable, onPick }: Props) {
   const { model, group } = offer
-  const saving = savingLabel(officialSaving(offer))
+  const discount = discountLabel(discountOf(offer))
   return (
     <article className={picked ? 'offer picked' : 'offer'}>
       <div className="offerHead">
@@ -127,8 +122,8 @@ export function OfferCard({ offer, title, picked, pickable, onPick }: Props) {
       </div>
       <p className="tags">
         {model.platform !== group.platform && <span>{platformName(model.platform)}</span>}
+        {discount && <span className="discount">{discount}</span>}
         <span>倍率 ×{rateOf(offer)}</span>
-        {saving && <span>{saving}</span>}
       </p>
       {billingMode(model) === 'token' ? <TokenPrices offer={offer} /> : <UnitPrices offer={offer} />}
       <Surcharges model={model} />
