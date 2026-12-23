@@ -1,3 +1,4 @@
+import '../hero.css'
 import { useEffect, useState } from 'react'
 import { Copy } from '../components/Copy.tsx'
 import { apiOrigin, consolePaths, pages, windowsClient } from '../lib/links.ts'
@@ -16,20 +17,15 @@ function DownloadLink({ className }: { className?: string }) {
 function Hero() {
   const { session, settings } = useSite()
   return (
-    <section className="hero" id="download">
-      <div className="beams" aria-hidden="true">
-        <i />
-        <i />
-        <i />
-      </div>
-      <div className="heroInner">
-        <h1>
-          <span>Claude 对话</span> 与 API 接入
+    <section className="mx-auto grid max-w-[1184px] items-center gap-8 border-0 border-b border-solid border-[var(--line)] px-5 py-12 lg:grid-cols-[1.05fr_1fr] lg:gap-14 lg:px-7 lg:py-20" id="download">
+      <div className="min-w-0">
+        <h1 className="text-[clamp(2.5rem,5vw,4.25rem)] leading-[1.1]">
+          <span className="block text-[var(--accent)]">Claude 对话</span> 与 API 接入
         </h1>
-        <p className="lede">
+        <p className="my-5 max-w-prose text-base leading-relaxed text-[var(--muted)] lg:text-lg">
           Fluxgate 是按用量计费的 Claude API 网关。把 API 密钥粘贴到 Windows 客户端即可对话，也可以接入 Claude Code 或自己的应用。
         </p>
-        <div className="actions">
+        <div className="my-6 flex flex-wrap gap-3 [&_.button]:transition-none">
           <a className="button primary" href={pages.models}>
             查看模型与价格
           </a>
@@ -73,7 +69,7 @@ function Hero() {
         </div>
         <div className="appBody">
           <div className="appSide">
-            <strong>＋ 新对话</strong>
+            <strong>新对话</strong>
             <span className="on">整理会议纪要</span>
             <span>解释一段代码</span>
             <span>翻译产品说明</span>
