@@ -264,6 +264,9 @@ for f in OWNER-GUIDE.md RUNBOOK.md; do
   grep -q '1\.7 业主验收（网页流程' "$ROOT/deploy/sub2api/$f" || bad "$f: the website acceptance (QA 1.7) is missing"
   grep -q 'curl.exe -sS https://fluxgate.tech/v1/messages' "$ROOT/deploy/sub2api/$f" || bad "$f: the Windows curl.exe line of the acceptance is missing"
 done
+og_acc=$(awk '/^用时：/{p=1} /^## B\./{p=0} p' "$ROOT/deploy/sub2api/OWNER-GUIDE.md")
+rb_acc=$(awk '/^   用时：/{p=1} /^5\. \*\*失败时\*\*/{p=0} p' "$ROOT/deploy/sub2api/RUNBOOK.md" | sed 's/^   //')
+[ -n "$og_acc" ] && [ "$og_acc" = "$rb_acc" ] || bad "OWNER-GUIDE C and RUNBOOK section 10 step 4 (1.7 acceptance) must be identical"
 grep -q '目前不提供客户端下载' "$ROOT/deploy/sub2api/NOTICE-AND-REFUNDS.md" || bad "NOTICE-AND-REFUNDS: the notice draft must say 目前不提供客户端下载"
 grep -q '除我们为本次申请发给您的核验码外，请勿发送密码、API key 或任何网站发来的验证码。' "$ROOT/deploy/sub2api/NOTICE-AND-REFUNDS.md" || bad "NOTICE-AND-REFUNDS: the do-not-send sentence must stay (security item 4)"
 grep -Eq '不再提供|新版客户端|下载新版' "$ROOT/deploy/sub2api/NOTICE-AND-REFUNDS.md" && bad "NOTICE-AND-REFUNDS: no text about a new client or downloading it"
