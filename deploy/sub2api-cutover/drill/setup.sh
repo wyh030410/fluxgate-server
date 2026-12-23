@@ -36,7 +36,7 @@ if [ ! -s "$D/tls/bundle.pem" ]; then
 fi
 command -v ss >/dev/null && ss -V 2>/dev/null | grep -q iproute2 || apk add --no-cache iproute2 >/dev/null 2>&1 || true
 umask 022
-# static site = the locked PR #30 artifact, plus a 1-byte stand-in installer
+# static site = the locked PR #30 artifact, plus a 1-byte stand-in installer (must still be a 404)
 cp -r "$web"/. "$D/www/"; mkdir -p "$D/www/download"; printf 'x' > "$D/www/download/Fluxgate-Setup-latest-x64.exe"
 # nginx: production files rendered for loopback ports and drill paths
 render() {

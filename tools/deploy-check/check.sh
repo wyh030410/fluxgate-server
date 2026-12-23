@@ -256,11 +256,26 @@ grep -q 'scoped_admin_api_keys' "$CM" && grep -q "key = 'admin_api_key'" "$CM" |
 grep -q "sudo bash -c 'umask 077; IFS= read -rs k; printf \"%s\\\\n\" \"\$k\" > /root/fluxgate-step1.key'" "$ROOT/deploy/sub2api/RUNBOOK.md" "$ROOT/deploy/sub2api/OWNER-GUIDE.md" || bad "RUNBOOK/OWNER-GUIDE: the key handover command is missing or changed"
 grep -q 'ssh -N -L 18092:127.0.0.1:18092 fluxgate' "$ROOT/deploy/sub2api/OWNER-GUIDE.md" || bad "OWNER-GUIDE A: the tunnel must target the CSP listener 18092"
 grep -q 'ssh -N -L 18090:' "$ROOT/deploy/sub2api/OWNER-GUIDE.md" "$ROOT/deploy/sub2api/RUNBOOK.md" && bad "OWNER-GUIDE/RUNBOOK: the admin tunnel still targets 18090 (no second CSP)"
-# 0.6.6 install note: the release installer's SHA256 replaces the placeholder, the same in both copies
-shaline() { grep -o '安装包文件名是 `Fluxgate-Setup-0.6.6-x64.exe`，SHA256：`[^`]*`' "$1" | head -1; }
-og=$(shaline "$ROOT/deploy/sub2api/OWNER-GUIDE.md"); rb=$(shaline "$ROOT/deploy/sub2api/RUNBOOK.md")
-printf '%s' "$og" | grep -Eq 'SHA256：`[0-9a-f]{64}`$' || bad "OWNER-GUIDE C: the release installer SHA256 is still a placeholder or missing"
-[ -n "$og" ] && [ "$og" = "$rb" ] || bad "OWNER-GUIDE C and RUNBOOK section 10 step 7 item 5 must give the same installer name and SHA256"
+# No client at launch (owner 2026-12-23): nothing tells anyone to install or download a client,
+# and the owner's acceptance is the website flow (QA 1.7).
+grep -Eq '0847a287|Fluxgate-Setup-0\.6\.6|Get-FileHash|SHA256SUMS' "$ROOT/deploy/sub2api/OWNER-GUIDE.md" && bad "OWNER-GUIDE: the client install note must be gone"
+grep -Eq '0847a287|Get-FileHash|owner-install-note' "$ROOT/deploy/sub2api/RUNBOOK.md" && bad "RUNBOOK: the client install note must be gone"
+for f in OWNER-GUIDE.md RUNBOOK.md; do
+  grep -q '1\.7 业主验收（网页流程' "$ROOT/deploy/sub2api/$f" || bad "$f: the website acceptance (QA 1.7) is missing"
+  grep -q 'curl.exe -sS https://fluxgate.tech/v1/messages' "$ROOT/deploy/sub2api/$f" || bad "$f: the Windows curl.exe line of the acceptance is missing"
+done
+grep -q '目前不提供客户端下载' "$ROOT/deploy/sub2api/NOTICE-AND-REFUNDS.md" || bad "NOTICE-AND-REFUNDS: the notice draft must say 目前不提供客户端下载"
+grep -q '除我们为本次申请发给您的核验码外，请勿发送密码、API key 或任何网站发来的验证码。' "$ROOT/deploy/sub2api/NOTICE-AND-REFUNDS.md" || bad "NOTICE-AND-REFUNDS: the do-not-send sentence must stay (security item 4)"
+grep -Eq '不再提供|新版客户端|下载新版' "$ROOT/deploy/sub2api/NOTICE-AND-REFUNDS.md" && bad "NOTICE-AND-REFUNDS: no text about a new client or downloading it"
+for row in '不提供任何安装包，旧版本也不提供' '全站爬一遍' '新站没有客户端下载入口'; do
+  grep -q "$row" "$ROOT/deploy/sub2api/RUNBOOK.md" || bad "RUNBOOK 9.5: '$row' missing"
+done
+# Old-client notice (security 2026-12-23 items 1 and 4): static, no script, no token, no fluxgate://,
+# asks nobody for a key, says nothing about a new client.
+up="$ROOT/deploy/sub2api-cutover/compat/desktop-upgrade.html"
+grep -q '<h1>此版本已停用</h1>' "$up" && grep -q '请到 fluxgate.tech 网页注册并领取 key 使用。' "$up" || bad "desktop-upgrade.html: the discontinued notice text is missing"
+grep -Eiq '<script|<form|<iframe|fluxgate://|token|下载|download|新版|new version|发送|send' "$up" && bad "desktop-upgrade.html: script, form, token, fluxgate://, download, new-version or send wording found"
+grep -rIl 'fluxgate://' "$ROOT/deploy/sub2api-cutover/nginx" "$ROOT/deploy/sub2api-cutover/compat" "$ROOT/deploy/sub2api/qa" && bad "fluxgate:// must not appear in any nginx config or compat page (security item 1)"
 grep -q 'getent group fluxgate-backup' "$ROOT/deploy/sub2api/RUNBOOK.md" || bad "RUNBOOK section 2: the 0640 backup conditions (pull group holds only fluxgate-pull) are missing"
 # end-of-step-0 listener check (security): only 127.0.0.1:18090/18092, outside probe, modes, undo
 rb1x=$(sed -n '/^\*\*第 0 步结束时的监听检查\*\*/,/^5\. /p' "$ROOT/deploy/sub2api/RUNBOOK.md")
@@ -385,27 +400,42 @@ docker run --rm \
   -v "$le2:/etc/letsencrypt:ro" \
   "$NGINX_IMAGE" nginx -t -q
 
-echo "== downloads: static files, never the SPA (desktop PR #37), on real nginx with a fixture"
-grep -Eq '^location = /download/latest\.json|^    location = /download/latest\.json' "$CUT/nginx/fluxgate-static.conf" || { echo "fluxgate-static: no exact location for /download/latest.json" >&2; exit 1; }
-[ "$(grep -c 'try_files \$uri =404;' "$CUT/nginx/fluxgate-static.conf")" -ge 6 ] || { echo "fluxgate-static: download locations must use try_files \$uri =404" >&2; exit 1; }
-DL="$WORK/dl"; mkdir -p "$DL/www/download" "$DL/www/downloads/fluxgate-agent" "$DL/conf"
+echo "== no client downloads (owner 2026-12-23, QA 9.5, security items 2 and 3): real nginx, files on disk"
+for l in 'location ^~ /download/ { return 404; }' 'location ^~ /downloads/ { return 404; }' 'location = /download { return 404; }' 'location = /downloads { return 404; }'; do
+  grep -qxF "$l" "$CUT/nginx/fluxgate-static.conf" || { echo "fluxgate-static: '$l' missing" >&2; exit 1; }
+done
+grep -Eq 'root|alias|try_files' <<EOF_DL && { echo "fluxgate-static: a download location still serves files" >&2; exit 1; }
+$(grep -E '/downloads?' "$CUT/nginx/fluxgate-static.conf" | grep -v '^#')
+EOF_DL
+DL="$WORK/dl"; mkdir -p "$DL/www/download" "$DL/www/downloads/fluxgate-agent/tools" "$DL/www/site" "$DL/conf"
+# Files a careless upload could leave on disk: none of them may be served.
 printf '{"version":"0.0.0-fixture"}\n' > "$DL/www/download/latest.json"
-printf 'fixture installer\n' > "$DL/www/download/Fluxgate-Setup-fixture-x64.exe"
-(cd "$DL/www/download" && sha256sum Fluxgate-Setup-fixture-x64.exe > SHA256SUMS.txt)
+for n in Fluxgate-Setup-latest-x64.exe Fluxgate-Setup-0.6.6-x64.exe Fluxgate-Setup-0.6.3-r3-x64.exe; do printf 'fixture installer\n' > "$DL/www/download/$n"; done
+(cd "$DL/www/download" && sha256sum ./*.exe > SHA256SUMS.txt)
+printf '{"schema":1,"tools":{}}\n' > "$DL/www/downloads/fluxgate-agent/tools/tool-versions.json"
+printf '{"version":"0.0.0-fixture"}\n' > "$DL/www/downloads/fluxgate-agent/latest.json"
+printf '<!doctype html><title>Fluxgate</title><script src="/site/app.js"></script><a href="/register">注册</a><a href="https://www.usebruno.com/downloads">Bruno</a>\n' > "$DL/www/home.html"
+for n in models docs playground; do cp "$DL/www/home.html" "$DL/www/$n.html"; done
+printf 'const a="/register";\n' > "$DL/www/site/app.js"
 chmod -R a+rX "$DL"
-printf 'server {\n    listen 8080;\n    server_name _;\n    include snippets/fluxgate-static.conf;\n    location / { default_type text/html; return 200 "<html>spa</html>"; }\n}\n' > "$DL/conf/dl.conf"
-dlc=$(docker run -d -p 127.0.0.1::8080 -v "$DL/conf:/etc/nginx/conf.d:ro" -v "$DL/www:/var/www/fluxgate:ro" \
-  -v "$CUT/nginx/fluxgate-static.conf:/etc/nginx/snippets/fluxgate-static.conf:ro" \
-  -v "$CUT/nginx/fluxgate-site-headers.conf:/etc/nginx/snippets/fluxgate-site-headers.conf:ro" "$NGINX_IMAGE")
-sleep 2; dlport=$(docker port "$dlc" 8080/tcp | head -1 | sed 's/.*://')
-dlrc=0; sh "$ROOT/tools/deploy-check/download-check.sh" "http://127.0.0.1:$dlport" || dlrc=1
-# No tool manifest at launch (coco, 2026-12-22): tool-versions.json is a real 404 (nginx's own error page), never the site.
-tv=$(curl -s -o "$WORK/tv.body" -w '%{http_code}' "http://127.0.0.1:$dlport/downloads/fluxgate-agent/tools/tool-versions.json")
-[ "$tv" = 404 ] && ! grep -q spa "$WORK/tv.body" || { echo "tool-versions.json must be a 404 from nginx, got $tv" >&2; dlrc=1; }
-rm "$DL/www/download/latest.json"
-sh "$ROOT/tools/deploy-check/download-check.sh" "http://127.0.0.1:$dlport" >/dev/null 2>&1 || { echo "download-check must accept an unpublished latest.json (404)" >&2; dlrc=1; }
-printf '<html>not json</html>\n' > "$DL/www/download/latest.json"
-sh "$ROOT/tools/deploy-check/download-check.sh" "http://127.0.0.1:$dlport" >/dev/null 2>&1 && { echo "download-check passed with a non-JSON latest.json (negative case)" >&2; dlrc=1; }
+printf 'server {\n    listen 8080;\n    server_name _;\n    include snippets/fluxgate-static.conf;\n    location = / { root /var/www/fluxgate; try_files /home.html =404; }\n    location / { default_type text/html; return 200 "<html><div id=\\"app\\"></div>spa</html>"; }\n}\n' > "$DL/conf/dl.conf"
+dl_run() { docker run -d -p 127.0.0.1::8080 -v "$DL/conf:/etc/nginx/conf.d:ro" -v "$DL/www:/var/www/fluxgate:ro" \
+  -v "$1:/etc/nginx/snippets/fluxgate-static.conf:ro" \
+  -v "$CUT/nginx/fluxgate-site-headers.conf:/etc/nginx/snippets/fluxgate-site-headers.conf:ro" "$NGINX_IMAGE"; }
+dlc=$(dl_run "$CUT/nginx/fluxgate-static.conf"); sleep 2; dlport=$(docker port "$dlc" 8080/tcp | head -1 | sed 's/.*://')
+dlrc=0; UPDATE_PATHS=/download/fg-update-probe.json sh "$ROOT/tools/deploy-check/download-check.sh" "http://127.0.0.1:$dlport" || dlrc=1
+# negative 1: a site page linking a download must fail
+printf '<!doctype html><a href="/#download">下载</a>\n' > "$DL/www/docs.html"
+sh "$ROOT/tools/deploy-check/download-check.sh" "http://127.0.0.1:$dlport" >/dev/null 2>&1 && { echo "download-check passed with a #download link on a page (negative case)" >&2; dlrc=1; }
+cp "$DL/www/home.html" "$DL/www/docs.html"
+printf 'const w={href:"/download/Fluxgate-Setup-0.6.3-r3-x64.exe"};\n' > "$DL/www/site/app.js"
+sh "$ROOT/tools/deploy-check/download-check.sh" "http://127.0.0.1:$dlport" >/dev/null 2>&1 && { echo "download-check passed with an installer reference in site JS (negative case)" >&2; dlrc=1; }
+printf 'const a="/register";\n' > "$DL/www/site/app.js"
+docker rm -f "$dlc" >/dev/null
+# negative 2: the old serving rules (files from disk) must fail
+sed 's|^location \^~ /download/ { return 404; }|location ^~ /download/ { root /var/www/fluxgate; try_files $uri =404; }|' "$CUT/nginx/fluxgate-static.conf" > "$DL/static-serving.conf"
+dlc=$(dl_run "$DL/static-serving.conf"); sleep 2; dlport=$(docker port "$dlc" 8080/tcp | head -1 | sed 's/.*://')
+sh "$ROOT/tools/deploy-check/download-check.sh" "http://127.0.0.1:$dlport" >/dev/null 2>&1 && { echo "download-check passed while /download/ serves files (negative case)" >&2; dlrc=1; }
 docker rm -f "$dlc" >/dev/null
 [ "$dlrc" = 0 ] || { echo "download checks failed" >&2; exit 1; }
 
@@ -437,12 +467,12 @@ for f in fluxgate-sub2api.conf pool.hardened.conf; do
   grep -q '^    include snippets/fluxgate-no-cred-query.conf;' "$CUT/nginx/$f" || { echo "$f: server-level include of fluxgate-no-cred-query.conf missing" >&2; exit 1; }
 done
 grep -q '^    /api/v1/settings/email-unsubscribe 0;' "$CUT/nginx/fluxgate-limits.conf" || { echo "fluxgate-limits.conf: email-unsubscribe exemption missing" >&2; exit 1; }
-[ "$(sha256sum "$CUT/compat/desktop-upgrade.html" | cut -d' ' -f1)" = 9588dfa76bf423bdfea05a41e52027b87e66073b72cbde4eb05ae0757e77fb6e ] || { echo "compat/desktop-upgrade.html is not web's delivered file (sha256)" >&2; exit 1; }
-CW="$WORK/compat"; mkdir -p "$CW/www/compat" "$CW/www/download" "$CW/stub"; cp "$CUT/compat/desktop-upgrade.html" "$CW/www/compat/"; chmod -R a+rX "$CW"
+[ "$(sha256sum "$CUT/compat/desktop-upgrade.html" | cut -d' ' -f1)" = 898596150cd8f18062a7e1ae49325fcca39d6cd5633c63aabbbf2cedbbf62cbd ] || { echo "compat/desktop-upgrade.html is not the reviewed discontinued notice (sha256)" >&2; exit 1; }
+CW="$WORK/compat"; mkdir -p "$CW/www/compat" "$CW/www/brand" "$CW/stub"; cp "$CUT/compat/desktop-upgrade.html" "$CW/www/compat/"; chmod -R a+rX "$CW"
 # stand-in for sub2api on 127.0.0.1:18090 inside the container, so proxied paths answer 200 (no 502
 # lines in error_log) and the log assertion sees only what nginx itself writes
 printf 'server {\n    listen 127.0.0.1:18090;\n    access_log off;\n    location / { default_type text/html; return 200 "<html>stub</html>"; }\n    location = /api/v1/fg-force-502 { return 444; }\n    location = /login { add_header Content-Security-Policy "default-src '"'"'self'"'"'; script-src '"'"'self'"'"' '"'"'nonce-stub'"'"' https://static.airwallex.com" always; default_type text/html; return 200 "<html>stub login</html>"; }\n}\n' > "$CW/stub/zz-stub-upstream.conf"
-mkfifo "$CW/www/download/fg-test-fifo"   # request-scoped crit message, the known residual
+mkfifo "$CW/www/brand/fg-test-fifo"   # request-scoped crit message, the known residual
 cc=$(docker run -d -p 127.0.0.1::443 \
   -v "$CW/stub/zz-stub-upstream.conf:/etc/nginx/conf.d/zz-stub-upstream.conf:ro" \
   -v "$CUT/nginx/fluxgate-limits.conf:/etc/nginx/conf.d/00-fluxgate-limits.conf:ro" \
@@ -456,7 +486,7 @@ cc=$(docker run -d -p 127.0.0.1::443 \
   -v "$CUT/nginx/fluxgate-no-cred-query.conf:/etc/nginx/snippets/fluxgate-no-cred-query.conf:ro" \
   -v "$le2:/etc/letsencrypt:ro" -v "$CW/www:/var/www/fluxgate:ro" "$NGINX_IMAGE")
 sleep 2; ccport=$(docker port "$cc" 443/tcp | head -1 | sed 's/.*://')
-ccrc=0; LOGIN_LIMIT_TEST=1 NGINX_LOGS_CMD="docker logs $cc" FORCE_502_PATH=/api/v1/fg-force-502 FIFO_PATH=/download/fg-test-fifo sh "$ROOT/tools/deploy-check/compat-check.sh" https://fluxgate.tech -k --connect-to "fluxgate.tech:443:127.0.0.1:$ccport" || ccrc=1
+ccrc=0; LOGIN_LIMIT_TEST=1 NGINX_LOGS_CMD="docker logs $cc" FORCE_502_PATH=/api/v1/fg-force-502 FIFO_PATH=/brand/fg-test-fifo sh "$ROOT/tools/deploy-check/compat-check.sh" https://fluxgate.tech -k --connect-to "fluxgate.tech:443:127.0.0.1:$ccport" || ccrc=1
 docker logs "$cc" 2>&1 | grep -q 'QA4-CANARY' && { echo "error log recorded a refused credential query" >&2; ccrc=1; }
 # admin tunnel listener, from inside the container (it listens on the container's loopback only)
 tunnel_check() { # container label -> sets ccrc=1 on failure

@@ -12,8 +12,8 @@ Commands marked **local** were run while writing this document (see [Verificatio
 | sub2api (fresh stack) | Official upstream image only, no local build | `SUB2API_IMAGE` in `deploy/sub2api/.env.example` (tag@digest, currently 0.2.31). Upgrade and rollback: `deploy/sub2api/RUNBOOK.md` | `/opt/fluxgate-sub2api/` with `deploy/sub2api/compose.yml` |
 | sub2api (S-old) | `src/sub2api/Dockerfile` (unmodified upstream) | `SUB2API_IMAGE`. The default is the upstream digest in `deploy/sub2api/s-old/docker-compose.yml`. Upstream version: `src/sub2api/backend/cmd/server/VERSION` (0.2.25). | `/home/ubuntu/sub2api/` with the base Compose file and `docker-compose.override.yml` |
 | Nginx site | `deploy/nginx/fluxgate`, `deploy/nginx/fluxgate-public.conf` | git commit only | `/etc/nginx/sites-enabled/fluxgate`, `/etc/nginx/snippets/fluxgate-public.conf` |
-| Static site | `site/` (React, PR #46; `web/` until it merges) | Build: `cd site && npm ci && npm run typecheck && npm test && npm run build` (Node 24+), output `site/dist/`. The client version, download URL, size and SHA256 are in `site/src/lib/links.ts`. | Upload `site/` and `brand/` first, then the HTML, into `/var/www/fluxgate/`; roll back by rebuilding and uploading the previous commit (`docs/SITE-DEPLOY.md`) |
-| Fluxgate Agent installer (built in `fluxgate_agent`) | `tools/package-win/build.mjs` in that repo, which writes `Fluxgate-Setup-<version>-x64.exe` | `version` in `apps/desktop/package.json` there (0.6.3 on `origin/main`; root `package.json` is 0.6.2) | `/var/www/fluxgate/download/` served by the `location ^~ /download/` block in `deploy/nginx/fluxgate`; `web/home.html` links `/download/Fluxgate-Setup-latest-x64.exe` |
+| Static site | `site/` (React, PR #46; `web/` until it merges) | Build: `cd site && npm ci && npm run typecheck && npm test && npm run build` (Node 24+), output `site/dist/`. | Upload `site/` and `brand/` first, then the HTML, into `/var/www/fluxgate/`; roll back by rebuilding and uploading the previous commit (`docs/SITE-DEPLOY.md`) |
+| Fluxgate Agent installer (built in `fluxgate_agent`). **Not released: the owner dropped the client on 2026-12-23; after the sub2api switch `/download/` and `/downloads/` answer 404 (`deploy/sub2api/RUNBOOK.md` §10).** | `tools/package-win/build.mjs` in that repo, which writes `Fluxgate-Setup-<version>-x64.exe` | `version` in `apps/desktop/package.json` there (0.6.3 on `origin/main`; root `package.json` is 0.6.2) | `/var/www/fluxgate/download/` served by the `location ^~ /download/` block in `deploy/nginx/fluxgate`; `web/home.html` links `/download/Fluxgate-Setup-latest-x64.exe` |
 
 Pinned upstream images, as recorded when the repository was created:
 
@@ -107,7 +107,7 @@ From outside (any machine):
 ```sh
 curl -fsS https://fluxgate.tech/api/status | grep -o '"success":true'
 curl -s https://fluxgate.tech/api/v1/desktop/me   # Fluxgate build: 401 with "reason":"DESKTOP_TOKEN_MISSING"; upstream image: 404 "Invalid URL"
-curl -fsSI https://fluxgate.tech/download/Fluxgate-Setup-latest-x64.exe | grep -iE '^(HTTP|content-length|content-disposition)'
+curl -fsSI https://fluxgate.tech/download/Fluxgate-Setup-latest-x64.exe | grep -iE '^(HTTP|content-length|content-disposition)'   # old new-api site only; after the sub2api switch: 404
 ```
 
 Then sign in once from the desktop client and once in the web console. The manual checks in `docs/OPS-CHECKLIST.md` ("发布前复核") still apply. Record what passed in the release log.
@@ -118,7 +118,7 @@ Then sign in once from the desktop client and once in the web console. The manua
 
 - new-api / sub2api: the image IDs still on the server (`docker image ls --digests calciumion/new-api`, `docker image ls fluxgate/new-api`) and the default digests in the Compose files, which are the original production images.
 - Server repo: `git log --oneline` (there are no tags). Deployed config should match a commit on `main`.
-- Installer: only what is still in `/var/www/fluxgate/download/`.
+- Installer: only what is still in `/var/www/fluxgate/download/` (old new-api site only; after the sub2api switch nothing there is served).
 
 Do not delete the previous image from the server (`docker image prune -a`) until the next release is confirmed good. Without a registry, that local copy is the rollback.
 
@@ -157,6 +157,8 @@ ssh fluxgate 'sudo cp /etc/nginx/sites-enabled/fluxgate /tmp/fluxgate.nginx.bak 
 `web/` files are restored the same way, with `git show <good-commit>:web/<file>` and the `scp` + `install` steps in the README.
 
 ### Agent installer
+
+Old new-api site only. After the sub2api switch there is no client download: `/download/` is a 404 whatever is on disk (owner 2026-12-23, `deploy/sub2api/RUNBOOK.md` §10).
 
 `/download/Fluxgate-Setup-latest-x64.exe` is a fixed name. Keep each versioned file `Fluxgate-Setup-<version>-x64.exe` next to it, and roll back by copying the previous versioned file over `latest`. Also restore the version text in `web/home.html` if it changed. Nginx sends `Cache-Control: max-age=300`, so expect up to 5 minutes of stale downloads.
 

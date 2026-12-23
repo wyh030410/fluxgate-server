@@ -47,7 +47,7 @@ for q in "" "?client_id=fluxgate-agent&redirect_uri=http%3A%2F%2F127.0.0.1%3A536
      && [ "$(hcount content-security-policy-report-only)" = 0 ] && echo "$csp" | grep -qF "style-src '$style_hash'" \
      && [ "$(hcount location)" = 0 ] && [ "$sha" = "$want_sha" ] \
      && [ "$(hval x-content-type-options)" = nosniff ] && [ "$(hval cache-control)" = no-store ]; then
-    ok "GET ${p%%\?*}${q:+?<old client query>} 200 static upgrade page, one CSP with the style hash, sha256 matches"
+    ok "GET ${p%%\?*}${q:+?<old client query>} 200 static discontinued notice, one CSP with the style hash, sha256 matches"
   else
     no "GET $p: status=$s type='$ct' csp_headers=$(hcount content-security-policy) location=$(hcount location) sha=$sha want=$want_sha nosniff='$(hval x-content-type-options)' cache='$(hval cache-control)'"
   fi
