@@ -40,6 +40,7 @@ sudo rm -f /etc/nginx/sites-enabled/fluxgate-admin-tunnel /etc/nginx/conf.d/flux
 2. 从服务器外面（例如工作站），连服务器公网地址的 18090 和 18092，5 秒超时，两个都必须失败；443 上的 https 仍返回旧站：
    ```sh
    for p in 18090 18092; do curl -s -o /dev/null --connect-timeout 5 -m 5 "http://<服务器公网地址>:$p/" && echo "FAIL $p open" || echo "ok $p closed"; done
+   # 服务器有公网 IPv6 地址时，对它同样探测 18090 和 18092（地址写成 [<IPv6>]）；也可以用 nc -z -w 5 <地址> <端口> 做端口测试，连上就是失败
    curl -sI https://fluxgate.tech/ | head -1            # 200，仍是旧站
    ```
 3. `.env` 和备份文件仍只有 root 可读：`sudo stat -c '%a %U:%G %n' /opt/fluxgate-sub2api/.env /var/backups/fluxgate-sub2api/*`，`.env` 是 0600 root，备份是 0600 root（设置了工作站拉取组时是 0640 root:<拉取组>，第 2 节）。
@@ -127,6 +128,7 @@ worker：
   # 在 .env 里设 BACKUP_PULL_GROUP=fluxgate-backup
   ```
   之后的加密文件、`.counts` 和 MANIFEST 权限为 0640，属组是这个组。账号被关在 `/var/backups/fluxgate-sub2api` 里，只读 SFTP，所以在它看来备份目录就是 `/`，拉取时要设 `PULL_SRC=/`（安全复核 S7）。检查：`sudo -l -U fluxgate-pull` 显示不能运行 sudo；用这个账号 `ssh` 登录得不到 shell；SFTP 里上传、建目录、删除都被拒绝，看不到 `/etc`。
+  - **备份 0640 的前提**（安全复核接受 0640 root:`fluxgate-backup` 代替 0600 的两个条件，缺一个就不设 `BACKUP_PULL_GROUP`，备份保持 0600 root）：`fluxgate-backup` 组里只有专用拉取账号 `fluxgate-pull`，没有任何人或服务账号（检查：`getent group fluxgate-backup` 的成员只有 `fluxgate-pull`）；这个账号只能读备份目录，靠上面的 Match 块（强制 `internal-sftp -R`、chroot、没有 shell）。`.env` 始终是 0600 root。
   - **启用前必须先通过**：隔离栈上用同一个 Match 块的测试（`F:\fluxgate-build-tmp\sub2api-fresh\bin\qa-s7-chroot.sh`，记录在 `reports\s7-chroot.txt`）：chroot 内 `internal-sftp -R` 能拉取并且哈希一致，写入全部被拒。
 - 工作站上为拉取单独生成一把 key，不用运维账号和 `~/.ssh/fluxgate`：
   ```sh
@@ -433,9 +435,25 @@ nginx 的 error_log 是 crit（QA 7.5），按请求的错误不再写进 error.
 
       **安装**
 
+      - 安装包文件名是 `Fluxgate-Setup-0.6.6-x64.exe`，SHA256：`0847a28768e674fd4113c7f2d20ae1523a38681854161750255b832797ebb531`。文件名或 SHA256 对不上就不要运行，告诉我们。
       - 运行 0.6.6 安装包，安装目录保持原来的 `F:\fluxgate` 不改。
       - 安装程序会先自动卸载旧版，再装新版。您的数据文件夹不会被动。
       - 新版打开后，以前的会话不会显示（文件还在磁盘上），需要粘贴密钥重新连接。
+
+      **装好之后（这四步就是验收）**
+
+      1. 打开 Fluxgate。
+      2. 粘贴您的密钥，点连接。
+      3. 发一句话。
+      4. 看到回复。
+
+      四步都成了就算通过。任何一步不对，停在那里告诉我们，不用自己反复试。
+
+      **出问题时发给我们什么**
+
+      - 提示或界面的截图。
+      - `%APPDATA%\FluxgateAgent\logs` 这个文件夹（压缩后发）。
+      - 不要发密钥，截图里如果露出密钥请先遮住。
 
       **安装失败时**
 
@@ -452,6 +470,8 @@ nginx 的 error_log 是 crit（QA 7.5），按请求的错误不再写进 error.
 
       | 内容 | 状态 |
       |---|---|
+      | 正式包启动、粘贴密钥连新服务收发消息 | 未实测。正式包从未启动过；同一提交的测试包 12 月 22 日不带密钥运行过一次，界面和本地后端正常。业主安装后的四步是第一次验收 |
+      | 日志在 `%APPDATA%\FluxgateAgent\logs` | 读代码得出（main.ts:157），未在业主电脑上查看 |
       | 0.6.6 的安装、覆盖安装、卸载 | 未实测。同一套安装配置 12 月 9 日在这台电脑的测试目录里做过 0.6.3 的静默安装、覆盖安装和卸载，记录显示通过 |
       | 手动点界面安装、装在 `F:\fluxgate`、从 0.6.3 升到 0.6.6 | 未实测 |
       | 不需要管理员权限 | coco 只读查看：卸载登记只在当前用户下 |
