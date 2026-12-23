@@ -10,7 +10,7 @@
 #      Sonnet 4.6) are therefore absent everywhere;
 #   4. the sold group's description is empty (the plaza shows it to everyone);
 #   5. the sold group's rate_multiplier equals GROUP_RATE_MULTIPLIER in ops/owner-decisions.env,
-#      which must be a positive number (PENDING_OWNER fails: the multiplier is the owner's call);
+#      which must be a positive number (PENDING_OWNER or an invalid value fails);
 #   6. the overload cooldown (G2) is set in the admin console to enabled, 1 minute: the settings
 #      row overload_cooldown_settings must exist with exactly that (no row means sub2api's built-in
 #      enabled-with-10-minutes value, which fails);
@@ -63,15 +63,15 @@ other=$(printf '%s' "$plaza" | jq -r --arg g "$group" '.data.groups[] | select(.
 [ -z "$other" ] && ok "no other group in the plaza offers a model outside the list" || no "other groups offer: $other"
 desc=$(printf '%s' "$g" | jq -r '.description // ""')
 [ -z "$desc" ] && ok "group $group: description empty" || no "group $group: description is not empty (${#desc} characters)"
-# 5. multiplier: the owner's decision, compared numerically with the group row
+# 5. multiplier: owner-decisions.env, compared numerically with the group row
 rate=$(sed -n 's/^GROUP_RATE_MULTIPLIER=//p' "$here/owner-decisions.env" | tr -d '[:space:]')
 if ! printf '%s' "$rate" | grep -Eqx '[0-9]+(\.[0-9]+)?' || ! awk -v r="$rate" 'BEGIN { exit !(r + 0 > 0) }'; then
   no "group $group: GROUP_RATE_MULTIPLIER in ops/owner-decisions.env is '${rate:-missing}', not a positive number (owner decision pending)"
 else
   got=$(q "select rate_multiplier from groups where deleted_at is null and name = '$group'") || got=
   if [ "$(printf '%s\n' "$got" | grep -c .)" != 1 ]; then no "group $group: not exactly one group row"
-  elif awk -v a="$got" -v b="$rate" 'BEGIN { exit !(a + 0 == b + 0) }'; then ok "group $group: rate_multiplier $got equals the owner's $rate"
-  else no "group $group: rate_multiplier $got differs from the owner's $rate"; fi
+  elif awk -v a="$got" -v b="$rate" 'BEGIN { exit !(a + 0 == b + 0) }'; then ok "group $group: rate_multiplier $got equals owner-decisions.env ($rate)"
+  else no "group $group: rate_multiplier $got differs from owner-decisions.env ($rate)"; fi
 fi
 # 6. overload cooldown: set in the console, never written to the database directly
 cd_row=$(q "select value from settings where key = 'overload_cooldown_settings'") || cd_row=

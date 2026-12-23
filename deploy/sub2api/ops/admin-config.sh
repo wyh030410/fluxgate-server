@@ -42,7 +42,7 @@ SOURCES="dingtalk email github google linuxdo oidc wechat"
 grep -q '^adm_sc_' "$KEYF" || { echo "$KEYF does not hold an admin access key (adm_sc_...)" >&2; exit 1; }
 rate=$(sed -n 's/^GROUP_RATE_MULTIPLIER=//p' "$here/owner-decisions.env" | tr -d '[:space:]')
 if ! printf '%s' "$rate" | grep -Eqx '[0-9]+(\.[0-9]+)?' || ! awk -v r="$rate" 'BEGIN { exit !(r + 0 > 0) }'; then
-  echo "GROUP_RATE_MULTIPLIER in ops/owner-decisions.env is '${rate:-missing}': the owner has not decided; stopping" >&2; exit 1
+  echo "GROUP_RATE_MULTIPLIER in ops/owner-decisions.env is '${rate:-missing}': not a decided value; stopping" >&2; exit 1
 fi
 models=$(grep -v '^#' "$here/priced-models.txt" | grep . | jq -R . | jq -sc 'map({(.): .}) | add')
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT; trap 'exit 129' HUP INT TERM   # the proxy list holds credentials
@@ -121,7 +121,7 @@ echo '{"enabled":true,"cooldown_minutes":1}' > "$work/oc.put"
 echo "overload cooldown: $(cat "$work/oc.before") -> enabled, 1 minute"
 jq -e '.enabled == true and .cooldown_minutes == 1' "$work/oc.before" > /dev/null || write PUT /api/v1/admin/settings/overload-cooldown "$work/oc.put" "overload cooldown"
 
-# 4. the sold group (row 6): rate from the owner's decision, empty description, Sonnet 5 card
+# 4. the sold group (row 6): rate from ops/owner-decisions.env, empty description, Sonnet 5 card
 gfields=$(jq -nc --argjson r "$rate" '{description: "", platform: "anthropic", rate_multiplier: $r, claude_code_only: false,
   subscription_type: "standard", long_context_pricing_enabled: true,
   model_pricing: [{platform: "anthropic", models: ["claude-sonnet-5"], billing_mode: "token",
