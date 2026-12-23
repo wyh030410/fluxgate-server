@@ -218,7 +218,7 @@ rb1=$(awk '/^## 1\./{p=1; next} /^## 2\./{p=0} p' "$ROOT/deploy/sub2api/RUNBOOK.
 printf '%s\n' "$rb1" | grep -q '^sudo ln -s /etc/nginx/sites-available/fluxgate-admin-tunnel /etc/nginx/sites-enabled/fluxgate-admin-tunnel$' || bad "RUNBOOK section 1 must enable fluxgate-admin-tunnel.conf"
 printf '%s\n' "$rb1" | grep -q '^sudo install -m 0644 nginx/fluxgate-limits.conf /etc/nginx/conf.d/fluxgate-limits.conf$' || bad "RUNBOOK section 1 must install fluxgate-limits.conf (the tunnel needs it)"
 printf '%s\n' "$rb1" | grep -q '^sudo rm -f /etc/nginx/sites-enabled/fluxgate-admin-tunnel /etc/nginx/conf.d/fluxgate-limits.conf && sudo nginx -t && sudo systemctl reload nginx$' || bad "RUNBOOK section 1 must give the step 0 rollback command"
-# multiplier B1 and G2: the owner's multiplier is PENDING_OWNER or a positive number, check-models
+# multiplier B1 and G2: the multiplier is PENDING_OWNER or a positive number, check-models
 # reads it and fails while it is pending; the cooldown is asserted from the settings row only.
 OD="$ROOT/deploy/sub2api/ops/owner-decisions.env"
 CM="$ROOT/deploy/sub2api/ops/check-models.sh"
@@ -228,7 +228,7 @@ grep -Eqx 'GROUP_RATE_MULTIPLIER=0+(\.0+)?' "$OD" && bad "owner-decisions.env: G
 grep -q 'owner-decisions.env' "$CM" && grep -q 'owner decision pending' "$CM" || bad "check-models.sh must read owner-decisions.env and fail while the multiplier is pending"
 grep -q "jq -e '.enabled == true and .cooldown_minutes == 1'" "$CM" || bad "check-models.sh must assert the overload cooldown is enabled, 1 minute"
 grep -Eiq '(insert|update)[^|]*settings' "$CM" && bad "check-models.sh must not write settings"
-grep -q '倍率 1，' "$ROOT/deploy/sub2api/PLAN.md" && bad "PLAN: the production multiplier is the owner's decision, not 1"
+grep -q '倍率 1，' "$ROOT/deploy/sub2api/PLAN.md" && bad "PLAN: the production multiplier is owner-decisions.env (0.275), not 1"
 # step 1 split: the worker's admin-config.sh only uses the admin API with the owner's key file,
 # never accepts the commitment, never manages keys, never writes the database
 AC="$ROOT/deploy/sub2api/ops/admin-config.sh"
