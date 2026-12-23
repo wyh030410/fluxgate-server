@@ -19,11 +19,11 @@ export const consolePaths = {
 // PLACEHOLDERS: fill in all five values from the final installer before this is merged.
 // tools/site-check fails until then.
 export const windowsClient = {
-  version: 'PLACEHOLDER-VERSION',
-  href: '/download/PLACEHOLDER-INSTALLER.exe',
-  file: 'PLACEHOLDER-INSTALLER.exe',
-  sha256: 'PLACEHOLDER-SHA256',
-  size: 'PLACEHOLDER-SIZE',
+  version: '0.6.6',
+  href: '/download/Fluxgate-Setup-0.6.6-x64.exe',
+  file: 'Fluxgate-Setup-0.6.6-x64.exe',
+  sha256: '0847a28768e674fd4113c7f2d20ae1523a38681854161750255b832797ebb531',
+  size: '264,344,933 字节，约 252.10 MiB',
   checksums: '/download/SHA256SUMS.txt',
 } as const
 
