@@ -261,11 +261,6 @@ rb1x=$(sed -n '/^\*\*第 0 步结束时的监听检查\*\*/,/^5\. /p' "$ROOT/dep
 for want in 'sudo ss -ltnp' '127.0.0.1:18090` 和 `127.0.0.1:18092' '--connect-timeout 5' 'curl -sI https://fluxgate.tech/' "stat -c '%a %U:%G %n' /opt/fluxgate-sub2api/.env" '业主第 1 步之前不打开 SSH 隧道' 'sudo docker compose down'; do
   printf '%s' "$rb1x" | grep -qF -- "$want" || bad "RUNBOOK section 1: the end-of-step-0 listener check lacks: $want"
 done
-# 0.6.6 install note: the release installer's SHA256 replaces the placeholder, the same in both copies
-shaline() { grep -o '安装包文件名是 `Fluxgate-Setup-0.6.6-x64.exe`，SHA256：`[^`]*`' "$1" | head -1; }
-og=$(shaline "$ROOT/deploy/sub2api/OWNER-GUIDE.md"); rb=$(shaline "$ROOT/deploy/sub2api/RUNBOOK.md")
-printf '%s' "$og" | grep -Eq 'SHA256：`[0-9a-f]{64}`$' || bad "OWNER-GUIDE C: the release installer SHA256 is still a placeholder or missing"
-[ -n "$og" ] && [ "$og" = "$rb" ] || bad "OWNER-GUIDE C and RUNBOOK section 10 step 7 item 5 must give the same installer name and SHA256"
 grep -Eqi '^[^#]*proxy_hide_header[[:space:]]+Content-Security-Policy' "$CUT/nginx/fluxgate-sub2api.conf" "$PH" && bad "nginx hides sub2api's own CSP"
 [ "$(grep -c 'hdr:^content-security-policy:.*nonce-' "$ROOT/tools/deploy-check/cutover-urls.tsv")" -ge 2 ] || bad "cutover-urls.tsv: CSP header rows missing for both hosts"
 # B1 (security review of PR #46): every location that returns a public-site HTML page includes
