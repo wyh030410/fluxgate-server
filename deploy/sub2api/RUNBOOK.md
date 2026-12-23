@@ -348,33 +348,34 @@ nginx 的 error_log 是 crit（QA 7.5），按请求的错误不再写进 error.
    - `compat-check OK`：`/oauth/desktop/authorize` 是静态停用提示页（字节和仓库里的一致），`/api/v1/desktop/token` 返回 401。
 4. **1.7 业主验收（网页流程，挡上线）**：业主本人做，和 OWNER-GUIDE C 是同一份，和 QA 清单 1.7 的四步相同：
 
-   用时：准备约 5 分钟，四步约 10 分钟。切站之后（RUNBOOK §10 第 2 步）由您本人做，**并且要等 QA 的 9.1 通过之后再做**：9.1 确认了正式新栈的分组确实能用 `claude-sonnet-4-5-20250929`。QA 的 9.4、9.5、9.6 也要在这一天通过。全程不需要把密钥、密码或验证码发给任何人。
+   用时：准备约 5 分钟，四步约 10 分钟。切站之后（RUNBOOK §10 第 2 步）由您本人做，**并且要等 QA 的 9.1 通过之后再做**：9.1 确认了正式新栈的分组确实能用上架的模型。QA 的 9.4、9.5、9.6 也要在这一天通过。全程不需要把密钥、密码或验证码发给任何人。
 
    **准备（不算在四步里）**
 
    - 用一个普通用户账号，不用管理员账号（管理员账号只在 SSH 隧道里用）。还没有的话，先在 https://fluxgate.tech/register 注册一个，用您自己能收信的邮箱。
-   - 新账号的余额是 0，发不了请求。按 A 节「生产新栈」的方法开隧道，打开 `http://127.0.0.1:18092/login` 用管理员登录，在 `用户管理` 里找到这个账号，点这一行的 `充值`，金额填 `1`（美元），备注写“业主验收”，确认。
+   - 新账号的余额是 0，发不了请求。按 A 节「生产新栈」的方法开隧道，打开 `http://127.0.0.1:18092/login` 用管理员登录，在 `用户管理` 里找到这个账号，点这一行的 `充值`，金额填 `1`（美元），备注写“业主验收”，确认。操练场发一句话时，回复返回之前会先预留最多约 0.06 美元，1 美元足够。
 
    **四步**
 
    1. **登录新站。** 浏览器打开 https://fluxgate.tech/login ，用这个普通账号登录。进去后左侧菜单有 `仪表盘`、`API 密钥`、`使用记录`。
-   2. **领 key。** 左侧菜单 `API 密钥` → `创建密钥` → `名称` 填 `owner-check`，`分组` 只选 `fluxgate-anthropic`（下拉里可能还有 `default`、`内测` 等别的分组，都不要选）→ `创建`。在列表里这把密钥那一行复制完整密钥。
-   3. **用这把 key 发一次请求。** 下面的命令只发一次请求。把 `<你的key>` 整段（连同尖括号）换成刚复制的密钥再运行；含密钥的命令不要发给任何人，也不要截图。
-      - Windows（PowerShell，用 `curl.exe`）：
-        ```powershell
-        '{"model":"claude-sonnet-4-5-20250929","max_tokens":20,"messages":[{"role":"user","content":"hello"}]}' | curl.exe -sS https://fluxgate.tech/v1/messages -H "x-api-key: <你的key>" -H "anthropic-version: 2023-06-01" -H "content-type: application/json" --data-binary '@-'
-        ```
-      - Linux（终端，用 `curl`）：
-        ```sh
-        curl -sS https://fluxgate.tech/v1/messages -H 'x-api-key: <你的key>' -H 'anthropic-version: 2023-06-01' -H 'content-type: application/json' -d '{"model":"claude-sonnet-4-5-20250929","max_tokens":20,"messages":[{"role":"user","content":"hello"}]}'
-        ```
-      预期：返回一段 JSON，里面有 `"type":"message"`、一段回复文字，以及 `"usage"` 里的 `input_tokens` 和 `output_tokens`（记下这两个数）。如果返回的是 `error`，停下，把错误那一行（不含密钥）告诉 coco。
-   4. **在用量页看到这次请求，扣费等于官方价 × 0.3。** 左侧菜单 `使用记录`（刷新一次）。最上面一行就是刚才的请求：`模型` 是 `claude-sonnet-4-5-20250929`，`API 密钥` 是 `owner-check`。
-      - 在第一行「费用」金额右边的 ⓘ 上悬停，弹出 `费用明细`：`倍率` 应是 `0.3x`，`用户扣费` 应等于 `原始` × 0.3。
-      - `原始` 就是官方价算出的金额。Sonnet 4.5 的官方价是输入 3 美元、输出 15 美元每百万 token，所以 `原始` = 输入 token × 3 ÷ 1000000 + 输出 token × 15 ÷ 1000000（token 数用第 3 步记下的两个数，也可以看 `Token` 那一格）。例：输入 8、输出 20 时，`原始` 是 0.000324，`用户扣费` 是 0.0000972，`费用` 列显示 `$0.000097`。
-      - 如果 `费用明细` 里的 `缓存创建费用` 或 `缓存读取费用` 不是 0，就不用 token 数重算，直接核对 `用户扣费` 等于 `费用明细` 里显示的 `原始` × 0.3。
+   2. **领 key。** 左侧菜单 `API 密钥` → `创建密钥` → `名称` 填 `owner-check`，`分组` 只选 `fluxgate-anthropic`（下拉里可能还有 `default`、`内测` 等别的分组，都不要选）→ `创建`。用操练场时不需要复制密钥；只有用第 3 步的备选命令时，才在列表里这把密钥那一行复制完整密钥。
+   3. **用这把 key 发一次请求。**
+      - **首选：操练场。** 在同一个浏览器里打开 https://fluxgate.tech/playground.html （操练场，要保持登录）。`密钥` 选 `owner-check（fluxgate-anthropic）`，账号里有别的密钥时也必须选这一把；`模型` 任选一个；在输入框写一句短话，例如“你好”，点 `发送`，只发这一次。预期：几秒内出现一段回复。出现错误提示时停下，把提示文字告诉 coco。
+      - **备选：命令行**（操练场打不开或报错时用）。下面的命令只发一次请求。把 `<你的key>` 整段（连同尖括号）换成刚复制的密钥再运行；含密钥的命令不要发给任何人，也不要截图。
+        - Windows（PowerShell，用 `curl.exe`）：
+          ```powershell
+          '{"model":"claude-sonnet-4-5-20250929","max_tokens":20,"messages":[{"role":"user","content":"hello"}]}' | curl.exe -sS https://fluxgate.tech/v1/messages -H "x-api-key: <你的key>" -H "anthropic-version: 2023-06-01" -H "content-type: application/json" --data-binary '@-'
+          ```
+        - Linux（终端，用 `curl`）：
+          ```sh
+          curl -sS https://fluxgate.tech/v1/messages -H 'x-api-key: <你的key>' -H 'anthropic-version: 2023-06-01' -H 'content-type: application/json' -d '{"model":"claude-sonnet-4-5-20250929","max_tokens":20,"messages":[{"role":"user","content":"hello"}]}'
+          ```
+        预期：返回一段 JSON，里面有 `"type":"message"`、一段回复文字，以及 `"usage"` 里的 `input_tokens` 和 `output_tokens`（记下这两个数）。如果返回的是 `error`，停下，把错误那一行（不含密钥）告诉 coco。
+   4. **在用量页看到这次请求，扣费等于官方价 × 0.3。** 左侧菜单 `使用记录`（刷新一次）。最上面一行就是刚才的请求：`API 密钥` 是 `owner-check`，`模型` 是第 3 步选的模型；端点是 `/v1/chat/completions`（操练场）或 `/v1/messages`（备选命令）。
+      - 在第一行「费用」金额右边的 ⓘ 上悬停，弹出 `费用明细`：`倍率` 应是 `0.3x`，`用户扣费` 应等于 `原始` × 0.3。`原始` 是按官方价算出的金额。
+      - 只对备选命令的补充：`原始` 也可以自己算。Sonnet 4.5 的官方价是输入 3 美元、输出 15 美元每百万 token，所以 `原始` = 输入 token × 3 ÷ 1000000 + 输出 token × 15 ÷ 1000000（token 数用第 3 步记下的两个数，也可以看 `Token` 那一格）。例：输入 8、输出 20 时，`原始` 是 0.000324，`用户扣费` 是 0.0000972，`费用` 列显示 `$0.000097`。如果 `费用明细` 里的 `缓存创建费用` 或 `缓存读取费用` 不是 0，就不用 token 数重算，直接核对 `用户扣费` 等于 `费用明细` 里显示的 `原始` × 0.3。
 
-   四步都对就算通过。任何一步不对，停在那里，把画面截图（遮住密钥）告诉 coco，不要反复试。验收完在 `API 密钥` 页删除 `owner-check`：第 3 步的命令里有完整密钥，会留在 PowerShell 或 Linux 终端的命令历史里，删掉这把密钥后历史里的值就失效了。
+   四步都对就算通过。任何一步不对，停在那里，把画面截图（遮住密钥）告诉 coco，不要反复试。验收完在 `API 密钥` 页删除 `owner-check`：用操练场时，页面会把完整密钥取到浏览器里；用备选命令时，完整密钥会留在 PowerShell 或 Linux 终端的命令历史里。这把密钥在删除之前一直有效，删掉之后这些地方留下的值就失效了。
 
 5. **失败时**：9.5 不通过时不标记切换完成。`/download/` 送出了文件，说明 nginx 不是本仓库的 `fluxgate-static.conf`，换回后 `nginx -t` 再 reload；页面里还有下载链接，交给 web 改，改完重跑第 3 步。1.7 不通过时按 OWNER-GUIDE C 的说明停下，告诉 coco。不删除任何文件。
 6. 切换日 + 30 天（PLAN §16），两条临时规则一起删除，`nginx -t` 后 reload：
