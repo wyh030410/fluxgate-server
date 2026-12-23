@@ -32,9 +32,16 @@ const FAILURES = {
   errorAfterText: (text) => `${text}data: {"error":{"message":"upstream stream disconnected","type":"stream_read_error"}}\n\n`,
 }
 
+/** The models on sale at launch, at the given group multiplier. */
+export function launchPlaza(rate) {
+  const plaza = JSON.parse(fixture('model-plaza-launch.json'))
+  for (const group of plaza.data.groups) group.rate_multiplier = rate
+  return plaza
+}
+
 /** `state` can be changed between page loads; `requests` lists the calls made with a login token or a key. */
 export async function startServer() {
-  const state = { plazaStatus: 200, keys, failure: null }
+  const state = { plazaStatus: 200, plaza: fixture('model-plaza.json'), keys, failure: null }
   const requests = []
   const server = http.createServer((request, response) => {
     const url = new URL(request.url, 'http://fixture')
@@ -46,7 +53,7 @@ export async function startServer() {
 
     if (pathname === '/api/v1/settings/public') return json(200, fixture('settings-public.json'))
     if (pathname === '/api/v1/model-plaza') {
-      return state.plazaStatus === 200 ? json(200, fixture('model-plaza.json')) : json(state.plazaStatus, { code: state.plazaStatus, message: 'fixture' })
+      return state.plazaStatus === 200 ? json(200, state.plaza) : json(state.plazaStatus, { code: state.plazaStatus, message: 'fixture' })
     }
     const { authorization } = request.headers
     if (pathname.startsWith('/api/v1/')) {

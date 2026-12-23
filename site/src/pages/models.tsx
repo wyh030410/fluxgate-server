@@ -1,10 +1,14 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Compare } from '../components/Compare.tsx'
 import { Copy } from '../components/Copy.tsx'
 import { OfferCard } from '../components/OfferCard.tsx'
+import { useDiscountDescription } from '../description.ts'
 import { ApiError } from '../lib/api.ts'
 import { apiOrigin, consolePaths, pages } from '../lib/links.ts'
-import { loadPlaza, offersOf, paidTiers, platformName, type Offer, type Plaza, type PlazaGroup } from '../lib/plaza.ts'
+import {
+  discountLabel, formatCny, formatUsd, offersOf, paidTiers, plazaDiscount, platformName, type Offer, type Plaza, type PlazaGroup,
+} from '../lib/plaza.ts'
+import { CNY_PER_USD } from '../lib/price.ts'
 import { mount } from '../mount.tsx'
 import { useSite } from '../session.tsx'
 
@@ -140,23 +144,22 @@ function Catalog({ plaza }: { plaza: Plaza }) {
 }
 
 function PlazaState() {
-  const { session } = useSite()
-  const [plaza, setPlaza] = useState<Plaza | null>(null)
-  const [error, setError] = useState<unknown>(null)
-  const ready = session !== undefined
-  const token = session?.token
-
-  const load = useCallback(() => {
-    setError(null)
-    loadPlaza(token).then(setPlaza, setError)
-  }, [token])
-  useEffect(() => {
-    if (ready) load()
-  }, [ready, load])
+  const { plaza, plazaError: error, reloadPlaza } = useSite()
+  const share = plazaDiscount(plaza)
+  const discount = discountLabel(share)
+  useDiscountDescription(discount)
 
   if (plaza) {
     return (
       <>
+        {share != null && (
+          <p className="plazaDiscount">
+            <strong>全部模型{discount}</strong>
+            <span>
+              例如官方价 {formatUsd(10)} 的用量，实收 {formatUsd(10 * share)} 余额，约人民币 {formatCny(10 * share)}。
+            </span>
+          </p>
+        )}
         {plaza.description?.trim() && <p className="plazaDescription">{plaza.description}</p>}
         <Catalog plaza={plaza} />
       </>
@@ -174,7 +177,7 @@ function PlazaState() {
   return (
     <p className="state" role="alert">
       模型价格读取失败{error instanceof ApiError && error.status ? `（HTTP ${error.status}）` : ''}。
-      <button type="button" className="button small" onClick={load}>
+      <button type="button" className="button small" onClick={reloadPlaza}>
         重试
       </button>
     </p>
@@ -186,7 +189,7 @@ function Models() {
     <main className="page">
       <h1>模型广场</h1>
       <p className="lede">
-        价格以美元计，已包含分组倍率。可用模型取决于密钥所在的分组，实际扣费以控制台的使用记录为准。
+        价格以美元计，已包含分组倍率。人民币价按 1 美元余额 = {CNY_PER_USD} 元人民币折算。可用模型取决于密钥所在的分组，实际扣费以控制台的使用记录为准。
       </p>
       <PlazaState />
       <section className="endpoints">

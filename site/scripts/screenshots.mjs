@@ -6,7 +6,9 @@ import assert from 'node:assert/strict'
 import { mkdirSync } from 'node:fs'
 import path from 'node:path'
 import { chromium } from 'playwright'
-import { keys, REPLY, startServer, TOKEN } from './fixture-server.mjs'
+import { formatCny } from '../src/lib/plaza.ts'
+import { CNY_PER_USD } from '../src/lib/price.ts'
+import { keys, launchPlaza, REPLY, startServer, TOKEN } from './fixture-server.mjs'
 
 const out = process.argv[2]
 if (!out) throw new Error('usage: npm run screenshots -- <output directory>')
@@ -194,6 +196,92 @@ async function playground() {
   await page.context().close()
 }
 
+/** The discount and the yuan prices, on every page that names a price. */
+async function prices() {
+  const open390 = async (url) => {
+    const page = await open('mobile', false)
+    await page.goto(server.origin + url, { waitUntil: 'networkidle' })
+    return page
+  }
+  const cards = async (page) => {
+    await page.locator('.offer').first().waitFor()
+    return page.locator('.offer').allInnerTexts()
+  }
+
+  for (const [rate, zh, en] of [[0.3, '官方价三折', '30% of official price'], [0.275, '官方价2.75 折', '27.5% of official price']]) {
+    server.state.plaza = launchPlaza(rate)
+    await Promise.all(['desktop', 'mobile'].map(async (size) => {
+      const page = await open(size, true)
+      const save = (name, options) => page.screenshot({ path: path.join(out, `price-${rate}-${name}-${size}.png`), ...options })
+      const fits = async (name) => assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${name} ${size} is wider than the screen`)
+      const description = () => page.locator('meta[name="description"]').getAttribute('content')
+
+      await page.goto(`${server.origin}/models.html`, { waitUntil: 'networkidle' })
+      for (const card of await cards(page)) assert.ok(card.includes(zh), card)
+      assert.ok((await page.locator('.offer').first().innerText()).includes(formatCny(rate)), 'no yuan price')
+      await page.locator('.plazaDiscount', { hasText: zh }).getByText(formatCny(10 * rate)).waitFor()
+      assert.ok((await description()).includes(zh))
+      await fits('models')
+      await save('models', { fullPage: true })
+      for (const box of (await page.getByRole('checkbox', { name: '对比' }).all()).slice(0, 2)) await box.check()
+      await page.getByRole('button', { name: '开始对比' }).click()
+      assert.equal(await page.locator('.compare td', { hasText: zh }).count(), 2)
+      assert.ok((await page.locator('.compare').innerText()).includes(formatCny(rate)))
+      await save('compare')
+      await page.locator('.compare tr', { hasText: '折扣' }).scrollIntoViewIfNeeded()
+      await save('compare-end')
+
+      await page.goto(server.origin, { waitUntil: 'networkidle' })
+      await page.locator('.heroDiscount', { hasText: zh }).getByText(`按 1 美元余额 = ${CNY_PER_USD} 元人民币折算`).waitFor()
+      assert.ok((await description()).includes(zh))
+      await fits('home')
+      await save('home')
+      await page.getByText('怎么计费？').click()
+      await page.locator('#faq').getByText(zh).waitFor()
+      await page.locator('#faq').scrollIntoViewIfNeeded()
+      await save('home-faq')
+      await page.locator('.menu summary').click()
+      await page.getByRole('button', { name: '充值' }).click()
+      await page.getByRole('dialog').getByText(`充值按 1 美元余额 = ${CNY_PER_USD} 元人民币折算。模型价格为${zh}。`).waitFor()
+      await save('topup')
+
+      for (const [id, discount, yuan] of [['billing', zh, `按 1 美元余额 = ${CNY_PER_USD} 元人民币折算`], ['en-billing', en, `US$1 of balance = ${CNY_PER_USD} yuan`]]) {
+        await page.goto(`${server.origin}/docs.html#${id}`, { waitUntil: 'networkidle' })
+        const section = page.locator('.docsBody section', { has: page.locator(`#${id}`) })
+        await section.getByText(discount).waitFor()
+        await section.getByText(yuan).waitFor()
+        assert.ok(!(await page.locator('.docsBody').innerText()).includes('{{'), 'a placeholder is left in the docs')
+        await section.scrollIntoViewIfNeeded()
+        await save(`docs-${id}`)
+      }
+      await page.context().close()
+    }))
+  }
+
+  // No official price for one model: its card shows prices only, and no page speaks for all models.
+  server.state.plaza = launchPlaza(0.3)
+  server.state.plaza.data.groups[0].models[0].official_pricing = null
+  let page = await open390('/models.html')
+  let texts = await cards(page)
+  assert.ok(texts[0].includes('$0.30') && !texts[0].includes('官方'), texts[0])
+  assert.ok(texts[1].includes('官方价三折'), texts[1])
+  assert.equal(await page.locator('.plazaDiscount').count(), 0)
+  await page.screenshot({ path: path.join(out, 'price-no-official-mobile.png') })
+  await page.context().close()
+
+  // Not below the official price: prices only, on every page.
+  for (const rate of [1, 1.2]) {
+    server.state.plaza = launchPlaza(rate)
+    page = await open390('/models.html')
+    texts = await cards(page)
+    for (const text of texts) assert.ok(text.includes('$') && !/官方|折/.test(text), text)
+    await page.screenshot({ path: path.join(out, `price-${rate}-mobile.png`) })
+    await page.goto(server.origin, { waitUntil: 'networkidle' })
+    assert.equal(await page.locator('.heroDiscount').count(), 0)
+    await page.context().close()
+  }
+}
+
 /** States that need a different server answer, so they run after everything else. */
 async function states() {
   const page = await open('mobile', true)
@@ -218,6 +306,7 @@ async function states() {
 try {
   await playground()
   await Promise.all([shoot('desktop', false), shoot('desktop', true), shoot('mobile', false), shoot('mobile', true), interactions()])
+  await prices()
   await states()
   assert.deepEqual(problems, [])
   console.log(`ok, screenshots in ${out}`)

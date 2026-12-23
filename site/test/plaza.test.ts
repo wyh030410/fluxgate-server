@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import {
-  compareRows, formatUsd, officialSaving, officialTiers, offersOf, paidTiers, rateOf, sampleModels, savingLabel, tierLabel, unitPrices,
+  compareRows, discountLabel, discountLabelEn, discountOf, extraOfficialTiers, formatCny, formatUsd, officialTiers, offersOf, paidTiers,
+  plazaDiscount, pricedTiers, rateOf, sampleModels, tierLabel, unitPrices,
   type Offer, type Plaza,
 } from '../src/lib/plaza.ts'
 
@@ -66,19 +67,83 @@ test('labels', () => {
   assert.equal(tierLabel({ min_tokens: 1_000_000, max_tokens: null }), '>1M')
   assert.equal(formatUsd(2.5), '$2.50')
   assert.equal(formatUsd(0.125), '$0.125')
-  assert.equal(savingLabel(officialSaving(offer('claude-opus-5-5'))), '比官方低 50%')
-  assert.equal(savingLabel(-0.1), '比官方高 10%')
-  assert.equal(savingLabel(0), '与官方同价')
-  assert.equal(savingLabel(null), null)
+})
+
+const launchFile = new URL('../../tools/site-check/fixtures/model-plaza-launch.json', import.meta.url)
+/** The models on sale at launch, at the given group multiplier. */
+const launch = (rate: number, change?: (offers: Offer[]) => void): Plaza => {
+  const data = JSON.parse(readFileSync(launchFile, 'utf8')).data as Plaza
+  for (const group of data.groups!) group.rate_multiplier = rate
+  change?.(offersOf(data))
+  return data
+}
+
+test('the discount follows the multiplier sub2api returns', () => {
+  for (const [rate, zh, en] of [
+    [0.3, '官方价三折', '30% of official price'],
+    [0.275, '官方价2.75 折', '27.5% of official price'],
+    [0.85, '官方价8.5 折', '85% of official price'],
+  ] as const) {
+    const plaza = launch(rate)
+    assert.equal(plazaDiscount(plaza), rate)
+    for (const offer of offersOf(plaza)) assert.equal(discountOf(offer), rate, offer.model.name)
+    assert.equal(discountLabel(rate), zh)
+    assert.equal(discountLabelEn(rate), en)
+  }
+  assert.equal(plazaDiscount(launch(0.3, ([first]) => (first!.group.user_rate_multiplier = 0.2))), 0.2)
+  assert.equal(discountLabel(null), null)
+})
+
+test('a price that is not below the official one is not compared with it', () => {
+  for (const rate of [1, 1.2]) {
+    const plaza = launch(rate)
+    assert.equal(plazaDiscount(plaza), null)
+    for (const offer of offersOf(plaza)) {
+      assert.equal(discountOf(offer), null)
+      assert.deepEqual(extraOfficialTiers(offer), [])
+      for (const { official } of pricedTiers(offer)) assert.ok(Object.values(official).every((price) => price == null))
+    }
+    assert.deepEqual(compareRows(offersOf(plaza)).filter(({ label }) => /官方|折扣/.test(label)), [])
+  }
+  // Only the output price is not lower: that one is not compared, and there is no common discount to name.
+  const mixed = offersOf(launch(0.3, ([first]) => (first!.model.pricing!.output_price = 1)))[0]!
+  assert.equal(discountOf(mixed), null)
+  assert.equal(pricedTiers(mixed)[0]!.official.input_price, 1)
+  assert.equal(pricedTiers(mixed)[0]!.official.output_price, null)
+})
+
+test('without an official price there is no comparison, and no discount for all models', () => {
+  const plaza = launch(0.3, ([first]) => (first!.model.official_pricing = null))
+  const [first, second] = offersOf(plaza)
+  assert.equal(discountOf(first!), null)
+  assert.equal(paidTiers(first!)[0]!.prices.input_price, 0.3)
+  assert.equal(discountOf(second!), 0.3)
+  assert.equal(plazaDiscount(plaza), null)
+  assert.equal(plazaDiscount(null), null)
+})
+
+test('no discount is named for all models when some hours cost more', () => {
+  assert.equal(plazaDiscount(launch(0.3, ([first]) => (first!.group.peak_rate_enabled = true))), null)
+})
+
+test('yuan prices are the dollar price times the configured rate, without rounding small ones away', () => {
+  assert.equal(formatCny(3, 5), '¥15.00')
+  assert.equal(formatCny(0.3, 7), '¥2.10')
+  assert.equal(formatCny(0.003, 5), '¥0.015')
+  assert.equal(formatCny(0.034375, 7), '¥0.240625')
+  assert.equal(formatCny(0.0000001, 5), '¥5e-7')
+  assert.equal(formatCny(0, 5), '¥0.00')
+  assert.equal(formatCny(null, 5), '—')
 })
 
 test('comparison marks the lowest price and matches long-context tiers by start', () => {
   const rows = compareRows([offer('claude-opus-5-5'), offer('claude-sonnet-5-5')])
   const input = rows.find((row) => row.label === '输入 / 1M')!
-  assert.deepEqual(input.cells, ['$2.50', '$1.50'])
+  assert.deepEqual(input.cells, [2.5, 1.5].map((price) => `${formatUsd(price)}\n${formatCny(price)}`))
   assert.deepEqual(input.best, [1])
   const long = rows.find((row) => row.label === '输入 / 1M（>200K）')!
-  assert.deepEqual(long.cells, ['$5.00', null])
+  assert.deepEqual(long.cells, [`$5.00\n${formatCny(5)}`, null])
+  assert.deepEqual(rows.find((row) => row.label === '折扣')!.cells, ['官方价五折', '官方价五折'])
   assert.deepEqual(long.best, [])
 })
 
