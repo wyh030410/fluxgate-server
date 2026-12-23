@@ -228,7 +228,7 @@ grep -Eqx 'GROUP_RATE_MULTIPLIER=0+(\.0+)?' "$OD" && bad "owner-decisions.env: G
 grep -q 'owner-decisions.env' "$CM" && grep -q 'owner decision pending' "$CM" || bad "check-models.sh must read owner-decisions.env and fail while the multiplier is pending"
 grep -q "jq -e '.enabled == true and .cooldown_minutes == 1'" "$CM" || bad "check-models.sh must assert the overload cooldown is enabled, 1 minute"
 grep -Eiq '(insert|update)[^|]*settings' "$CM" && bad "check-models.sh must not write settings"
-grep -q '倍率 1，' "$ROOT/deploy/sub2api/PLAN.md" && bad "PLAN: the production multiplier is owner-decisions.env (0.275), not 1"
+grep -q '倍率 1，' "$ROOT/deploy/sub2api/PLAN.md" && bad "PLAN: the production multiplier is owner-decisions.env (0.3), not 1"
 # step 1 split: the worker's admin-config.sh only uses the admin API with the owner's key file,
 # never accepts the commitment, never manages keys, never writes the database
 AC="$ROOT/deploy/sub2api/ops/admin-config.sh"
@@ -256,6 +256,16 @@ grep -q 'scoped_admin_api_keys' "$CM" && grep -q "key = 'admin_api_key'" "$CM" |
 grep -q "sudo bash -c 'umask 077; IFS= read -rs k; printf \"%s\\\\n\" \"\$k\" > /root/fluxgate-step1.key'" "$ROOT/deploy/sub2api/RUNBOOK.md" "$ROOT/deploy/sub2api/OWNER-GUIDE.md" || bad "RUNBOOK/OWNER-GUIDE: the key handover command is missing or changed"
 grep -q 'ssh -N -L 18092:127.0.0.1:18092 fluxgate' "$ROOT/deploy/sub2api/OWNER-GUIDE.md" || bad "OWNER-GUIDE A: the tunnel must target the CSP listener 18092"
 grep -q 'ssh -N -L 18090:' "$ROOT/deploy/sub2api/OWNER-GUIDE.md" "$ROOT/deploy/sub2api/RUNBOOK.md" && bad "OWNER-GUIDE/RUNBOOK: the admin tunnel still targets 18090 (no second CSP)"
+# end-of-step-0 listener check (security): only 127.0.0.1:18090/18092, outside probe, modes, undo
+rb1x=$(sed -n '/^\*\*第 0 步结束时的监听检查\*\*/,/^5\. /p' "$ROOT/deploy/sub2api/RUNBOOK.md")
+for want in 'sudo ss -ltnp' '127.0.0.1:18090` 和 `127.0.0.1:18092' '--connect-timeout 5' 'curl -sI https://fluxgate.tech/' "stat -c '%a %U:%G %n' /opt/fluxgate-sub2api/.env" '业主第 1 步之前不打开 SSH 隧道' 'sudo docker compose down'; do
+  printf '%s' "$rb1x" | grep -qF -- "$want" || bad "RUNBOOK section 1: the end-of-step-0 listener check lacks: $want"
+done
+# 0.6.6 install note: the release installer's SHA256 replaces the placeholder, the same in both copies
+shaline() { grep -o '安装包文件名是 `Fluxgate-Setup-0.6.6-x64.exe`，SHA256：`[^`]*`' "$1" | head -1; }
+og=$(shaline "$ROOT/deploy/sub2api/OWNER-GUIDE.md"); rb=$(shaline "$ROOT/deploy/sub2api/RUNBOOK.md")
+printf '%s' "$og" | grep -Eq 'SHA256：`[0-9a-f]{64}`$' || bad "OWNER-GUIDE C: the release installer SHA256 is still a placeholder or missing"
+[ -n "$og" ] && [ "$og" = "$rb" ] || bad "OWNER-GUIDE C and RUNBOOK section 10 step 7 item 5 must give the same installer name and SHA256"
 grep -Eqi '^[^#]*proxy_hide_header[[:space:]]+Content-Security-Policy' "$CUT/nginx/fluxgate-sub2api.conf" "$PH" && bad "nginx hides sub2api's own CSP"
 [ "$(grep -c 'hdr:^content-security-policy:.*nonce-' "$ROOT/tools/deploy-check/cutover-urls.tsv")" -ge 2 ] || bad "cutover-urls.tsv: CSP header rows missing for both hosts"
 # B1 (security review of PR #46): every location that returns a public-site HTML page includes
