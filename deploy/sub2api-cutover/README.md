@@ -169,7 +169,7 @@ T 只在 `127.0.0.1:18090` 发布一个端口；数据库和 Redis 不发布端�
 |---|---|---|---|---|
 | 6 个 new-api 支付回调（ROUTES #24） | new-api；支付配置 0，订单 0，14 天 0 次命中 | 503 可重试 | 503 可重试（`fluxgate-retired.conf`）；T 支付渠道保持 0，直到所有者启用 | 切回 new-api 配置即恢复 |
 | Google OIDC `/oauth/oidc` | new-api，`https://fluxgate.tech/oauth/oidc`，14 天 15 次成功回调 | 503 | `/oauth/*` 302 到 `/login`；T 的回调为 `/api/v1/auth/oauth/oidc/callback`（契约待验，`GATE_OAUTH_CALLBACK`） | 旧回调地址一直保留在控制台，切回即恢复 |
-| 桌面 `/oauth/desktop/authorize` | new-api | 200 静态升级页（临时，切换日 + 30 天删除） | 200 静态升级页 | 切回即恢复 |
+| 桌面 `/oauth/desktop/authorize` | new-api | 200 静态停用提示页（临时，切换日 + 30 天删除） | 200 静态停用提示页 | 切回即恢复 |
 
 Google 回调**新增 → 并存 → 恢复**（控制台由所有者维护，release 不登录、不操作；先在隔离环境用测试 OAuth 客户端演练）：
 1. 新增：窗口前，所有者在 Google 控制台给同一 OAuth 客户端**加上** T 的回调 `https://fluxgate.tech/api/v1/auth/oauth/oidc/callback`，**不删**旧的 `https://fluxgate.tech/oauth/oidc`。
@@ -398,7 +398,7 @@ N-old 的用户、key、余额全部来自 N-old 账本；**同一笔钱不会�
 ## §12 网站检查（web/ 迁到 sub2api 之后）
 
 - 静态页 `/`、`/models.html`、`/docs.html`：200，sha256 等于钉死的制品。
-- `/plaza/*`、`/brand/*`、`/download/*`：200 或 206，安装包 sha256 等于 `SHA256SUMS.txt`。
+- `/plaza/*`、`/brand/*`：200 或 206。`/download/*`、`/downloads/*`：404，不送出任何安装包和 `SHA256SUMS.txt`（业主 2026-12-23 不带客户端上线，`download-check.sh`，deploy/sub2api/RUNBOOK §10 第 3 步）。
 - 首页不再请求 `/api/status`、`/api/user/*`。gate 和 fg-auth 要等 `GATE_WEB_AUTH` 关闭后才切到新版本（ROUTES #1）。
 - 无头浏览器打开 `/`、`/models.html`、`/login`：控制台无 CSP 报错，模型数与价格接口一致。
 - 访问日志里没有查询串。

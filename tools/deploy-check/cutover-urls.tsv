@@ -14,7 +14,7 @@ GET	/docs.html	200	-	hdr:^x-content-type-options: *nosniff	nosniff on every page
 GET	/playground.html	200	-	hdr:^content-security-policy:.*default-src 'none'	site CSP on every page (B1)
 GET	/playground.html	200	-	hdr:^x-content-type-options: *nosniff	nosniff on every page (B1)
 GET	/playground.html	200	-	Fluxgate	playground page served statically (PR #48), not the SPA
-GET	/download/Fluxgate-Setup-latest-x64.exe	200	-	-	static download
+GET	/download/Fluxgate-Setup-latest-x64.exe	404	-	-	no client download (owner 2026-12-23, QA 9.5): nginx 404 even if the file is on disk
 GET	/pricing	404	-	-	old /pricing page gone: 404, no redirect (QA 2026-12-22)
 GET	/console	302	sub2api	-	legacy console -> /dashboard
 GET	/console/topup	302	sub2api	-	legacy -> /purchase
@@ -23,7 +23,7 @@ GET	/sign-up	302	sub2api	-	-> /register
 GET	/wallet	302	sub2api	-	-> /purchase
 GET	/usage-logs	302	sub2api	-	-> /usage
 GET	/oauth/oidc	302	sub2api	-	old OIDC callback -> /login
-GET	/oauth/desktop/authorize?client_id=fluxgate-agent&state=x	200	sub2api	hdr:^content-type: *text/html; charset=utf-8	old desktop client sign-in: static upgrade page, no redirect (temporary, switch day + 30; compat-check.sh)
+GET	/oauth/desktop/authorize?client_id=fluxgate-agent&state=x	200	sub2api	hdr:^content-type: *text/html; charset=utf-8	old desktop client sign-in: static discontinued notice page, no redirect (temporary, switch day + 30; compat-check.sh)
 GET	/login	200	sub2api	hdr:^content-security-policy:.*nonce-	sub2api SPA with its own nonce CSP (L6)
 GET	/login	200	sub2api	hdr:^content-security-policy: script-src 'self' 'unsafe-inline'; style-src	second console CSP from nginx (security item 4), enforcing, third-party scripts blocked
 GET	/register	200	sub2api	-	sub2api SPA (registration flag decides)
@@ -37,7 +37,8 @@ GET	/api/pricing	503	sub2api	pending_contract	PENDING public pricing contract
 GET	/api/status	503	sub2api	pending_contract	PENDING public status contract
 POST	/api/v1/desktop/token	401	sub2api	unauthorized	old desktop client: 401 clears its session, no 60 s retries (desktop PR #37)
 GET	/api/v1/desktop/other	503	sub2api	pending_contract	the rest of /api/v1/desktop/ stays PENDING (token is exact-match only)
-GET	/download/latest.json	404	-	-	missing download file is 404, never the SPA (desktop PR #37)
+GET	/download/latest.json	404	-	-	no update feed: nginx 404, never the SPA (security 2026-12-23 item 2)
+GET	/download/SHA256SUMS.txt	404	-	-	no checksum file (security 2026-12-23 item 3)
 GET	/downloads/fluxgate-agent/tools/tool-versions.json	404	-	-	no tool manifest at launch (coco 2026-12-22): a real 404, never the SPA
 POST	/api/user/epay/notify	503	sub2api	retry	payment callback: retryable, never 404
 POST	/api/subscription/epay/notify	503	sub2api	retry	payment callback

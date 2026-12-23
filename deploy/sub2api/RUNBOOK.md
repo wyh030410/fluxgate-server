@@ -53,7 +53,7 @@ sudo rm -f /etc/nginx/sites-enabled/fluxgate-admin-tunnel /etc/nginx/conf.d/flux
 - 管理员初始密码写在 `.env` 的 `ADMIN_PASSWORD` 里（64 位十六进制），只有 root 可读。业主第 1 步登录后在后台改掉（下面“第 1 步”第 2 项），之前 root 能用它登录。
 - `gen-env.sh` 同时生成固定的 `TOTP_ENCRYPTION_KEY`（64 位十六进制）。它必须一直不变：换了，所有用户的两步验证密钥都解不开。它随 `.env` 一起进加密备份（第 2 节），切换前按第 7 节检查。
 - compose 里固定了：访问令牌 15 分钟（`JWT_ACCESS_TOKEN_EXPIRE_MINUTES=15`，不能是 0，0 会退回 24 小时）、刷新令牌 7 天（`JWT_REFRESH_TOKEN_EXPIRE_DAYS=7`）、余额预留用上游默认值（不设 `BILLING_MINIMUM_BALANCE_RESERVE`）。deploy-check 会检查这几项。
-- 其余 nginx 文件（`deploy/sub2api-cutover/`，切站时用，PLAN §18 第 5 步）：`nginx/fluxgate-limits.conf` 已在上面放到 `/etc/nginx/conf.d/`；`fluxgate-static.conf`、`fluxgate-site-headers.conf`、`fluxgate-retired.conf`、`fluxgate-sub2api-proxy.conf`、`fluxgate-sub2api-rootapi.conf`、`fluxgate-no-cred-query.conf` 放到 `/etc/nginx/snippets/`；旧客户端提示页 `compat/desktop-upgrade.html` 放到 `/var/www/fluxgate/compat/desktop-upgrade.html`（0644，原样复制，nginx 的 CSP 固定了它里面样式的哈希）。生产用的是 443 的 `fluxgate-sub2api.conf`；18091 的 QA 前端只用于测试。
+- 其余 nginx 文件（`deploy/sub2api-cutover/`，切站时用，PLAN §18 第 5 步）：`nginx/fluxgate-limits.conf` 已在上面放到 `/etc/nginx/conf.d/`；`fluxgate-static.conf`、`fluxgate-site-headers.conf`、`fluxgate-retired.conf`、`fluxgate-sub2api-proxy.conf`、`fluxgate-sub2api-rootapi.conf`、`fluxgate-no-cred-query.conf` 放到 `/etc/nginx/snippets/`；旧客户端停用提示页 `compat/desktop-upgrade.html` 放到 `/var/www/fluxgate/compat/desktop-upgrade.html`（0644，原样复制，nginx 的 CSP 固定了它里面样式的哈希）。生产用的是 443 的 `fluxgate-sub2api.conf`；18091 的 QA 前端只用于测试。
 - 切换时停用 nginx 的默认站点：`sudo rm /etc/nginx/sites-enabled/default`（只删符号链接，`sites-available/default` 保留）。现网的默认站点（80 端口的 `default_server`）没有自己的 `access_log`，继承 `nginx.conf` http 层的 combined 格式（带查询串），error_log 也是 main 层的 `error` 级别；按 IP 或未知主机名来的请求会把查询串写进日志（2026-12-22 只读检查现网）。停用后 80 端口由 `fluxgate-sub2api.conf` 的 80 server 接（只做跳转），`nginx.conf` 不用改。
 - 登录后台之前，业主本人要先接受合规承诺（PLAN §13）。
 
@@ -268,8 +268,8 @@ sudo bash ops/rollback.sh --image-only # 只换镜像（升级没有跑迁移时
 | 模型和价格 | `sudo bash ops/check-models.sh` | `check-models OK`：每个启用的上游账号和渠道的模型白名单正好是 `ops/priced-models.txt` 的 9 个；模型广场里这 9 个都有输入和输出价格，没有别的模型（不售的 4 个都不在）；分组 `fluxgate-anthropic` 的描述为空（gateway 启动条件）；分组倍率等于 `ops/owner-decisions.env` 里的 `GROUP_RATE_MULTIPLIER`（0.3；是 `PENDING_OWNER` 或无效值就失败，PLAN §14 第 6 项）；过载冷却是开启、1 分钟（PLAN §14 第 17 项）；没有仍可用的管理密钥（第 1 节第 1 步的密钥已撤销或过期，也没有旧式 `admin_api_key`）；每个启用的上游账号都用代理条目 `s-old-socks5`（启用、到期不回退） |
 | 日志不含凭据 | `sudo nginx -T 2>/dev/null \| grep -n error_log`；`sudo nginx -T 2>/dev/null \| grep -n access_log`；`ls /etc/nginx/sites-enabled/`；`sudo docker compose exec -T postgres psql -U postgres -Atc 'show log_statement' -c 'show log_parameter_max_length_on_error'` | `error_log` 只有两种行：每个 server 和 http 层的 `crit`，以及 `nginx.conf` main 层那一行（启动日志，可以是 `error`）。http 层如果多出一条不带 `crit` 的 `error_log`，默认 server 的请求仍会把查询串写进 error.log（安全复核实测），有就先删掉再切换。`access_log` 除了 `nginx.conf` http 层那一行（没有 server 继承它），其余都是 `fg_noquery`；`sites-enabled` 里没有 `default`（第 1 节）。`none` 和 `0`。应用日志用默认级别 info，不记录请求体和 Authorization（QA 7.5 两次导出没有发现） |
 | 云盘加密（只读） | 云控制台查看系统盘和数据盘的“加密”属性，以及自动快照的加密属性 | 都已加密。没加密时记到 PLAN §19 由 coco 决定，不在切换前自己改 |
-| 旧客户端和 URL | 在主机上：`NGINX_LOGS_CMD='sudo cat /var/log/nginx/access.log /var/log/nginx/error.log' sh tools/deploy-check/compat-check.sh https://fluxgate.tech`（必须设 `NGINX_LOGS_CMD`，否则日志检查会被跳过，输出里不能有 `skip log check`） | `compat-check OK`：`/oauth/desktop/authorize` 是静态升级页（一个 CSP、no-store、无跳转、哈希一致），`/api/v1/desktop/token` 401，`/pricing` 404，跳转是相对地址，凭据放在 API 查询串里返回 400，所有金丝雀不进日志 |
-| 下载（切换当天，桌面安装包放好后） | `curl -s -o /dev/null -w '%{http_code}\n' https://fluxgate.tech/download/<安装包文件名>`；`curl -s https://fluxgate.tech/download/SHA256SUMS.txt`；`curl -s https://fluxgate.tech/download/<安装包文件名> \| sha256sum` | 200；200；算出的哈希和 SHA256SUMS.txt 里这个文件的一行一致（web 测试 2026-12-22：隔离栈上还是 404，因为安装包在切换当天才放） |
+| 旧客户端和 URL | 在主机上：`NGINX_LOGS_CMD='sudo cat /var/log/nginx/access.log /var/log/nginx/error.log' sh tools/deploy-check/compat-check.sh https://fluxgate.tech`（必须设 `NGINX_LOGS_CMD`，否则日志检查会被跳过，输出里不能有 `skip log check`） | `compat-check OK`：`/oauth/desktop/authorize` 是静态停用提示页「此版本已停用」（一个 CSP、no-store、无跳转、哈希一致），`/api/v1/desktop/token` 401，`/pricing` 404，跳转是相对地址，凭据放在 API 查询串里返回 400，所有金丝雀不进日志 |
+| 没有客户端下载（切换当天，QA 9.5） | `sh tools/deploy-check/download-check.sh https://fluxgate.tech` | `download-check OK: no client download`：`/download/` 下任何路径（安装包，包括旧版本；`SHA256SUMS.txt`；`latest.json`）和 `/downloads/` 都是 nginx 自己的 404；首页、模型、文档、操练场页面及其加载的 `/site/` 资源里没有下载链接（见 §10 第 3 步） |
 | 流式（切换当天，真实上游） | 用测试 key 请求一段长回复，经 nginx：`curl -N -sS -o /tmp/stream.txt -w 'ttfb=%{time_starttransfer} total=%{time_total}\n' https://fluxgate.tech/v1/messages -H "x-api-key: $KEY" -H 'anthropic-version: 2023-06-01' -H 'content-type: application/json' -d '{"model":"claude-haiku-4-5-20251001","max_tokens":1500,"stream":true,"messages":[{"role":"user","content":"Count from 1 to 300, one number per line."}]}'`；再用 `curl -N ... \| while IFS= read -r l; do date +%s.%N; done \| awk 'NR==1{a=$1} {b=$1} END{print "first",a,"last",b}'` 记录第一块和最后一块到达的时间 | 首字节时间远小于总时间，各块陆续到达，不是最后一次性到达（`proxy_buffering off`）；记录 ttfb 和 total |
 | 真实上游（切换当天，PLAN §18 第 3 步，阻塞上线） | 用专用测试用户的 key（PLAN §11，切换当天创建），经 nginx（`https://fluxgate.tech/v1`）：① 9 个模型各 1 次流式、1 次非流式 `/v1/messages`，共 18 次，每次 `max_tokens` 小于 20；② 1 次 Sonnet 4.5 超过 200k 输入的请求；③ claude-sonnet-5 在 `/v1/chat/completions` 上 1 次非流式、1 次长的流式（`curl -N` 记首字节和总时间）；在后台“使用记录”里逐行核对模型、usage、`total_cost`、`actual_cost` | ① 18 次都是 200，`total_cost` = 官方价 × 用量，`actual_cost` = `total_cost` × 分组倍率；② 被拒绝（预期，不算失败）；③ Chat Completions 格式（choices、message 或 delta、finish_reason、usage，流以 `data: [DONE]` 结束），各块陆续到达，计费用 Sonnet 5 价卡。用完把测试 key 停用（不删除）。**失败时**：不切流量（已切的按 PLAN §6 回维护页）；记录失败的调用、状态码和返回内容（不记 key）；先查渠道映射、账号白名单、上游额度和价卡。某个模型修不好，就从渠道和账号白名单里去掉它，重跑 `check-models.sh` 和这一行，经业主同意后再上线；不改价格，不跳过 ③（操练场依赖它） |
 | 站点 | `sh tools/deploy-check/cutover-urls.sh https://fluxgate.tech https://sub2api.fluxgate.tech` | 全部 ok（包括 `/`、各页面、`/site/` 的 CSP 和 nosniff；管理域名的行默认都期望 403） |
@@ -325,173 +325,73 @@ nginx 的 error_log 是 crit（QA 7.5），按请求的错误不再写进 error.
 - QA 栈不连接任何生产数据、凭据或上游。
 - 升级、回滚和恢复演练的命令与生产相同。
 
-## 10. 切换当天：从切站到新客户端可下载
+## 10. 切换当天：不带客户端，旧客户端停用，业主网页验收
 
-目标：官网切到新站之后，新客户端尽快可以下载，中间的空档越短越好。安装包、`SHA256SUMS.txt` 和 `latest.json` 都提前准备，发布只是一次移动。
+业主 2026-12-23 决定砍掉客户端项目：新系统不带客户端上线，官网不提供客户端下载，业主以后另做新客户端。**不发布 0.6.6**：安装包和 `SHA256SUMS.txt` 留在 F 盘原处，不删、不移、不上传到任何地方。切换当天的阻塞项是 QA 清单的 9.1、9.4、9.5、9.6 和 1.7。
 
-0. **两种安装包和首次运行的门槛**（coco 决定，2026-12-22）。PR 37 在安全复核通过增量（冻结在 19ad676）后合并；**合并不等于发布**。两个包都由 release 从合并后的同一个 PR 37 提交用 `package-win` 构建：
-
-   | 包 | 构建类型 | 站点 | 什么时候验证什么 |
-   | --- | --- | --- | --- |
-   | A. 候选包 | `FLUXGATE_BUILD_KIND=qa` | 可以用 `FLUXGATE_SITE_ORIGIN` 指向隔离栈 | 切换前，在隔离栈上：启动、粘贴 key、模型目录、对话、美元余额；B1–B3 修复后没有重做的隔离栈实测；在旧版上覆盖安装（数据保留，要求重新连接） |
-   | B. 正式包 | `FLUXGATE_BUILD_KIND=release`（默认） | 写死为 `https://fluxgate.tech`，忽略 `FLUXGATE_SITE_ORIGIN` | 发布前只做三项不启动的检查（第 1 步末尾）；切换后在生产栈上粘贴 key 并完成一次对话（第 6 步）；记录发布的大小和 SHA256 |
-
-   - **门槛（两个包任何一个第一次运行之前都要满足）**：事故报告第 8 节第 1–6 项已满足；有安全复核的证据；已经通过 coco 取得业主同意。三项缺一项就不运行。
-   - 签名：**不签名，和以前一样**（coco 决定，2026-12-22）。Windows SmartScreen 会提示警告，这一条列在上线确认单上。因为没有签名，服务器上的文件和发布记录里的 SHA256 一致是唯一的完整性依据（第 3 步末尾的断言）。
-   - macOS 包不在这次上线范围内（PLAN §16）。
-
-1. **提前（切换前一天或更早）**：把桌面给的三个文件放到主机的暂存目录，和发布目录在同一个文件系统上，这样发布时的 `mv` 是原子的：
-   ```sh
-   sudo install -d -m 0755 -o root -g root /var/www/fluxgate/download /var/www/fluxgate/downloads/fluxgate-agent
-   sudo install -d -m 0750 -o root -g www-data /var/www/fluxgate/.staging-download
-   # 复制 <安装包>.exe、SHA256SUMS.txt、latest.json 到 .staging-download/，然后：
-   cd /var/www/fluxgate/.staging-download && sha256sum -c SHA256SUMS.txt && jq -e . latest.json >/dev/null && echo staged-ok
-   sudo chmod 0644 /var/www/fluxgate/.staging-download/*
-   ```
-   目录属主 root，文件 0644，nginx（www-data）只读。`.staging-download` 不在任何 nginx location 里（以点开头，静态规则不匹配），外部访问不到。
-
-   **正式包发布前的三项检查**（在构建机上对打包出的 resources 目录做，不启动应用；前两项的步骤见 PR 37 的 `docs/RELEASE.md`）。三项都通过，安装包才能进入第 3 步发布：
-   ```sh
-   node tools/build-kind.mjs <resources>          # 必须输出 "build kind: release"
-   cd apps/backend && FLUXGATE_RELEASE_PACKAGE=<resources> node --test test/site-origin.test.mjs
-   (cd "$(mktemp -d)" && npx --yes @electron/asar@4.3.4 extract-file <resources 的绝对路径>/app.asar package.json && node -p "require('./package.json').version")   # 必须输出 0.6.6
-   ```
-   第二项把 `FLUXGATE_SITE_ORIGIN` 设成别的地址，用假 key 连接；只要有请求的目标不是 `https://fluxgate.tech` 就失败。请求在进程内拦截，什么都不会发出去。
-
-   第三项是版本核对（coco 决定发布版本为 **0.6.6**）：只读取包内 `resources/app.asar` 里的 `package.json`（命令在 `mktemp -d` 建的空目录里执行，因为 `extract-file` 把文件写到当前目录，不能在源码目录里跑；`@electron/asar` 固定为 4.3.4，resources 用绝对路径），版本必须正好是 `0.6.6`；安装包文件名必须和它一致：正式包 `Fluxgate-Setup-0.6.6-x64.exe`，候选包 `Fluxgate-Setup-0.6.6-qa-<short>-x64.exe`。版本或文件名不一致就不发布。也可以用其他只读方式读取 asar 里的 `package.json`，结果必须相同。
-
-   核对构建提交包含快速对话的修复 d1f0164（PLAN §17 G4 桌面那一条依赖它），在 fluxgate_agent 仓库里：
-   ```sh
-   git fetch origin && git merge-base --is-ancestor d1f0164 <构建提交> && echo contains-d1f0164
-   ```
-   没有输出 `contains-d1f0164`（退出码 1）时，把 PLAN §17 G4 桌面那一条删掉的最后一句加回给用户的说明里，并写进发布记录。
-
-   记录这次构建：合并后的提交、`package-win` 运行的 URL、安装包文件名、包内版本（第三项检查的输出）、大小和 SHA256。结果连同上面 d1f0164 的核对结果一起写进发布记录。发布记录放在 `F:\fluxgate-build-tmp\sub2api-fresh\release\desktop-release-record.md`（草稿已在），并写进 PR 37 或发布说明；**不放在服务器的下载目录里**（放在那里，文件和记录可能一起被改，记录就失去了核对的意义）。
-2. **切站**（PLAN §18 第 7 步）：确认官网和 `/v1` 正常（RUNBOOK §7 的站点和流式检查）。
-3. **发布**（紧接着做，一次移动）：
-   ```sh
-   cd /var/www/fluxgate/.staging-download
-   sudo mv <安装包>.exe SHA256SUMS.txt /var/www/fluxgate/download/
-   sudo mv latest.json /var/www/fluxgate/download/latest.json   # 最后放：旧客户端看到它才会去下载
-   ```
-   如果桌面要求 `/downloads/fluxgate-agent/` 也有一份，按同样顺序放到那里。
-
-   **断言（安装包不签名，这是唯一的完整性检查）**：在服务器上对放好的文件计算 SHA256，和第 1 步发布记录里的 SHA256 比较；发布记录里的就是通过了三项不启动检查的那个文件。不一致就按第 8 步撤回，不继续：
-   ```sh
-   sha256sum /var/www/fluxgate/download/<安装包>.exe     # 必须等于发布记录里的 SHA256
-   stat -c %s /var/www/fluxgate/download/<安装包>.exe     # 必须等于发布记录里的大小
-   ```
-   如果发布了 `latest.json`：它里面已有的大小和 sha256 也必须和发布记录一致（只核对已有字段，不新增字段）。
-4. **检查**：
+0. **切站前（PLAN §18 第 5 步，和其他 nginx 文件一起）**：
+   - `fluxgate-static.conf` 里 `/download/`、`/downloads/` 一律 `return 404`（nginx 自己的 404），主机上 `/var/www/fluxgate/download/` 里现有的旧安装包和 `SHA256SUMS.txt` 留在原处，但再也不会被送出；新安装包不放上去。旧客户端的更新地址也被它挡住：0.6.3（r1–r3）没有内置更新源，从不请求；0.6.4、0.6.5 候选包构建时关闭了更新；文档里写的更新地址是 `https://fluxgate.tech/download/latest.json`，同样是 404（desktop 2026-12-23 答复，security 第 2 条）。用户在自己电脑上用环境变量指向别的更新源，不在服务器的控制范围内。
+   - 旧客户端停用提示页 `compat/desktop-upgrade.html` 放到 `/var/www/fluxgate/compat/desktop-upgrade.html`（0644，原样复制；§7 末尾）。它只写「此版本已停用，请到 fluxgate.tech 网页注册并领取 key 使用」，没有脚本、没有令牌、没有 `fluxgate://`，不向任何人要密钥或令牌。旧客户端 0.6.3 点登录时在自己的登录窗口里打开 `/oauth/desktop/authorize`，看到的就是这一页；已登录的旧客户端刷新令牌时 `/api/v1/desktop/token` 返回 401，清掉会话后回到登录，同样看到这一页。旧客户端不经过任何更新源，这一页是服务器能让它显示提示的唯一位置。
+   - 我们的服务器和 nginx 里没有任何把登录结果交给 `fluxgate://` 的页面或接口（旧的桌面登录在 new-api 里，切换后 new-api 停用；回调只接受 `http://127.0.0.1:<port>/callback`）。deploy-check 断言 nginx 配置和提示页里没有 `fluxgate://`（security 第 1 条）。
+1. **切站**（PLAN §18 第 7 步）：确认官网和 `/v1` 正常（§7 的站点和流式检查）。
+2. **9.1、9.4、9.6**：按 QA 清单在正式新栈上做（9.1 计费、9.4 nginx 标记复测、9.6 旧格式 key 返回干净的 401），流量切过去之前完成。
+3. **9.5 没有客户端下载**（挡上线）：
    ```sh
    sh tools/deploy-check/download-check.sh https://fluxgate.tech
    sh tools/deploy-check/compat-check.sh https://fluxgate.tech
+   curl -s -o /dev/null -w '%{http_code}\n' https://fluxgate.tech/download/latest.json   # 必须是 404
    ```
-   应全部 ok：
-   - `latest.json` 为 200、`application/json`、合法 JSON（没发布时是 404）；`SHA256SUMS.txt` 为 200；
-   - 列出的每个安装包：200，没有跳转，`Content-Length` 等于实际字节数，类型不是 `text/html`，哈希一致，Range 请求返回 206（桌面 switch-day-client.md 第 5 节）；
-   - `/downloads/fluxgate-agent/tools/tool-versions.json`：**404**（nginx 自己的 404 页，不是官网页面）。首发不提供应用内的 Git 和 ffmpeg 下载（coco 决定，2026-12-22，PLAN §16），`REQUIRE_TOOLS` 保持关闭。再确认主机上没有工具清单，也没有工具程序：`sudo find /var/www/fluxgate/downloads/fluxgate-agent \( -name tool-versions.json -o -path '*/tools/*' \) -print` 没有输出；
-   - 缺文件返回 404；`/oauth/desktop/authorize` 是升级页，`/api/v1/desktop/token` 返回 401。
-5. **桌面的切换当天检查**（桌面 switch-day-client.md 第 5 节）：
+   三项都要满足：
+   - 新站没有客户端下载入口：首页、模型、文档、操练场页面，以及它们加载的 `/site/` 资源里，没有指向 `/download`、`/downloads/`、`#download` 或 `.exe` 的链接（`download-check.sh` 第 2 部分）。官网由 web 修改，这里只检查。
+   - `/download/` 不提供任何安装包，旧版本也不提供，不返回 `SHA256SUMS.txt`，不返回 `latest.json`：`/download/` 和 `/downloads/` 下的每个路径都是 nginx 自己的 404，不是官网或控制台页面，没有 `Content-Disposition`（`download-check.sh` 第 1 部分；旧客户端的更新地址 `/download/latest.json` 单独再查一次，见上面第三条命令）。
+   - 全站爬一遍，没有失效的下载链接，首页、文档和页脚都没有（QA 用自己的爬虫做；`download-check.sh` 覆盖上面列出的页面）。
+   - `compat-check OK`：`/oauth/desktop/authorize` 是静态停用提示页（字节和仓库里的一致），`/api/v1/desktop/token` 返回 401。
+4. **1.7 业主验收（网页流程，挡上线）**：业主本人做，和 OWNER-GUIDE C 是同一份，和 QA 清单 1.7 的四步相同：
 
-   | 检查 | 预期结果 |
-   | --- | --- |
-   | 打开官网首页，看下载区 | 显示新版版本号，按钮指向新安装包 |
-   | `curl -sI <安装包地址>` | 200，不是重定向，`Content-Length` 等于发布记录里的大小，类型不是 `text/html` |
-   | 下载安装包后算 SHA256 | 与发布记录一致 |
-   | `curl -s -o /dev/null -w '%{http_code}' https://fluxgate.tech/downloads/fluxgate-agent/tools/tool-versions.json` | 404（首发不提供工具下载，coco 决定；不是官网页面） |
-   | 主机上 `sudo find /var/www/fluxgate/downloads/fluxgate-agent \( -name tool-versions.json -o -path '*/tools/*' \) -print` | 没有输出：没有工具清单，也没有 Git、ffmpeg 等工具程序 |
-   | `curl -s https://fluxgate.tech/download/latest.json`（只有决定启用自动更新才需要） | 200，是 JSON；再按桌面的 `feed.mjs verify` 验证，预期 `sees: available` |
-   | `curl -s -o /dev/null -w '%{http_code}' -X POST https://fluxgate.tech/api/v1/desktop/token` | 401 |
-   | 用 0.6.3 r3 点“检查更新” | 显示“检查更新失败”，这是正常的 |
-   | 用 0.6.6 正式包点“检查更新” | 提示未启用自动更新，并有“打开官网”按钮 |
-   | 新版首次启动，粘贴 key | 连接成功，能看到模型列表和美元余额，能完成一次对话 |
-   | 在装有旧版数据的测试机上覆盖安装 | 要求重新连接；旧工作台会话不显示，数据文件仍在 |
+   用时：准备约 5 分钟，四步约 10 分钟。切站之后（RUNBOOK §10 第 2 步）由您本人做，**并且要等 QA 的 9.1 通过之后再做**：9.1 确认了正式新栈的分组确实能用 `claude-sonnet-4-5-20250929`。QA 的 9.4、9.5、9.6 也要在这一天通过。全程不需要把密钥、密码或验证码发给任何人。
 
-6. **正式安装包（kind=release）**，安装包发布之后、标记切换完成之前。忽略站点覆盖变量的检查已在发布前做过（第 1 步末尾），这里只在生产上检查一次：
+   **准备（不算在四步里）**
 
-   | 检查 | 预期结果 |
-   | --- | --- |
-   | 在已切换的生产栈上，用正式包粘贴 key 连接一次，再完成一次对话 | 连接成功，对话完成 |
-   | 官网上发布的安装包大小和 SHA256 | 与第 1 步记录的构建一致 |
+   - 用一个普通用户账号，不用管理员账号（管理员账号只在 SSH 隧道里用）。还没有的话，先在 https://fluxgate.tech/register 注册一个，用您自己能收信的邮箱。
+   - 新账号的余额是 0，发不了请求。按 A 节「生产新栈」的方法开隧道，打开 `http://127.0.0.1:18092/login` 用管理员登录，在 `用户管理` 里找到这个账号，点这一行的 `充值`，金额填 `1`（美元），备注写“业主验收”，确认。
 
-7. **业主操作（切换当天，安装包发布之后）**——旧版登录页的样子和“打开下载页”的效果只有源码和原功能的证据，没有实测（PLAN §17 已知风险；QA 1.7 改为“业主切换当天本人验证”）：
-   1. 切换完成后，打开自己电脑上现有的 Fluxgate（旧版）。
-   2. 如果显示未登录或弹出「会话已失效」，点「Log in」或「重新登录」。如果仍显示已登录，先在账户菜单里退出登录，再点登录。说明：旧版要等原登录令牌到期、去刷新时才发现服务已切换，所以切换后一段时间内可能仍显示已登录；切换后在旧版里退出登录是否顺利未经实测。
-   3. 登录窗口里应出现「旧版已停止服务，请安装新版」页面。点「打开下载页」，系统浏览器应打开官网下载区。
-   4. **安装前确认（负责人：coco；没有 coco 的确认，业主不开始安装）**。依据 `F:\fluxgate-tmp\sub2api-client\owner-install-note.md`（桌面 bot 整理，coco 批准，2026-12-22） 第一节：
-      - coco 通知各 bot 停掉从 `F:\fluxgate-build-tmp`、`F:\fluxgate-qa-tools`、`F:\fluxgate-security-work`、`F:\fluxgate-tmp`、`F:\fluxgate-web-out` 启动的程序，并自己再查一遍确实没有从这些路径启动的进程。原因：安装程序把路径以安装目录 `F:\fluxgate` 开头的进程都当成 Fluxgate，会提示「正在运行」，点确定会结束它们（读安装脚本得出，没有实际触发过）。
-      - coco 查看 C 盘剩余空间，不足 5 GB 就先清理。原因：即使装在 F 盘，安装的临时文件也在 C 盘；安装程序先删旧版再解压新版，空间不足时可能旧版已删、新版没装上。估计峰值约 1.4 GB，这个数和门槛都未验证。
-      - 要提醒业主的三点（详见下一项的说明）：这次安装不需要管理员权限；只需要备份 `%APPDATA%\FluxgateAgent` 这一个文件夹；安装会清空 `F:\fluxgate`。
-      - coco 确认后告诉业主可以开始。
-   5. **业主安装正式版 0.6.6**：下载新版，覆盖安装，打开后按提示用 API 密钥连接一次。旧版的本机工作台会话在新版里不显示，数据仍保留在电脑上。给业主的说明如下，原样取自同一份文件第二节（OWNER-GUIDE C 也有一份）；0.6.6 的安装程序还没有运行过，标「未验证」的地方都没有实测，未验证的清单在说明后面：
+   **四步**
 
-      **安装前**
+   1. **登录新站。** 浏览器打开 https://fluxgate.tech/login ，用这个普通账号登录。进去后左侧菜单有 `仪表盘`、`API 密钥`、`使用记录`。
+   2. **领 key。** 左侧菜单 `API 密钥` → `创建密钥` → `名称` 填 `owner-check`，`分组` 只选 `fluxgate-anthropic`（下拉里可能还有 `default`、`内测` 等别的分组，都不要选）→ `创建`。在列表里这把密钥那一行复制完整密钥。
+   3. **用这把 key 发一次请求。** 下面的命令只发一次请求。把 `<你的key>` 整段（连同尖括号）换成刚复制的密钥再运行；含密钥的命令不要发给任何人，也不要截图。
+      - Windows（PowerShell，用 `curl.exe`）：
+        ```powershell
+        '{"model":"claude-sonnet-4-5-20250929","max_tokens":20,"messages":[{"role":"user","content":"hello"}]}' | curl.exe -sS https://fluxgate.tech/v1/messages -H "x-api-key: <你的key>" -H "anthropic-version: 2023-06-01" -H "content-type: application/json" --data-binary '@-'
+        ```
+      - Linux（终端，用 `curl`）：
+        ```sh
+        curl -sS https://fluxgate.tech/v1/messages -H 'x-api-key: <你的key>' -H 'anthropic-version: 2023-06-01' -H 'content-type: application/json' -d '{"model":"claude-sonnet-4-5-20250929","max_tokens":20,"messages":[{"role":"user","content":"hello"}]}'
+        ```
+      预期：返回一段 JSON，里面有 `"type":"message"`、一段回复文字，以及 `"usage"` 里的 `input_tokens` 和 `output_tokens`（记下这两个数）。如果返回的是 `error`，停下，把错误那一行（不含密钥）告诉 coco。
+   4. **在用量页看到这次请求，扣费等于官方价 × 0.3。** 左侧菜单 `使用记录`（刷新一次）。最上面一行就是刚才的请求：`模型` 是 `claude-sonnet-4-5-20250929`，`API 密钥` 是 `owner-check`。
+      - 在第一行「费用」金额右边的 ⓘ 上悬停，弹出 `费用明细`：`倍率` 应是 `0.3x`，`用户扣费` 应等于 `原始` × 0.3。
+      - `原始` 就是官方价算出的金额。Sonnet 4.5 的官方价是输入 3 美元、输出 15 美元每百万 token，所以 `原始` = 输入 token × 3 ÷ 1000000 + 输出 token × 15 ÷ 1000000（token 数用第 3 步记下的两个数，也可以看 `Token` 那一格）。例：输入 8、输出 20 时，`原始` 是 0.000324，`用户扣费` 是 0.0000972，`费用` 列显示 `$0.000097`。
+      - 如果 `费用明细` 里的 `缓存创建费用` 或 `缓存读取费用` 不是 0，就不用 token 数重算，直接核对 `用户扣费` 等于 `费用明细` 里显示的 `原始` × 0.3。
 
-      - 在 Fluxgate 里选「退出」；右下角托盘里如果有 Fluxgate 图标，也要退出。
-      - 把 `%APPDATA%\FluxgateAgent` 整个文件夹复制一份到别处（在资源管理器地址栏输入 `%APPDATA%` 回车就能找到）。您的数据目录在默认位置，只需要复制这一个文件夹。
-      - 安装会清空 `F:\fluxgate` 这个文件夹。里面如果放过自己的文件，请先移走。
-      - 这次安装不需要管理员权限。安装包没有签名，Windows 可能提示「Windows 已保护你的电脑」（未验证是否会出现）。
+   四步都对就算通过。任何一步不对，停在那里，把画面截图（遮住密钥）告诉 coco，不要反复试。验收完在 `API 密钥` 页删除 `owner-check`：第 3 步的命令里有完整密钥，会留在 PowerShell 或 Linux 终端的命令历史里，删掉这把密钥后历史里的值就失效了。
 
-      **安装**
-
-      - 安装包文件名是 `Fluxgate-Setup-0.6.6-x64.exe`，SHA256：`0847a28768e674fd4113c7f2d20ae1523a38681854161750255b832797ebb531`。文件名或 SHA256 对不上就不要运行，告诉我们。
-      - 核对方法：在安装包所在的文件夹里打开 PowerShell，运行 `Get-FileHash .\Fluxgate-Setup-0.6.6-x64.exe`，把结果里的 Hash 和上面的值比对（不分大小写）。安装包没有签名，这个值是您在本机唯一的完整性检查。
-      - 如果 Windows 提示「Windows 已保护你的电脑」，要在 SHA256 对上之后才点「更多信息」再点「仍要运行」。
-      - 运行 0.6.6 安装包，安装目录保持原来的 `F:\fluxgate` 不改。
-      - 安装程序会先自动卸载旧版，再装新版。您的数据文件夹不会被动。
-      - 新版打开后，以前的会话不会显示（文件还在磁盘上），需要粘贴密钥重新连接。
-
-      **装好之后（这四步就是验收）**
-
-      1. 打开 Fluxgate。
-      2. 粘贴您的密钥，点连接。
-      3. 发一句话。
-      4. 看到回复。
-
-      四步都成了就算通过。任何一步不对，停在那里告诉我们，不用自己反复试。
-
-      **出问题时发给我们什么**
-
-      - 提示或界面的截图。
-      - `%APPDATA%\FluxgateAgent\logs` 这个文件夹（压缩后发）。只发给 coco，不要发到群里或别处：我们没有逐项确认过日志里一定不含登录令牌或密钥。
-      - 不要发密钥，截图里如果露出密钥请先遮住。
-
-      **安装失败时**
-
-      - 不要删除 `%APPDATA%\FluxgateAgent` 和您刚才复制的那一份。
-      - 先确认 Fluxgate 已经退出，再重新运行同一个 0.6.6 安装包，安装目录仍选 `F:\fluxgate`。
-      - 如果提示「Fluxgate 无法关闭」而 Fluxgate 明明已经退出，多半是 C 盘空间不够，请告诉我们，先不要反复重试。
-
-      **还是不行**
-
-      - 在 Windows 设置的「应用」里卸载 Fluxgate，重启电脑，再装一次。这时安装目录要自己重新选成 `F:\fluxgate`。卸载不会删除数据文件夹。
-      - 仍然失败就停下，把提示截图发给我们。不要装回 0.6.3，它连不上新服务。
-
-      哪些没有验证（同一份文件第三节，原样）：
-
-      | 内容 | 状态 |
-      |---|---|
-      | 正式包启动、粘贴密钥连新服务收发消息 | 未实测。正式包从未启动过；同一提交的测试包 12 月 22 日不带密钥运行过一次，界面和本地后端正常。业主安装后的四步是第一次验收 |
-      | 日志里不含登录令牌、刷新令牌、工作台密钥 | 未确认，没有做过逐项审查，所以日志只发给 coco |
-      | 日志在 `%APPDATA%\FluxgateAgent\logs` | 读代码得出（main.ts:157），未在业主电脑上查看 |
-      | 0.6.6 的安装、覆盖安装、卸载 | 未实测。同一套安装配置 12 月 9 日在这台电脑的测试目录里做过 0.6.3 的静默安装、覆盖安装和卸载，记录显示通过 |
-      | 手动点界面安装、装在 `F:\fluxgate`、从 0.6.3 升到 0.6.6 | 未实测 |
-      | 不需要管理员权限 | coco 只读查看：卸载登记只在当前用户下 |
-      | 数据目录在默认位置 | coco 只读查看：`data-location.txt` 指向默认位置，`storage-config.json` 不存在 |
-      | `F:\fluxgate` 里没有业主另放的文件 | coco 只看了顶层，没有往 `locales` 和 `resources` 里面看 |
-      | 重新运行同一个安装包能装上 | 读安装脚本得出；0.6.6 未验证 |
-      | 先卸载再装、卸载后要重新选目录 | 读安装脚本得出；0.6.6 未验证 |
-      | 用复制的数据文件夹恢复数据 | 未验证 |
-      | 重启电脑 | 一般做法，没有本项目的依据 |
-      | 「无法关闭」实为空间不足 | 读安装脚本得出（复制失败用的是同一句提示），未验证 |
-
-   6. **业主装完后**，coco 通知各 bot 恢复。
-
-   如果第 3 项没出现提示页，或链接点了没反应：直接在浏览器打开 https://fluxgate.tech 下载新版（仍然先做第 4 项），并把当时看到的画面告诉 release。
-8. **失败时**：把 `latest.json` 移回暂存目录（旧客户端就不会去下载），其余文件留着，修好后重新执行第 3、4 步。不删除任何文件。
-9. 切换日 + 30 天（PLAN §16），两条临时规则一起删除，`nginx -t` 后 reload：
+5. **失败时**：9.5 不通过时不标记切换完成。`/download/` 送出了文件，说明 nginx 不是本仓库的 `fluxgate-static.conf`，换回后 `nginx -t` 再 reload；页面里还有下载链接，交给 web 改，改完重跑第 3 步。1.7 不通过时按 OWNER-GUIDE C 的说明停下，告诉 coco。不删除任何文件。
+6. 切换日 + 30 天（PLAN §16），两条临时规则一起删除，`nginx -t` 后 reload：
    - `fluxgate-sub2api.conf` 里 `location = /api/v1/desktop/token` 的 401；
-   - `fluxgate-sub2api.conf` 里 `location = /oauth/desktop/authorize` 的静态升级页（`/var/www/fluxgate/compat/desktop-upgrade.html` 可以留着，不再被引用）。
+   - `fluxgate-sub2api.conf` 里 `location = /oauth/desktop/authorize` 的静态停用提示页（`/var/www/fluxgate/compat/desktop-upgrade.html` 可以留着，不再被引用）。
 
-   删除之后，这两个地址回到 `^~ /api/v1/desktop/` 的 503 和 `^~ /oauth/` 的 302 → `/login`；同时把 `tools/deploy-check/cutover-urls.tsv` 和 `compat-check.sh` 里对应的行改掉。
+   删除之后，这两个地址回到 `^~ /api/v1/desktop/` 的 503 和 `^~ /oauth/` 的 302 → `/login`；同时把 `tools/deploy-check/cutover-urls.tsv` 和 `compat-check.sh` 里对应的行改掉。`/download/` 和 `/downloads/` 的 404 不随之删除。
+
+## 11. 上线后事项
+
+不挡上线，上线后再处理：
+
+| 事项 | 在哪里 | 为什么不在上线前做 |
+| --- | --- | --- |
+| 主机上的旧安装包和 `SHA256SUMS.txt` | `/var/www/fluxgate/download/`（以及 `/var/www/fluxgate/downloads/fluxgate-agent/`，如果有） | nginx 已经一律 404，文件不会被送出；按“不删数据”的规矩留在原处，是否移走或删除由业主决定 |
+| `/download/`、`/downloads/` 的 404 规则 | `deploy/sub2api-cutover/nginx/fluxgate-static.conf` | 保留：它挡住旧客户端的更新地址，也让 9.5 可以检查；业主以后发新客户端时再改 |
+| 旧客户端停用提示页和 `/api/v1/desktop/token` 的 401 | `fluxgate-sub2api.conf`、`compat/desktop-upgrade.html`、`qa/front-server.inc` | 旧客户端提示依赖它们，切换日 + 30 天按第 6 步删除 |
+| `^~ /api/v1/desktop/` 的 503、`/api/v1/settings/public` 的旧桌面语义说明、GATE_DESKTOP | `fluxgate-sub2api.conf`、`deploy/sub2api-cutover/ROUTES.md` #18–#19、`scripts/cutover.sh` | 旧客户端的其他请求靠 503 停止；闸门和路由表的整理不影响上线 |
+| 桌面相关的旧文档和契约测试 | `docs/DESKTOP-LOGIN.md`、`tools/contract-check/desktop-contract*.mjs`、`tools/desktop-login-e2e/`、`.github/workflows/new-api.yml` 的 Desktop 测试 | 只针对旧系统 new-api，不进入新系统的部署；删改要动 CI，留到上线后 |
+| 官网上的客户端下载入口 | 官网（web）：`site/src/lib/links.ts`、`site/src/pages/home.tsx`、`site/src/pages/models.tsx`、`site/src/docs/zh.html`、`site/src/docs/en.html` | web 在改，release 不碰官网；9.5 在切换当天检查结果 |

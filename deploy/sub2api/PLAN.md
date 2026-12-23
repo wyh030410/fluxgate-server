@@ -145,7 +145,7 @@ S-old 残留清理清单（恢复副本只读核对的结果）。原则是能�
 
 - 官网：旧的 `/api/pricing`、`/api/status`、fg-auth、gate、fg-nav 都不存在了。新官网（main 上的 `site/`）改用 sub2api 原生接口，要和新栈同时上线。
 - 登录：new-api 的会话和 OAuth（`/oauth/*`、`/sign-in`）失效，用户需要在 sub2api 重新注册。Google 回调改为 `/api/v1/auth/oauth/google/callback`，需要在 Google 控制台登记。
-- 桌面客户端：14 个旧桌面接口不存在。旧客户端每 60 秒重试一次，会一直失败，新客户端必须在切换当天发布。
+- 桌面客户端：业主 2026-12-23 砍掉客户端项目，新系统不带客户端上线，官网不提供客户端下载。旧客户端的 14 个桌面接口不存在：点登录看到静态停用提示页，刷新令牌得到 401 后清掉会话，其余桌面接口返回 503（§16）。
 - 客户的 key：切换时旧 key 失效。用户重新注册并领取新 key；旧库加密备份保留 30 天，正余额核实后人工补发，测试账号不补。（2026-12-21 快照：9 位客户有启用中的 key，3 位客户有正余额，没有充值记录；仅供历史参考。）告知和补余额的安排见 [NOTICE-AND-REFUNDS.md](NOTICE-AND-REFUNDS.md)。
 - 价格：按官方价上线后，部分模型的价格会变（§11）。
 - 支付回调和 new-api 管理接口：nginx 返回 503 或 404（已有的路由表和 deploy-check 覆盖这些）。
@@ -260,7 +260,7 @@ S-old 残留清理清单（恢复副本只读核对的结果）。原则是能�
 
 - 官网（PR #46）、操练场（PR #48）和 web 的后续 PR #49、#51（测试）、#52（文档措辞）、#54（操练场把流里的错误当作失败，G4）、#55（操练场流缓冲上限、余额提示措辞）都已合入 main。**生产站点构建：main c12875c**（Node 24，typecheck 通过，29/29 测试通过，17 个文件），产物上传到 `/var/www/fluxgate/`。这是切换前最后一次计划中的站点合并；PR #53 在切换当天合并，届时重新构建。#51–#55 不改部署说明和 nginx 要求。
 - c12875c 在隔离栈上复验（2026-12-22，QA 前端 18091 和 WSL 生产 nginx 都换成这个构建，原地替换加平滑重载；和 5d2ccb0 相比只有 `playground.html` 和它的脚本变了）：切换路由表 174 个 URL 全部通过；`/`、各页面、`/login`、`/dashboard`、`/api/v1/keys`、`/oauth/desktop/authorize` 各有一个 CSP 和一个 nosniff；`compat-check.sh` 通过；无头浏览器检查各页面 0 个 CSP 违规、0 个控制台错误，官网页面不访问任何外部域名（`reports\verify-c12875c.txt`、`csp-check-c12875c.log`）。
-- 生产用的是 443 的 `fluxgate-sub2api.conf`；18091 的 QA 前端只用于测试，同样带升级页和 401 规则，以免测试源给出错误页面。
+- 生产用的是 443 的 `fluxgate-sub2api.conf`；18091 的 QA 前端只用于测试，同样带停用提示页和 401 规则，以免测试源给出错误页面。
 - 所有 server 块 `absolute_redirect off`（跳转用相对地址，不会带出内部端口）；旧的 `/pricing` 和 `/pricing/*` 返回 404（QA 2026-12-22）。
 - 2dc396c 在隔离 QA 前端（18091）复验：`curl -sI` 显示 `/`、各页面和 `/site/` 都带 CSP 和 nosniff；headless Chrome 的 CSP 违规和控制台错误都是 0。
 - 安全响应头（安全复核 B1）：
@@ -282,27 +282,16 @@ S-old 残留清理清单（恢复副本只读核对的结果）。原则是能�
     - 管理后台不经过公网主机（公网主机上 `/api/v1/admin/` 是 404，管理域名一律 403）。管理员走 SSH 隧道到主机上只听 `127.0.0.1:18092` 的 nginx 入口（安全复核 29dff0a 第 1 项；单独的站点文件 `fluxgate-admin-tunnel.conf`，§18 第 0 步随 RUNBOOK §1 启用，所以第 1 步就能用，不等切站，安全复核 4600c35），它加同一条第二 CSP，只有 `connect-src` 换成 `ws://127.0.0.1:18092`、`img-src` 加上 `https://fluxgate.tech`（站点 logo 设置是公网主机上的绝对地址），所以管理页面同样拦下第三方脚本。直连端口 18090 只给健康检查和运维脚本用。
     - **开启在线支付或验证码之前，先改这条 CSP**（加上它们的域名，`connect-src` 目前只有本站）；每次升级 sub2api 之后重跑控制台 CSP 检查（RUNBOOK §5）。deploy-check 按整行断言这条 CSP，`compat-check.sh` 断言它里面没有 airwallex，管理域名上没有它，也不隐藏 sub2api 自己的 CSP。
 
-## 16. 桌面客户端
+## 16. 桌面客户端：不带客户端上线
 
-- 桌面只保存 key，用户粘贴（coco 决定）：不需要连接页、自定义菜单、登出例外或 frame 响应头，JWT 有效期保持上游默认。
-- 每次请求的用量明细在网页 `/usage` 上看，不在客户端里显示（coco 决定）。
-- 保留：同一域名下的 `/api/v1` 和 `/v1`、静态的 `/download/` 和 `/downloads/`、分组 `fluxgate-anthropic`。
-- 隐藏语音输入：sub2api 没有 `/v1/audio/transcriptions`。
-- PR 37（coco 决定，2026-12-22）：安全复核通过增量（冻结在 19ad676）后合并；**合并不等于发布**。release 从合并后的同一个提交用 `package-win` 构建两个包：候选包（`FLUXGATE_BUILD_KIND=qa`，能用 `FLUXGATE_SITE_ORIGIN` 指向隔离栈，切换前在隔离栈上验证）和正式包（`release`，站点写死为 `https://fluxgate.tech`，发布前只做三项不启动的检查，切换后在生产上对话一次）。两个包第一次运行前都要满足门槛：事故报告第 8 节第 1–6 项、安全复核证据、经 coco 取得的业主同意。安装包不签名，和以前一样（coco 决定）：SmartScreen 会警告，列在上线确认单上；放到服务器后在服务器上算 SHA256，必须等于发布记录（通过三项不启动检查的同一个文件），`latest.json` 如果发布，其中的大小和 sha256 也要一致。表格和步骤在 RUNBOOK §10 第 0、1、6 步。
-- macOS 包不在这次上线范围内：`dist:mac` 仍然用旧的 better-sqlite3 路径，没有测试过。
-- 新客户端在切换当天发布。官网需要安装包的版本号、下载地址、大小和 SHA256，写进 `site/src/lib/links.ts`，然后重新构建。
-- 下载（desktop PR #37，coco 确认）：`/download/` 和 `/downloads/fluxgate-agent/` 是主机目录 `/var/www/fluxgate/download/`、`/var/www/fluxgate/downloads/fluxgate-agent/` 里的普通静态文件（`try_files $uri =404`），缺文件返回 404，绝不返回官网页面；`latest.json` 如果发布，是 `application/json`、`Cache-Control: no-cache`。
-  - **改动**：coco 原先要求「`/download/latest.json` 返回 JSON」。桌面核对后更正：已知的已安装客户端（0.6.3 r1–r3、0.6.4、0.6.5 候选）都没有更新源，不读 `latest.json`，用户在切换当天从官网手动下载新安装包。所以现在的断言是「返回 JSON（已发布时）或 404，绝不返回官网 HTML」。是否开启自动更新由 coco 决定，开启后才发布 `latest.json`。新安装包、`SHA256SUMS.txt` 和 `latest.json` 提前放在主机上的暂存目录，切换当天一次移动发布，用 `tools/deploy-check/download-check.sh` 检查（RUNBOOK §10）。deploy-check 用真实 nginx 和样例文件断言这些行为。
-- 旧客户端的 `POST /api/v1/desktop/token` 返回 401 和 `{"error":"unauthorized"}`（精确匹配，不影响其他路由）：旧客户端收到 401 会清掉会话、不再重试；收到 404 或 503 会每 60 秒重试。**这是临时规则，切换日 + 30 天后删除**（nginx 文件里有同样的注释）。
-- 旧客户端的登录页 `/oauth/desktop/authorize`：web 交付的静态“旧版已停止服务，请安装新版”页面（`deploy/sub2api-cutover/compat/desktop-upgrade.html`，2497 字节，sha256 `9588dfa7…7fb6e`，按字节原样提交，`.gitattributes` 不做换行转换）。对任何查询串都返回 200 `text/html; charset=utf-8`，不跳转、不代理；只发它自己的一个 CSP（用哈希允许页面里唯一的内联样式），加 nosniff、Referrer-Policy 和 `Cache-Control: no-store`，不 include 站点的 header snippet（两个 CSP 会拦掉内联样式）。**临时规则，和 401 一起在切换日 + 30 天删除**（nginx 文件里有同样的注释，RUNBOOK §10）。deploy-check 和 `compat-check.sh` 检查状态、类型、CSP 只有一个且含样式哈希、没有 Location、带查询串时页面哈希一致。
-- **已知风险（旧客户端）**：升级页在旧登录窗口里的样子，以及点“打开下载页”之后的效果，只有源码和原功能的证据，没有实测（coco：不用虚拟机，切换前不在业主账户里跑旧版 r3）。QA 1.7 改为“业主切换当天本人验证”，步骤在 RUNBOOK §10 第 7 步。
-- **已知限制：首发不提供应用内的 Git 和 ffmpeg 下载**（coco 决定，2026-12-22，列在上线确认单的已知差异里）。所有版本的应用都从 `/downloads/fluxgate-agent/tools/tool-versions.json` 读工具清单。2026-12-22 只读检查现网：这个地址返回的是 new-api 的网页（200 `text/html`，1844 字节），现网并没有这份清单，所以应用内的工具下载现在就是失败的，首发保持这个状态。新站上这个地址是真正的 404（nginx 自己的 404 页，不是官网页面）：deploy-check 和切换路由表断言 404，`download-check.sh` 不开 `REQUIRE_TOOLS`；切换当天确认主机上没有工具清单和工具程序（RUNBOOK §10）。现网的旧安装包检查都通过（5 个文件 200、哈希一致、`Content-Length` 一致、Range 206）。
-- **发布版本 0.6.6**（coco 决定，2026-12-22）：正式包文件名 `Fluxgate-Setup-0.6.6-x64.exe`，候选包 `Fluxgate-Setup-0.6.6-qa-<short>-x64.exe`。发布前核对包内 `app.asar` 的 `package.json` 版本正好是 0.6.6，且和文件名一致（RUNBOOK §10 第 1 步第三项检查）。0.6.5 只是内部候选版本，从未公开发布；上面提到的「0.6.5 候选」指的就是它。
-- **已知限制：安装 Git 之后要重启应用**（coco 决定，2026-12-22）：用户自行安装 Git 之后，要重启 Fluxgate 才能用上；设置里点「重新检测」只会提示已检测到 Git，重启应用后生效。仓库里的桌面文档在上线后的第一个桌面 PR 里补上这一条。
-- **两个较小的已知差异，上线后修复**（来自安全复核的代码阅读，未复现；coco，2026-12-22）：
-  - 桌面端剧本类任务（改写、提取、分镜等）遇到流内错误时，显示的是网关返回的英文原文。
-  - 遇到没有 type 字段的流内错误时，剧本类任务会多发一次请求。
-- 时区：应用容器 `TZ=Asia/Shanghai`，sub2api 启动时把它读成自己的时区（日志显示 `Timezone initialized: Asia/Shanghai`），用量和限额里的"今天"按上海时间算，和桌面客户端一致。PostgreSQL 保持 UTC，时间都存成 timestamptz。deploy-check 断言应用的 TZ。
+- **业主 2026-12-23 决定砍掉客户端项目**（coco 转达，msg_1fbd9b55884b）：新系统不带客户端上线，官网不提供客户端下载；业主以后另做新客户端，所以任何文字都不写“以后不会有客户端”。**不发布 0.6.6**：安装包和 `SHA256SUMS.txt` 留在 F 盘原处，不删、不移、不上传。原来的 PR 37 发布流程、候选包和正式包的检查、0.6.6 安装说明全部作废（历史见 git 记录）。
+- **下载**：`/download/` 和 `/downloads/` 下的每个路径都是 nginx 自己的 404（`fluxgate-static.conf`，`return 404`），不管主机上放着什么：不送出任何安装包（包括旧版本），不送出 `SHA256SUMS.txt`、`latest.json` 和工具清单（security 2026-12-23 第 2、3 条，QA 9.5）。主机上现有的旧安装包留在原处（不删数据），是否移走由业主决定（RUNBOOK §11）。`tools/deploy-check/download-check.sh` 在切换当天检查，deploy-check 用真实 nginx 和放在磁盘上的样例文件断言这些行为。
+- **旧客户端的更新地址**（desktop 2026-12-23 答复）：0.6.3（r1–r3）构建时没有更新源，从不请求，点「检查更新」显示「检查更新失败」；0.6.4、0.6.5 候选包构建时关闭了更新。文档里的更新地址是 `https://fluxgate.tech/download/latest.json`，它和 `/download/` 下其他路径一样是 404，切换当天单独再查一次。用户自己用环境变量指向别的更新源，不在服务器的控制范围内。r3 的结论来自桌面仓库的文档，桌面没有解包核对。
+- **旧客户端看到的提示**：旧客户端不经过更新源，它在切换后只访问同一域名下的 `/oauth/desktop/authorize`（在自己的登录窗口里打开）和 `/api/v1/desktop/*`。`/oauth/desktop/authorize` 返回静态停用提示页 `deploy/sub2api-cutover/compat/desktop-upgrade.html`，只写「此版本已停用，请到 fluxgate.tech 网页注册并领取 key 使用」，链接到 `https://fluxgate.tech/register`；没有脚本、没有令牌、没有 `fluxgate://`，不向任何人要密钥或令牌，也不提以后的客户端（security 2026-12-23 第 1、4 条）。对任何查询串都返回 200 `text/html; charset=utf-8`，不跳转、不代理；只发它自己的一个 CSP（用哈希允许页面里唯一的内联样式，样式和原来 web 交付的页面相同，哈希不变），加 nosniff、Referrer-Policy 和 `Cache-Control: no-store`。deploy-check 固定它的 sha256，`compat-check.sh` 在切换当天检查。
+- 旧客户端的 `POST /api/v1/desktop/token` 返回 401 和 `{"error":"unauthorized"}`（精确匹配）：已登录的旧客户端收到 401 清掉会话、不再重试，回到登录后看到上面的提示页；收到 404 或 503 会每 60 秒重试。其余 `/api/v1/desktop/*` 返回 503。**提示页和 401 都是临时规则，切换日 + 30 天一起删除**（RUNBOOK §10 第 6 步）。
+- 我们的服务器和 nginx 里没有把登录结果交给 `fluxgate://` 的页面或接口；旧的桌面登录在 new-api 里，切换后 new-api 停用。
+- **已知风险（旧客户端）**：提示页在旧登录窗口里的样子只有源码证据，没有实测。
+- 用户通知里的相关文字：“旧版 Fluxgate 桌面客户端也将停止使用，目前不提供客户端下载”（NOTICE-AND-REFUNDS.md）。
 
 ## 17. 上线底线
 
@@ -326,7 +315,7 @@ S-old 残留清理清单（恢复副本只读核对的结果）。原则是能�
 - SPA 页面的查询串：`/reset-password?token=…` 这类页面地址是合法的，不能拒绝（重置令牌可以接管账号）。它们经 `location /` 代理给 sub2api，访问日志不记查询串，error_log 是 crit，所以正常情况下不落盘；只有 crit 及以上的按请求消息仍会带上请求行。
 - crit 及以上的按请求消息仍带请求行（例如打开的文件太多、写临时文件时磁盘满、静态目录里出现非普通文件 "is not a regular file"）。deploy-check 用测试用的 FIFO 触发过一次，确认会带上查询串。这类消息说明主机本身出了问题，error.log 是 0640 root:adm，随访问日志轮转，不外发。
 - 透支上限（§12）。
-- 旧客户端的升级页没有实测（§16）。
+- 旧客户端的停用提示页在旧登录窗口里的样子没有实测（§16）。
 - Opus 5.5 和 Haiku 5.5 按官方价三折后比旧站贵：输入、输出、缓存读和 5 分钟缓存写入贵约 9.5%，1 小时缓存写入贵约 75%（旧站按 5 分钟写入价收）。其余可对照的模型全部更便宜（§11）。
 - **流中途的余额不足不是合法 SSE**（上游行为，不打补丁）：流开始以后，Claude 路径把余额不足写成裸 JSON `{"error":{…,"type":"billing_error"}}`，没有 `data:` 前缀，也没有 `[DONE]`。客户端可能把它显示成连接断开。官网操练场的修复在 PR #54；桌面客户端同样要把它当作失败处理（与 §12 的 G4 同类）。
 - **上游账号全部失败时只有断开**（上游行为，不打补丁；只从源码得出，未实测）：排队 ping 之后流已经开始，所有上游账号又都失败时，`handleCCFailoverExhausted` 直接返回，不写任何错误（`handler/gateway_handler_chat_completions.go`：0.2.26 源码第 426 行，0.2.31 第 651 行）。客户端只看到连接断开。
@@ -380,8 +369,9 @@ S-old 残留清理清单（恢复副本只读核对的结果）。原则是能�
 | 3 | **18 次真实上游调用检查**（§11），全部通过；另发 1 次 Sonnet 4.5 超过 200k 的请求，记录上游接受还是拒绝（预期拒绝，不算失败）；再经 nginx 在 `https://fluxgate.tech/v1` 上做 1 次长的流式回复，用 `curl -N` 记录首字节时间和总时间，各块陆续到达、不是最后一次性到达才算通过（mock 只回 "ok"，隔离栈没法验证；RUNBOOK §7）；还要用 claude-sonnet-5 在 `/v1/chat/completions` 上做 1 次非流式和 1 次长的流式请求：响应是 Chat Completions 格式（choices、message 或 delta、finish_reason、usage，SSE 以 `data: [DONE]` 结束），经 nginx 逐块到达（`curl -N` 记录首字节和总时间），计费和 `/v1/messages` 用同一张 Sonnet 5 价卡。操练场依赖这个接口，**不通过就不能上线** | 1、2 |
 | 4 | 官网和操练场：从 main c12875c 构建并上传（PR #53 当天合并后重新构建） | B1 已在真实 nginx 上验证 |
 | 5 | 网关配置（nginx 站点文件和 snippet，`nginx -t`） | 4 |
-| 6 | 发布桌面新版本，并更新官网的下载信息；文件放好后检查安装包和 `SHA256SUMS.txt` 都返回 200，哈希一致（RUNBOOK §7） | 和步骤 4 同时上线 |
+| 6 | 不发布客户端（业主 2026-12-23）：`/download/` 和 `/downloads/` 随步骤 5 的 nginx 文件一律 404；旧客户端停用提示页随步骤 5 放好（RUNBOOK §10 第 0 步） | 和步骤 5 同时生效 |
 | 7 | DNS/nginx 切流量 | 3 通过；**阶段 4，等通知** |
+| 7a | 切换当天的阻塞项：QA 9.1、9.4、9.5（没有客户端下载）、9.6，以及业主本人的 1.7 网页验收（RUNBOOK §10 第 2–4 步，OWNER-GUIDE C） | 7 |
 | 8 | 停止 new-api 和 S-old，保留 30 天，之后按 §8 停用；清理另行确认 | 业主确认 |
 
 ## 19. 决定记录
@@ -391,7 +381,8 @@ S-old 残留清理清单（恢复副本只读核对的结果）。原则是能�
 - 之前的部署可以推倒；新部署从头开始，要容易维护。
 - 老用户不带入新系统，按全新部署；告知和人工补余额的安排（2026-12-22，经 coco 转达；§10，NOTICE-AND-REFUNDS.md）。
 - 业主本人在隔离栈上接受了 sub2api 的管理员合规承诺（2026-12-22，v2026.06.10）。
-- 客户端去掉媒体创作功能。
+- 客户端去掉媒体创作功能。（历史，已被 2026-12-23 砍掉客户端项目取代。）
+- **砍掉客户端项目**：2026-12-23，新系统不带客户端上线，官网不提供客户端下载，业主以后另做新客户端（coco 转达，msg_1fbd9b55884b；§16）。
 - 客户端的充值按钮弹出提示，请用户通过微信联系开发者。
 - 价格跟随官网模型广场，在网页后台管理；用量记录并列显示官方美元价和折后金额。
 - 客户端里的个人 API key 可以在其他工具里使用，退出登录后仍然有效，可以在网页上查看和复制。
@@ -411,12 +402,11 @@ S-old 残留清理清单（恢复副本只读核对的结果）。原则是能�
 | 告警 | 发到 release bot 的 Orca webhook，由协调人转发（§5） |
 | 备份异机副本和私钥 | 都放在业主工作站 F:；私钥带口令，第二份在密码管理器或 U 盘；每季度演练（§4）；第 8 项为通过，附已知风险 |
 | 旧栈保留 | 停机后保留 30 天，到期后的清理另行确认 |
-| 桌面 | 只保存 key（粘贴） |
+| 桌面 | 不带客户端上线（业主 2026-12-23，§16）；此前 coco 定的“只保存 key”作废 |
 | 每次请求的用量 | 在网页 `/usage` 查看 |
 | Airwallex | coco 先定为不拦截，后来 coco 改为拦截：nginx 第二条 CSP 拦下，不改上游前端（§15） |
 | 两步验证 | 首发关闭（`totp_enabled` 和 `step_up_enabled` 都是 false），原因见 §14 第 16 项。经过：2026-12-22 coco 先决定两步验证作为用户可选项开启，前提是用户自助恢复和管理员被锁后的恢复都经过测试；同一天稍后 coco 撤回了这个决定，改为首发关闭，因为源码审查发现 sub2api 0.2.31 没有恢复码，也没有管理员重置。后一个决定取代前一个。已在群里告知业主，业主没有反对；这不是业主的决定 |
-| 应用内工具下载 | 首发不提供（§16） |
-| 安装包签名 | 不签名，和以前一样（§16，RUNBOOK §10） |
+| 应用内工具下载、安装包签名 | 不适用：不带客户端上线（§16） |
 
 仍待业主（coco 在问）：
 
