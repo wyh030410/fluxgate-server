@@ -263,6 +263,7 @@ grep -Eq '0847a287|Get-FileHash|owner-install-note' "$ROOT/deploy/sub2api/RUNBOO
 for f in OWNER-GUIDE.md RUNBOOK.md; do
   grep -q '1\.7 业主验收（网页流程' "$ROOT/deploy/sub2api/$f" || bad "$f: the website acceptance (QA 1.7) is missing"
   grep -q 'curl.exe -sS https://fluxgate.tech/v1/messages' "$ROOT/deploy/sub2api/$f" || bad "$f: the Windows curl.exe line of the acceptance is missing"
+  grep -q '首选：操练场。.*https://fluxgate.tech/playground.html' "$ROOT/deploy/sub2api/$f" || bad "$f: the playground must be the first choice of acceptance step 3"
 done
 og_acc=$(awk '/^用时：/{p=1} /^## B\./{p=0} p' "$ROOT/deploy/sub2api/OWNER-GUIDE.md")
 rb_acc=$(awk '/^   用时：/{p=1} /^5\. \*\*失败时\*\*/{p=0} p' "$ROOT/deploy/sub2api/RUNBOOK.md" | sed 's/^   //')
