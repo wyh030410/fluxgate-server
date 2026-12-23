@@ -18,10 +18,8 @@ npm run typecheck && npm test && npm run build  # tests need Node 24+
 npm run screenshots -- /path/to/output          # drives Chrome against fixture data; CI runs it too
 ```
 
-- The client version, download link and checksum are in `src/lib/links.ts`. Update them with each installer release.
 - The yuan prices use `CNY_PER_USD` in `src/lib/price.ts`, the owner's fixed number of yuan per US dollar of balance. It is written nowhere else and only affects what is shown. `tools/site-check` fails when it is not a positive number.
 - The discount in the texts is computed from the prices and multiplier sub2api returns. It is left out when a model has no official price or is not cheaper. In the docs, write `{{discount}}` and `{{cnyRate}}`.
-- The contact line in `src/components/TopUp.tsx` uses the same wording as the desktop client. Keep both in step.
 - The theme is shared with the console through the `theme` key in `localStorage`.
 - The playground handles the user's API key. Keep replies as plain text, and keep only the selected key in memory. Changes to it need a security review.
 - Fixtures are in `tools/site-check/fixtures/`. `tools/site-check/` compares them, the types and the console links with `src/sub2api`, so run it after updating sub2api.

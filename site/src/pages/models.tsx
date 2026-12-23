@@ -211,7 +211,7 @@ function Models() {
           </div>
         </dl>
         <p className="muted">
-          接入方法见<a href={pages.docs}>文档</a>。想直接对话，可以<a href="/#download">下载 Windows 客户端</a>。
+          接入方法见<a href={pages.docs}>文档</a>。想直接对话，可以打开<a href={pages.playground}>操练场</a>。
         </p>
       </section>
     </main>

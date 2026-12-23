@@ -3,7 +3,7 @@
 //
 //   npm run build && npm run screenshots -- <output directory>
 import assert from 'node:assert/strict'
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { chromium } from 'playwright'
 import { formatCny } from '../src/lib/plaza.ts'
@@ -19,6 +19,7 @@ const PAGES = {
   home: ['/', 'Claude 对话'],
   models: ['/models.html', 'claude-opus-5-5'],
   docs: ['/docs.html', '零基础 API 快速入门'],
+  'docs-en': ['/docs.html#en-start', 'Get started'],
   playground: ['/playground.html', '操练场'],
 }
 
@@ -51,9 +52,62 @@ async function shoot(size, signedIn) {
     await page.locator(signedIn ? '.menu summary' : '.account a').first().waitFor()
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)
     if (overflow > 0) problems.push(`${name} ${size}: ${overflow}px wider than the screen`)
+    await page.evaluate(() => scrollTo(0, 0)) // the English docs open at a heading
     await page.screenshot({ path: path.join(out, `${name}-${who}-${size}.png`), fullPage: true })
   }
   await page.context().close()
+}
+
+/**
+ * Follows every link on the site, as a guest and signed in, in both languages. Each must lead to a page and
+ * heading that exist, or to a route of the sub2api console, and none to the discontinued desktop client.
+ */
+async function crawl() {
+  const CLIENT = /\/downloads?\/|#download|\.exe\b|sha256sums|fluxgate:\/|oauth\/desktop|desktop\/token/i
+  const dist = new URL('../dist/', import.meta.url)
+  for (const name of readdirSync(dist, { recursive: true }).filter((file) => /\.(html|js|css)$/.test(file))) {
+    const match = CLIENT.exec(readFileSync(new URL(name.replaceAll('\\', '/'), dist), 'utf8'))
+    assert.equal(match, null, `${name} contains ${match?.[0]}`)
+  }
+  const router = readFileSync(new URL('../../src/sub2api/frontend/src/router/index.ts', import.meta.url), 'utf8')
+  const routes = new Set([...router.matchAll(/^\s*path: '(\/[^']*)'/gm)].map((match) => match[1]))
+  const external = new Set()
+  const consoleLinks = new Set()
+  const visited = new Set()
+  for (const signedIn of [false, true]) {
+    const page = await open('desktop', signedIn)
+    const queue = Object.values(PAGES).map(([url]) => url)
+    const seen = new Set(queue)
+    for (const url of queue) {
+      const { pathname, hash } = new URL(url, server.origin)
+      // The query is new each time: going from one hash to another would not load the page again.
+      const response = await page.goto(`${server.origin}${pathname}?crawl=${seen.size}-${queue.indexOf(url)}${hash}`, { waitUntil: 'networkidle' })
+      assert.equal(response.status(), 200, url)
+      await page.locator('h1').first().waitFor()
+      if (hash) assert.equal(await page.locator(`[id="${hash.slice(1)}"]`).count(), 1, `${url}: no such heading`)
+      visited.add(url)
+      const links = await page.locator('a, area').evaluateAll((all) => all.map((link) => ({ href: link.getAttribute('href'), url: link.href, download: link.hasAttribute('download') })))
+      assert.ok(links.length > 5, `${url}: no links found`)
+      for (const link of links) {
+        const where = `${url} -> ${link.href}`
+        assert.ok(link.href && !link.download && !CLIENT.test(link.href), where)
+        const target = new URL(link.url)
+        assert.match(target.protocol, /^https?:$/, where)
+        if (target.origin !== server.origin) external.add(target.href)
+        else if (Object.values(PAGES).some(([known]) => known === target.pathname)) {
+          const next = target.pathname + target.hash
+          if (!seen.has(next)) queue.push(next)
+          seen.add(next)
+        } else {
+          assert.ok(routes.has(target.pathname), `broken link: ${where}`)
+          consoleLinks.add(target.pathname)
+        }
+      }
+      assert.equal(pathname, new URL(page.url()).pathname, `${url} leads to another page`)
+    }
+    await page.context().close()
+  }
+  console.log(`crawl: ${visited.size} addresses opened; console: ${[...consoleLinks].sort().join(' ')}; external: ${[...external].join(' ')}`)
 }
 
 async function interactions() {
@@ -306,6 +360,7 @@ async function states() {
 try {
   await playground()
   await Promise.all([shoot('desktop', false), shoot('desktop', true), shoot('mobile', false), shoot('mobile', true), interactions()])
+  await crawl()
   await prices()
   await states()
   assert.deepEqual(problems, [])
