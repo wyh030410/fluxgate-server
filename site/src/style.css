@@ -84,7 +84,7 @@ button:disabled, select:disabled { opacity: 0.55; cursor: not-allowed; }
 .menuPanel a, .menuPanel button { display: block; width: 100%; padding: 8px 10px; border: 0; border-radius: 7px; background: none; color: inherit; text-align: left; text-decoration: none; cursor: pointer; }
 .menuPanel a:hover, .menuPanel button:hover { background: var(--bg); }
 
-/* Same look as the desktop client's contact dialog. */
+/* Top-up dialog */
 .contactDialog { min-width: 280px; max-width: 420px; padding: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--text); box-shadow: 0 12px 40px #00000059; font-size: 14px; line-height: 1.6; }
 .contactDialog::backdrop { background: #00000073; }
 .contactDialog > div { display: grid; padding: 20px 20px 16px; }
@@ -102,11 +102,6 @@ button:disabled, select:disabled { opacity: 0.55; cursor: not-allowed; }
 .hero h1 { font-size: clamp(38px, 4.8vw, 64px); line-height: 1.1; }
 .hero h1 span { color: var(--accent); white-space: nowrap; }
 .actions { display: flex; flex-wrap: wrap; gap: 12px; margin: 28px 0 18px; }
-.release { margin-top: 24px; padding-left: 14px; border-left: 2px solid var(--accent); color: var(--muted); font-size: 13px; }
-.release p { margin: 6px 0; }
-.release strong { color: var(--text); }
-.release summary { cursor: pointer; padding: 6px 0; color: var(--text); }
-.hash { display: block; padding: 8px 10px; background: var(--code-bg); border-radius: 7px; }
 .beams { position: absolute; inset: 0; background: radial-gradient(ellipse at center, var(--glow), transparent 63%); }
 .beams i { position: absolute; inset: -50%; background: linear-gradient(105deg, transparent 42%, color-mix(in srgb, var(--accent) 11%, transparent) 47%, transparent 52%); animation: beam 8s linear infinite; }
 .beams i:nth-child(2) { animation-delay: -2.7s; rotate: 27deg; }
@@ -115,28 +110,18 @@ button:disabled, select:disabled { opacity: 0.55; cursor: not-allowed; }
 .appMock { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 24px 70px #0004; overflow: hidden; font-size: 13px; }
 .appBar { display: flex; justify-content: space-between; padding: 12px 16px; border-bottom: 1px solid var(--line); }
 .appBar small { color: var(--muted); }
-.appBody { display: grid; grid-template-columns: 130px 1fr; min-height: 320px; }
-.appSide { display: flex; flex-direction: column; gap: 6px; padding: 14px 10px; border-right: 1px solid var(--line); color: var(--muted); }
-.appSide > * { padding: 5px 8px; border-radius: 7px; }
-.appSide strong, .appSide .on { color: var(--text); }
-.appSide .on { background: var(--bg); }
-.appMain { display: flex; flex-direction: column; gap: 12px; padding: 16px; }
-.appMain p { margin: 0; }
+.appBody { display: flex; flex-direction: column; gap: 12px; min-height: 320px; padding: 16px; }
+.appBody p { margin: 0; }
 .fromUser { align-self: flex-end; max-width: 85%; padding: 8px 12px; border-radius: 12px; background: var(--bg); }
 .appInput { margin-top: auto; padding: 9px 12px; border: 1px solid var(--line); border-radius: 9px; color: var(--muted); }
 
 .section { max-width: 1184px; margin: auto; padding: 72px 28px 0; }
 .cards { display: grid; gap: 14px; margin: 28px 0; padding: 0; list-style: none; }
 .cards.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.cards.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .cards > * { padding: 20px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
 .cards p { color: var(--muted); margin: 8px 0 0; }
 .cards strong { color: var(--text); }
 .split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 48px; align-items: center; }
-.steps { padding: 0; margin: 20px 0; list-style: none; counter-reset: step; }
-.steps li { position: relative; padding: 14px 0 14px 40px; border-top: 1px solid var(--line); counter-increment: step; }
-.steps li::before { content: counter(step); position: absolute; left: 4px; top: 14px; color: var(--accent); font: 700 17px/1.4 var(--mono); }
-.steps p { margin: 4px 0 0; color: var(--muted); }
 .codePanel { border: 1px solid var(--line); border-radius: 14px; background: var(--code-bg); overflow: hidden; }
 .codeHead { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
 .codeHead span:first-child { color: var(--accent); font: 700 12px var(--mono); }
@@ -251,13 +236,12 @@ button:disabled, select:disabled { opacity: 0.55; cursor: not-allowed; }
   .section { padding: 56px 20px 0; }
   .page { padding: 32px 20px 0; }
   .siteFooter { padding: 24px 20px 32px; }
-  .cards.three, .cards.four, .split, .endpoints dl { grid-template-columns: minmax(0, 1fr); }
+  .cards.three, .split, .endpoints dl { grid-template-columns: minmax(0, 1fr); }
   .docs { grid-template-columns: minmax(0, 1fr); gap: 24px; }
   .toc { position: static; max-height: none; display: flex; flex-wrap: wrap; gap: 4px 16px; }
   .toc a { border: 0; padding: 4px 0; }
 }
 @media (max-width: 480px) {
-  .appBody { grid-template-columns: 104px 1fr; }
   .account { gap: 10px; }
 }
 @media (prefers-reduced-motion: reduce) {

@@ -21,7 +21,7 @@ npm run typecheck && npm test && npm run build    # Node 24+
 | `site/*` | `/site/*`，文件名带内容哈希 | `public, max-age=31536000, immutable` |
 | `brand/*` | `/brand/*` | 1 天，和现在一样 |
 
-上传到 `/var/www/fluxgate/` 时，先传 `site/` 和 `brand/`，再传 HTML。旧的 `site/` 文件先保留，这样已经打开的页面和回滚都不受影响。不要动 `/var/www/fluxgate/download/`。
+上传到 `/var/www/fluxgate/` 时，先传 `site/` 和 `brand/`，再传 HTML。旧的 `site/` 文件先保留，这样已经打开的页面和回滚都不受影响。
 
 回滚：重新构建上一个版本并上传。
 
@@ -35,7 +35,7 @@ npm run typecheck && npm test && npm run build    # Node 24+
 | `/home.html`、`/models.html`、`/docs.html` | 静态文件（已有），**要加上安全响应头** |
 | `/playground.html` | 静态文件，**新增**，响应头和其他页面相同 |
 | `/site/` | 静态文件，**新增**。缺了它所有页面都是空白 |
-| `/brand/`、`/favicon.ico`、`/download/` | 静态文件（已有） |
+| `/brand/`、`/favicon.ico` | 静态文件（已有） |
 | `/api/v1/`、`/v1/` | 转发给 sub2api（已有）。`/v1/chat/completions` 要关闭响应缓冲，操练场才能逐字显示 |
 | `/login`、`/register`、`/dashboard`、`/keys`、`/usage`、`/profile`、`/assets/` | 转发给 sub2api（已有） |
 
@@ -102,17 +102,14 @@ sub2api 控制台的 `payment_enabled` 默认是关闭的，保持关闭即可�
 | `deploy/sub2api-cutover/nginx/fluxgate-static.conf` | 见上面的 nginx 一节 |
 | `tools/deploy-check/cutover-urls.tsv` | `/plaza/official.json` 和 `/brand/fg-nav.js` 不再存在；`/models.html` 里不再有 `model-plaza` 字样，改为检查 `Fluxgate`；新增一个 `/site/` 文件 |
 | `deploy/sub2api-cutover/README.md`、`ROUTES.md`、`BASELINE.md`、`PINS.env.example`、`baseline/live-files.sha256` | 旧站文件的路径和校验值 |
-| `docs/RELEASE.md` | 静态站一行改为 `site/`；客户端版本号现在在 `site/src/lib/links.ts`；回滚步骤见本文 |
+| `docs/RELEASE.md` | 静态站一行改为 `site/`，去掉客户端版本号和下载地址；回滚步骤见本文 |
 | `docs/DESKTOP-LOGIN.md`、`src/new-api/` 里的注释 | 随旧系统一起处理 |
-
-## 桌面客户端
-
-公开站写的是「在客户端里粘贴 API 密钥」。只有支持粘贴密钥的客户端版本才符合这个说明，所以要和那个版本一起上线。发布安装包后，更新 `site/src/lib/links.ts` 里的版本号、下载地址、大小和 SHA256，再重新构建。
 
 ## 上线后检查
 
 - `/`、`/models.html`、`/docs.html`、`/playground.html` 返回 200，浏览器控制台没有报错。
 - `/`、各个 `.html` 和任意一个 `/site/` 文件的响应都带有 `Content-Security-Policy` 和 `X-Content-Type-Options: nosniff`。
+- 站内没有客户端下载入口：页面里没有指向 `/download/`、`/#download`、安装包、`SHA256SUMS` 或 `fluxgate://` 的链接。构建后的浏览器检查会爬取全站确认。
 - 未登录时模型广场能看到价格，并和后台配置的价格核对至少一个模型。
 - 在 `/login` 登录后回到首页，右上角显示账号和余额。
 - 操练场用自己的密钥发一条消息，回复逐字出现，`/usage` 里有对应记录。

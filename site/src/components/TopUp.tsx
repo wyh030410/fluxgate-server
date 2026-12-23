@@ -4,7 +4,7 @@ import { useSite } from '../session.tsx'
 import { useRef } from 'react'
 import { createPortal } from 'react-dom'
 
-/** How to top up. Same wording as the desktop client's dialog (contact-developer.js): online payment is not offered. */
+/** How to top up. Online payment is not offered. */
 export const CONTACT = '请联系开发者 微信：wyh17808353591'
 
 export function TopUp() {

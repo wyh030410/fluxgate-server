@@ -78,7 +78,7 @@ test("internal links lead to a site page, a page section, or a sub2api console r
     const [target, hash] = url.split("#");
     const pathname = target.split("?")[0];
     if (pathname === "/") return hash ? !home.includes(`id="${hash}"`) : false;
-    if (/^\/(brand|src|download)\//.test(pathname)) return false; // files: checked above, or uploaded separately
+    if (/^\/(brand|src)\//.test(pathname)) return false; // files: checked above
     if (pageFiles.includes(pathname.slice(1))) return false;
     if (pageFiles.includes(`${pathname.slice(1)}index.html`)) return false;
     return !routes.has(pathname) || !name;
@@ -100,6 +100,16 @@ test("nothing refers to the retired new-api site or to online payment", () => {
   const retired = /\/api\/(user|pricing|status|perf-metrics)\b|pending_contract|fg-(auth|nav|contract)|gate-v2|\/plaza\/|\/sign-(up|in)\b|\/wallet\b|\/usage-logs\b|\/console\b|\/purchase\b|\/legal\/|new-?api/i;
   const found = sources.flatMap(({ name, text }) =>
     text.split("\n").flatMap((line, i) => (retired.test(line) ? [`${name}:${i + 1}: ${line.trim().slice(0, 120)}`] : [])),
+  );
+  assert.deepEqual(found, []);
+});
+
+test("the site has no client download and no desktop login", () => {
+  // The desktop client is discontinued. Any program can register fluxgate://, so a login must never be handed to it.
+  const client = /\/downloads?\/|#download|\.exe\b|sha256sums|latest\.json|fluxgate:|oauth\/desktop|desktop\/token|客户端|desktop client|windows (?:client|版)|安装包|installer|\sdownload(?=[\s=>])/i;
+  for (const bad of ['<a href="/download/a.zip">', '<a href="/#download">', "<a href={url} download>", "fluxgate://callback", "下载 Windows 版"]) assert.match(bad, client);
+  const found = [...sources, { name: "README.md", text: read("site/README.md") }].flatMap(({ name, text }) =>
+    text.split("\n").flatMap((line, i) => (client.test(line) ? [`${name}:${i + 1}: ${line.trim().slice(0, 120)}`] : [])),
   );
   assert.deepEqual(found, []);
 });

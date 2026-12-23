@@ -20,7 +20,7 @@ const LANGUAGE_KEY = 'fluxgate-docs-lang'
 const TEXT = {
   zh: {
     title: '文档',
-    lede: 'Fluxgate 提供 Anthropic 兼容接口，以及 OpenAI 兼容的 Chat Completions 接口，都可调用 Claude 模型。创建个人 API Key 后，即可在桌面客户端、Claude Code 或自己的程序中使用。',
+    lede: 'Fluxgate 提供 Anthropic 兼容接口，以及 OpenAI 兼容的 Chat Completions 接口，都可调用 Claude 模型。创建个人 API Key 后，即可在操练场、Claude Code、Cherry Studio 或自己的程序中使用。',
     search: '搜索文档',
     toc: '本页目录',
     empty: '没有匹配的内容。',
@@ -30,7 +30,7 @@ const TEXT = {
   },
   en: {
     title: 'Documentation',
-    lede: 'Fluxgate serves Claude models through an Anthropic-compatible API and an OpenAI-compatible Chat Completions API. Create a personal API key, then use it with the desktop client, Claude Code, or your own code.',
+    lede: 'Fluxgate serves Claude models through an Anthropic-compatible API and an OpenAI-compatible Chat Completions API. Create a personal API key, then use it in the playground, Claude Code, Cherry Studio, or your own code.',
     search: 'Search the docs',
     toc: 'On this page',
     empty: 'Nothing matches your search.',
