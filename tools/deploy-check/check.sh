@@ -261,9 +261,10 @@ shaline() { grep -o '安装包文件名是 `Fluxgate-Setup-0.6.6-x64.exe`，SHA2
 og=$(shaline "$ROOT/deploy/sub2api/OWNER-GUIDE.md"); rb=$(shaline "$ROOT/deploy/sub2api/RUNBOOK.md")
 printf '%s' "$og" | grep -Eq 'SHA256：`[0-9a-f]{64}`$' || bad "OWNER-GUIDE C: the release installer SHA256 is still a placeholder or missing"
 [ -n "$og" ] && [ "$og" = "$rb" ] || bad "OWNER-GUIDE C and RUNBOOK section 10 step 7 item 5 must give the same installer name and SHA256"
+grep -q 'getent group fluxgate-backup' "$ROOT/deploy/sub2api/RUNBOOK.md" || bad "RUNBOOK section 2: the 0640 backup conditions (pull group holds only fluxgate-pull) are missing"
 # end-of-step-0 listener check (security): only 127.0.0.1:18090/18092, outside probe, modes, undo
 rb1x=$(sed -n '/^\*\*第 0 步结束时的监听检查\*\*/,/^5\. /p' "$ROOT/deploy/sub2api/RUNBOOK.md")
-for want in 'sudo ss -ltnp' '127.0.0.1:18090` 和 `127.0.0.1:18092' '--connect-timeout 5' 'curl -sI https://fluxgate.tech/' "stat -c '%a %U:%G %n' /opt/fluxgate-sub2api/.env" '业主第 1 步之前不打开 SSH 隧道' 'sudo docker compose down'; do
+for want in 'sudo ss -ltnp' '127.0.0.1:18090` 和 `127.0.0.1:18092' '--connect-timeout 5' 'curl -sI https://fluxgate.tech/' "stat -c '%a %U:%G %n' /opt/fluxgate-sub2api/.env" '业主第 1 步之前不打开 SSH 隧道' 'sudo docker compose down' '公网 IPv6'; do
   printf '%s' "$rb1x" | grep -qF -- "$want" || bad "RUNBOOK section 1: the end-of-step-0 listener check lacks: $want"
 done
 grep -Eqi '^[^#]*proxy_hide_header[[:space:]]+Content-Security-Policy' "$CUT/nginx/fluxgate-sub2api.conf" "$PH" && bad "nginx hides sub2api's own CSP"

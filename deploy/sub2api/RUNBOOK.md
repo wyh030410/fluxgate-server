@@ -40,6 +40,7 @@ sudo rm -f /etc/nginx/sites-enabled/fluxgate-admin-tunnel /etc/nginx/conf.d/flux
 2. 从服务器外面（例如工作站），连服务器公网地址的 18090 和 18092，5 秒超时，两个都必须失败；443 上的 https 仍返回旧站：
    ```sh
    for p in 18090 18092; do curl -s -o /dev/null --connect-timeout 5 -m 5 "http://<服务器公网地址>:$p/" && echo "FAIL $p open" || echo "ok $p closed"; done
+   # 服务器有公网 IPv6 地址时，对它同样探测 18090 和 18092（地址写成 [<IPv6>]）；也可以用 nc -z -w 5 <地址> <端口> 做端口测试，连上就是失败
    curl -sI https://fluxgate.tech/ | head -1            # 200，仍是旧站
    ```
 3. `.env` 和备份文件仍只有 root 可读：`sudo stat -c '%a %U:%G %n' /opt/fluxgate-sub2api/.env /var/backups/fluxgate-sub2api/*`，`.env` 是 0600 root，备份是 0600 root（设置了工作站拉取组时是 0640 root:<拉取组>，第 2 节）。
@@ -127,6 +128,7 @@ worker：
   # 在 .env 里设 BACKUP_PULL_GROUP=fluxgate-backup
   ```
   之后的加密文件、`.counts` 和 MANIFEST 权限为 0640，属组是这个组。账号被关在 `/var/backups/fluxgate-sub2api` 里，只读 SFTP，所以在它看来备份目录就是 `/`，拉取时要设 `PULL_SRC=/`（安全复核 S7）。检查：`sudo -l -U fluxgate-pull` 显示不能运行 sudo；用这个账号 `ssh` 登录得不到 shell；SFTP 里上传、建目录、删除都被拒绝，看不到 `/etc`。
+  - **备份 0640 的前提**（安全复核接受 0640 root:`fluxgate-backup` 代替 0600 的两个条件，缺一个就不设 `BACKUP_PULL_GROUP`，备份保持 0600 root）：`fluxgate-backup` 组里只有专用拉取账号 `fluxgate-pull`，没有任何人或服务账号（检查：`getent group fluxgate-backup` 的成员只有 `fluxgate-pull`）；这个账号只能读备份目录，靠上面的 Match 块（强制 `internal-sftp -R`、chroot、没有 shell）。`.env` 始终是 0600 root。
   - **启用前必须先通过**：隔离栈上用同一个 Match 块的测试（`F:\fluxgate-build-tmp\sub2api-fresh\bin\qa-s7-chroot.sh`，记录在 `reports\s7-chroot.txt`）：chroot 内 `internal-sftp -R` 能拉取并且哈希一致，写入全部被拒。
 - 工作站上为拉取单独生成一把 key，不用运维账号和 `~/.ssh/fluxgate`：
   ```sh
