@@ -112,7 +112,8 @@ async function crawl() {
           if (!seen.has(next)) queue.push(next)
           seen.add(next)
         } else {
-          assert.ok(routes.has(target.pathname), `broken link: ${where}`)
+          const route = target.pathname.replace(/^\/legal\/(terms|privacy)$/, '/legal/:documentId')
+          assert.ok(routes.has(route), `broken link: ${where}`)
           consoleLinks.add(target.pathname)
         }
       }
@@ -229,9 +230,9 @@ async function interactions() {
       await image.decode()
       return [image.naturalWidth, image.naturalHeight]
     }
-    return Promise.all(['.town', '.train', '.cloud.one', '.cloud.two', '.botFace', '.icon', '.siteFooter', '.fable .scene', '.opus .scene', '.sonnet .scene'].map((name) => load(document.querySelector(name))))
+    return Promise.all(['.town', '.train', '.cloud.one', '.cloud.two', '.icon', '.siteFooter', '.fable .scene', '.opus .scene', '.sonnet .scene'].map((name) => load(document.querySelector(name))))
   })
-  assert.deepEqual(pictures, [[720, 84], [98, 19], [62, 20], [36, 20], [240, 740], [24 * ICONS.length, 24], [960, 110], [220, 80], [220, 80], [220, 80]])
+  assert.deepEqual(pictures, [[720, 84], [98, 19], [62, 20], [36, 20], [24 * ICONS.length, 24], [960, 110], [220, 80], [220, 80], [220, 80]])
   await art.context().close()
 
   // With normal motion, everything on the home page appears while scrolling, and a focused control at once.

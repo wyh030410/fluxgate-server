@@ -85,6 +85,8 @@ test("internal links lead to a site page, a page section, or a sub2api console r
     if (/^\/(brand|src)\//.test(pathname)) return false; // files: checked above
     if (pageFiles.includes(pathname.slice(1))) return false;
     if (pageFiles.includes(`${pathname.slice(1)}index.html`)) return false;
+    // The two documents published in sub2api's settings (sign-in agreement).
+    if (/^\/legal\/(terms|privacy)$/.test(pathname)) return !routes.has("/legal/:documentId");
     return !routes.has(pathname) || !name;
   });
   assert.deepEqual(broken, []);
@@ -102,7 +104,7 @@ test("links inside the documentation point at existing headings", () => {
 });
 
 test("nothing refers to the retired new-api site or to online payment", () => {
-  const retired = /\/api\/(user|pricing|status|perf-metrics)\b|pending_contract|fg-(auth|nav|contract)|gate-v2|\/plaza\/|\/sign-(up|in)\b|\/wallet\b|\/usage-logs\b|\/console\b|\/purchase\b|\/legal\/|new-?api/i;
+  const retired = /\/api\/(user|pricing|status|perf-metrics)\b|pending_contract|fg-(auth|nav|contract)|gate-v2|\/plaza\/|\/sign-(up|in)\b|\/wallet\b|\/usage-logs\b|\/console\b|\/purchase\b|\/legal\/(?!(?:terms|privacy)")|new-?api/i;
   const found = sources.flatMap(({ name, text }) =>
     text.split("\n").flatMap((line, i) => (retired.test(line) ? [`${name}:${i + 1}: ${line.trim().slice(0, 120)}`] : [])),
   );
