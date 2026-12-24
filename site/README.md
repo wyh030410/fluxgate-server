@@ -9,6 +9,8 @@ Static React pages served from the site root of `fluxgate.tech`. Accounts, keys,
 | `/docs.html` | `src/pages/docs.tsx`; the text is in `src/docs/zh.html` and `en.html` | none |
 | `/playground.html` | `src/pages/playground.tsx`, `src/lib/keys.ts`, `src/lib/chat.ts` | `/api/v1/keys`, `/v1/models`, `/v1/chat/completions` |
 
+The playground is closed while the sold group accepts Claude Code only: `CLAUDE_CODE_ONLY` in `playground.tsx` is true, so the page shows a notice and reads no keys. The endpoints above apply once it is reopened together with `claude_code_only` in `deploy/sub2api/ops/admin-config.sh`.
+
 Every page also reads `/api/v1/settings/public`, `/api/v1/model-plaza` (the top-up dialog names the discount), and `/api/v1/auth/me` when the console's login token is in `localStorage`.
 
 ```sh

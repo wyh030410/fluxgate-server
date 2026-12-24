@@ -270,8 +270,9 @@ sudo bash ops/rollback.sh --image-only # 只换镜像（升级没有跑迁移时
 | 云盘加密（只读） | 云控制台查看系统盘和数据盘的“加密”属性，以及自动快照的加密属性 | 都已加密。没加密时记到 PLAN §19 由 coco 决定，不在切换前自己改 |
 | 旧客户端和 URL | 在主机上：`NGINX_LOGS_CMD='sudo cat /var/log/nginx/access.log /var/log/nginx/error.log' sh tools/deploy-check/compat-check.sh https://fluxgate.tech`（必须设 `NGINX_LOGS_CMD`，否则日志检查会被跳过，输出里不能有 `skip log check`） | `compat-check OK`：`/oauth/desktop/authorize` 是静态停用提示页「此版本已停用」（一个 CSP、no-store、无跳转、哈希一致），`/api/v1/desktop/token` 401，`/pricing` 404，跳转是相对地址，凭据放在 API 查询串里返回 400，所有金丝雀不进日志 |
 | 没有客户端下载（切换当天，QA 9.5） | `sh tools/deploy-check/download-check.sh https://fluxgate.tech` | `download-check OK: no client download`：`/download/` 下任何路径（安装包，包括旧版本；`SHA256SUMS.txt`；`latest.json`）和 `/downloads/` 都是 nginx 自己的 404；首页、模型、文档、操练场页面及其加载的 `/site/` 资源里没有下载链接（见 §10 第 3 步） |
-| 流式（切换当天，真实上游） | 用测试 key 请求一段长回复，经 nginx：`curl -N -sS -o /tmp/stream.txt -w 'ttfb=%{time_starttransfer} total=%{time_total}\n' https://fluxgate.tech/v1/messages -H "x-api-key: $KEY" -H 'anthropic-version: 2023-06-01' -H 'content-type: application/json' -d '{"model":"claude-haiku-4-5-20251001","max_tokens":1500,"stream":true,"messages":[{"role":"user","content":"Count from 1 to 300, one number per line."}]}'`；再用 `curl -N ... \| while IFS= read -r l; do date +%s.%N; done \| awk 'NR==1{a=$1} {b=$1} END{print "first",a,"last",b}'` 记录第一块和最后一块到达的时间 | 首字节时间远小于总时间，各块陆续到达，不是最后一次性到达（`proxy_buffering off`）；记录 ttfb 和 total |
-| 真实上游（切换当天，PLAN §18 第 3 步，阻塞上线） | 用专用测试用户的 key（PLAN §11，切换当天创建），经 nginx（`https://fluxgate.tech/v1`）：① `ops/priced-models.txt` 的 11 个模型各 1 次流式、1 次非流式 `/v1/messages`，共 22 次，每次 `max_tokens` 小于 20；② 1 次 Sonnet 4.5 超过 200k 输入的请求；③ claude-sonnet-5 在 `/v1/chat/completions` 上 1 次非流式、1 次长的流式（`curl -N` 记首字节和总时间）；④ claude-opus-5-6 和 claude-sonnet-5-6 在 `/v1/chat/completions` 上各 1 次带 `reasoning_effort` 的请求（只观察）；⑤ claude-opus-5-5 在 `/v1/messages` 上 1 次带 `"speed": "fast"` 的请求（只观察，coco 定）；在后台“使用记录”里逐行核对模型、usage、`total_cost`、`actual_cost` | ① 22 次都是 200，`total_cost` = 官方价 × 用量，`actual_cost` = `total_cost` × 分组倍率；② 被拒绝（预期，不算失败）；③ Chat Completions 格式（choices、message 或 delta、finish_reason、usage，流以 `data: [DONE]` 结束），各块陆续到达，计费用 Sonnet 5 价卡；④ 只记录状态码和返回内容；⑤ 记录 `usage.speed`、`total_cost` 和 `actual_cost`，预期 `total_cost` 是同样 token 标准价的 2 倍（上游回报按标准速度处理时是标准价）；④ 和 ⑤ 不论结果都不阻塞（PLAN §11 已知限制）。用完把测试 key 停用（不删除）。**失败时**：不切流量（已切的按 PLAN §6 回维护页）；记录失败的调用、状态码和返回内容（不记 key）；先查渠道映射、账号白名单、上游额度和价卡。原有 9 个模型里某个修不好，就从渠道和账号白名单里去掉它，重跑 `check-models.sh` 和这一行，经业主同意后再上线；不改价格，不跳过 ③（操练场依赖它）。**Opus 5.6 或 Sonnet 5.6 失败**（coco 决定，2026-12-23）：这个模型留在白名单外，其余模型照常上线，不阻塞切换。做法：从服务器上的 `ops/priced-models.txt` 删掉它那一行，`sudo bash ops/admin-config.sh plan` 再 `apply`（渠道、账号白名单和分组价卡随之去掉它），重跑 `check-models.sh`（少一个模型）和这一行；报告 coco（失败的调用、状态码和返回内容，不记 key），由 coco 告诉业主；之后在仓库补一个提交，同时改 `ops/priced-models.txt` 和 `tools/deploy-check/check.sh`（check.sh 断言正好 11 个模型，要改成剩下的个数，否则 deploy-check 失败）；官方价文件和它的 sha256 不用改（不在白名单的模型只是有价格，不开放路由，`check-models.sh` 打印一行 skip 跳过它） |
+| 流式（切换当天，真实上游） | 用真的 Claude Code 和测试 key，经 nginx：设好 `ANTHROPIC_BASE_URL=https://fluxgate.tech` 和 `ANTHROPIC_AUTH_TOKEN` 后运行 `claude -p "Count from 1 to 300, one number per line." --model claude-haiku-4-5-20251001 --setting-sources local --output-format stream-json --include-partial-messages --verbose \| grep --line-buffered '"text_delta"' \| while IFS= read -r l; do date +%s.%N; done \| awk 'NR==1{a=$1} {b=$1} END{print "first",a,"last",b,"lines",NR}'` | 第一段和最后一段回复文字的到达时间明显相差几秒以上；几乎同时到达说明响应被缓冲了，不通过（`proxy_buffering off`）；记录两个时间和行数 |
+| 只接受 Claude Code（切换当天） | `bash tools/deploy-check/client-check.sh https://fluxgate.tech`（不带 key，不会到达模型）；再用测试 key 各发 1 次：`curl` 直接请求 `/v1/messages`、`curl` 请求 `/v1/chat/completions` | `client-check OK`；两次 `curl` 分别是 503（`this group only allows Claude Code clients`）和 403，使用记录里没有这两次请求 |
+| 真实上游（切换当天，PLAN §18 第 3 步，阻塞上线） | 用专用测试用户的 key（PLAN §11，切换当天创建），经 nginx（设 `ANTHROPIC_BASE_URL=https://fluxgate.tech`，不带 `/v1`，和 `ANTHROPIC_AUTH_TOKEN`）：① `ops/priced-models.txt` 的 11 个模型各用真的 Claude Code 发 1 次：`claude -p "Reply with ok" --model <模型> --setting-sources local`，共 11 次。分组只接受 Claude Code（业主 2026-12-24），所以不用脚本直接请求接口，也不为测试另开一个不限制的分组：OAuth 账号上的其他请求会被 sub2api 改写成 Claude Code 的样子，这正是业主要避免的。非流式、`/v1/chat/completions`、`reasoning_effort`、`"speed": "fast"` 和 Sonnet 4.5 超过 200k 的输入原来都靠脚本直接请求，现在会被分组拒绝，所以不再单独测；在后台“使用记录”里逐行核对模型、usage、`total_cost`、`actual_cost` | ① 11 次都有正常回复，`total_cost` = 官方价 × 用量（含缓存），`actual_cost` = `total_cost` × 分组倍率。用完把测试 key 停用（不删除）。**失败时**：不切流量（已切的按 PLAN §6 回维护页）；记录失败的调用、状态码和返回内容（不记 key）；先查渠道映射、账号白名单、上游额度和价卡。原有 9 个模型里某个修不好，就从渠道和账号白名单里去掉它，重跑 `check-models.sh` 和这一行，经业主同意后再上线；不改价格。**Opus 5.6 或 Sonnet 5.6 失败**（coco 决定，2026-12-23）：这个模型留在白名单外，其余模型照常上线，不阻塞切换。做法：从服务器上的 `ops/priced-models.txt` 删掉它那一行，`sudo bash ops/admin-config.sh plan` 再 `apply`（渠道、账号白名单和分组价卡随之去掉它），重跑 `check-models.sh`（少一个模型）和这一行；报告 coco（失败的调用、状态码和返回内容，不记 key），由 coco 告诉业主；之后在仓库补一个提交，同时改 `ops/priced-models.txt` 和 `tools/deploy-check/check.sh`（check.sh 断言正好 11 个模型，要改成剩下的个数，否则 deploy-check 失败）；官方价文件和它的 sha256 不用改（不在白名单的模型只是有价格，不开放路由，`check-models.sh` 打印一行 skip 跳过它） |
 | 站点 | `sh tools/deploy-check/cutover-urls.sh https://fluxgate.tech https://sub2api.fluxgate.tech` | 全部 ok（包括 `/`、各页面、`/site/` 的 CSP 和 nosniff；管理域名的行默认都期望 403） |
 
 ## 8. 监控和告警
@@ -352,30 +353,26 @@ nginx 的 error_log 是 crit（QA 7.5），按请求的错误不再写进 error.
 
    **准备（不算在四步里）**
 
+   - 电脑上要有 Claude Code：在 PowerShell 里运行 `claude --version`，能看到版本号就行。分组只接受 Claude Code（业主 2026-12-24 决定），操练场、curl 和其他软件都会被拒绝，不能用来验收。
    - 用一个普通用户账号，不用管理员账号（管理员账号只在 SSH 隧道里用）。还没有的话，先在 https://fluxgate.tech/register 注册一个，用您自己能收信的邮箱。
-   - 新账号的余额是 0，发不了请求。按 A 节「生产新栈」的方法开隧道，打开 `http://127.0.0.1:18092/login` 用管理员登录，在 `用户管理` 里找到这个账号，点这一行的 `充值`，金额填 `1`（美元），备注写“业主验收”，确认。操练场发一句话时，回复返回之前会先预留最多约 0.06 美元，1 美元足够。
+   - 新账号的余额是 0，发不了请求。按 A 节「生产新栈」的方法开隧道，打开 `http://127.0.0.1:18092/login` 用管理员登录，在 `用户管理` 里找到这个账号，点这一行的 `充值`，金额填 `1`（美元），备注写“业主验收”，确认。Claude Code 会随第一句话发送它自己的说明，所以一句“你好”的用量也有几万 token；1 美元一般够用，提示余额不足就再充 1 美元。
 
    **四步**
 
    1. **登录新站。** 浏览器打开 https://fluxgate.tech/login ，用这个普通账号登录。进去后左侧菜单有 `仪表盘`、`API 密钥`、`使用记录`。
-   2. **领 key。** 左侧菜单 `API 密钥` → `创建密钥` → `名称` 填 `owner-check`，`分组` 只选 `fluxgate-anthropic`（下拉里可能还有 `default`、`内测` 等别的分组，都不要选）→ `创建`。用操练场时不需要复制密钥；只有用第 3 步的备选命令时，才在列表里这把密钥那一行复制完整密钥。
-   3. **用这把 key 发一次请求。**
-      - **首选：操练场。** 在同一个浏览器里打开 https://fluxgate.tech/playground.html （操练场，要保持登录）。`密钥` 选 `owner-check（fluxgate-anthropic）`，账号里有别的密钥时也必须选这一把；`模型` 任选一个；在输入框写一句短话，例如“你好”，点 `发送`，只发这一次。预期：几秒内出现一段回复。出现错误提示时停下，把提示文字告诉 coco。
-      - **备选：命令行**（操练场打不开或报错时用）。下面的命令只发一次请求。把 `<你的key>` 整段（连同尖括号）换成刚复制的密钥再运行；含密钥的命令不要发给任何人，也不要截图。
-        - Windows（PowerShell，用 `curl.exe`）：
-          ```powershell
-          '{"model":"claude-sonnet-4-5-20250929","max_tokens":20,"messages":[{"role":"user","content":"hello"}]}' | curl.exe -sS https://fluxgate.tech/v1/messages -H "x-api-key: <你的key>" -H "anthropic-version: 2023-06-01" -H "content-type: application/json" --data-binary '@-'
-          ```
-        - Linux（终端，用 `curl`）：
-          ```sh
-          curl -sS https://fluxgate.tech/v1/messages -H 'x-api-key: <你的key>' -H 'anthropic-version: 2023-06-01' -H 'content-type: application/json' -d '{"model":"claude-sonnet-4-5-20250929","max_tokens":20,"messages":[{"role":"user","content":"hello"}]}'
-          ```
-        预期：返回一段 JSON，里面有 `"type":"message"`、一段回复文字，以及 `"usage"` 里的 `input_tokens` 和 `output_tokens`（记下这两个数）。如果返回的是 `error`，停下，把错误那一行（不含密钥）告诉 coco。
-   4. **在用量页看到这次请求，扣费等于官方价 × 0.3。** 左侧菜单 `使用记录`（刷新一次）。最上面一行就是刚才的请求：`API 密钥` 是 `owner-check`，`模型` 是第 3 步选的模型；端点是 `/v1/chat/completions`（操练场）或 `/v1/messages`（备选命令）。
-      - 在第一行「费用」金额右边的 ⓘ 上悬停，弹出 `费用明细`：`倍率` 应是 `0.3x`，`用户扣费` 应等于 `原始` × 0.3。`原始` 是按官方价算出的金额。
-      - 只对备选命令的补充：`原始` 也可以自己算。Sonnet 4.5 的官方价是输入 3 美元、输出 15 美元每百万 token，所以 `原始` = 输入 token × 3 ÷ 1000000 + 输出 token × 15 ÷ 1000000（token 数用第 3 步记下的两个数，也可以看 `Token` 那一格）。例：输入 8、输出 20 时，`原始` 是 0.000324，`用户扣费` 是 0.0000972，`费用` 列显示 `$0.000097`。如果 `费用明细` 里的 `缓存创建费用` 或 `缓存读取费用` 不是 0，就不用 token 数重算，直接核对 `用户扣费` 等于 `费用明细` 里显示的 `原始` × 0.3。
+   2. **领 key。** 左侧菜单 `API 密钥` → `创建密钥` → `名称` 填 `owner-check`，`分组` 只选 `fluxgate-anthropic`（下拉里可能还有 `default`、`内测` 等别的分组，都不要选）→ `创建`，然后在列表里这把密钥那一行复制完整密钥。
+   3. **用 Claude Code 发一次请求。** 新开一个 PowerShell 窗口，把 `<你的key>` 整段（连同尖括号）换成刚复制的密钥，依次运行下面几行。含密钥的命令不要发给任何人，也不要截图。
+      ```powershell
+      $env:ANTHROPIC_BASE_URL = "https://fluxgate.tech"
+      $env:ANTHROPIC_AUTH_TOKEN = "<你的key>"
+      claude -p "你好" --model claude-sonnet-4-5-20250929 --setting-sources local
+      ```
+      最后的 `--setting-sources local` 让这一次不读您平时的 Claude Code 设置（例如 CC Switch 写进去的地址），否则请求可能发到别的地方。
+      预期：一般一分钟内出现一段回复。出现错误提示时停下，把提示文字（不含密钥）告诉负责人。做完关掉这个窗口，设置就失效了，不影响您平时用的 Claude Code。
+   4. **在用量页看到这次请求，扣费等于官方价 × 0.3。** 左侧菜单 `使用记录`（刷新一次）。最上面就是刚才的请求：`API 密钥` 是 `owner-check`，`模型` 是 `claude-sonnet-4-5-20250929`，端点是 `/v1/messages`。Claude Code 可能另外发一两个小请求，所以多出一两行是正常的。
+      - 在这一行「费用」金额右边的 ⓘ 上悬停，弹出 `费用明细`：`倍率` 应是 `0.3x`，`用户扣费` 应等于 `原始` × 0.3。`原始` 是按官方价算出的金额，包括缓存创建和缓存读取的费用。
 
-   四步都对就算通过。任何一步不对，停在那里，把画面截图（遮住密钥）告诉 coco，不要反复试。验收完在 `API 密钥` 页删除 `owner-check`：用操练场时，页面会把完整密钥取到浏览器里；用备选命令时，完整密钥会留在 PowerShell 或 Linux 终端的命令历史里。这把密钥在删除之前一直有效，删掉之后这些地方留下的值就失效了。
+   四步都对就算通过。任何一步不对，停在那里，把画面截图（遮住密钥）告诉负责人，不要反复试。验收完在 `API 密钥` 页删除 `owner-check`：完整密钥会留在 PowerShell 的命令历史里，删除之前一直有效，删掉之后留下的值就失效了。
 
 5. **失败时**：9.5 不通过时不标记切换完成。`/download/` 送出了文件，说明 nginx 不是本仓库的 `fluxgate-static.conf`，换回后 `nginx -t` 再 reload；页面里还有下载链接，交给 web 改，改完重跑第 3 步。1.7 不通过时按 OWNER-GUIDE C 的说明停下，告诉 coco。不删除任何文件。
 6. 切换日 + 30 天（PLAN §16），两条临时规则一起删除，`nginx -t` 后 reload：

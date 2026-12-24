@@ -25,10 +25,10 @@ function Hero() {
       </div>
       <div className="heroInner">
         <h1>
-          <span>Claude 对话</span> 与 API 接入
+          在 <span>Claude Code</span> 里用 Claude
         </h1>
         <p className="lede">
-          Fluxgate 是按用量计费的 Claude API 网关。注册后创建一把 API 密钥，就可以在网页操练场里对话，也可以接入 Claude Code、Cherry Studio 或自己的应用。
+          Fluxgate 是按用量计费的 Claude API 网关。注册后创建一把 API 密钥，填进 Claude Code 就能用。目前只支持 Claude Code，<a href="/docs.html#why">了解原因</a>。
         </p>
         {discount && (
           <p className="heroDiscount">
@@ -47,9 +47,9 @@ function Hero() {
           </a>
         </div>
       </div>
-      <div className="appMock" role="img" aria-label="操练场界面示意图">
+      <div className="appMock" role="img" aria-label="Claude Code 对话示意图">
         <div className="appBar">
-          <b>操练场</b>
+          <b>Claude Code</b>
           <small>示意图</small>
         </div>
         <div className="appBody">
@@ -90,8 +90,7 @@ function Steps() {
         <li>
           <h3>开始使用</h3>
           <p>
-            在<a href={pages.playground}>操练场</a>选择密钥和模型，直接对话。也可以把密钥填进 <a href="/docs.html#claude">Claude Code</a> 或{' '}
-            <a href="/docs.html#cherry">Cherry Studio</a>。
+            按<a href="/docs.html#claude">文档</a>把密钥填进 Claude Code，运行 <code>claude</code> 就能开始对话。
           </p>
         </li>
       </ol>
@@ -133,31 +132,26 @@ function Developers() {
   const models = plaza ? sampleModels(plaza) : []
 
   const chosen = model || models[0] || '模型名称'
-  const snippet = `curl ${apiOrigin}/v1/chat/completions \\
-  -H "Authorization: Bearer sk-你的密钥" \\
-  -H "Content-Type: application/json" \\
-  -d '{
-    "model": "${chosen}",
-    "messages": [{"role": "user", "content": "你好"}]
-  }'`
+  const snippet = `$env:ANTHROPIC_BASE_URL = "${apiOrigin}"
+$env:ANTHROPIC_AUTH_TOKEN = "sk-你的密钥"
+$env:ANTHROPIC_MODEL = "${chosen}"
+
+claude`
 
   return (
     <section className="section split" id="dev">
       <div>
-        <h2>一个账号，多处使用</h2>
-        <p className="muted">操练场、控制台和 Claude Code / API 使用同一个 Fluxgate 账号和余额。</p>
-        <p>
-          在自己的程序里调用时，把接口地址改成 <code>{apiOrigin}/v1</code>，再填入 API 密钥。
-        </p>
+        <h2>接入 Claude Code</h2>
+        <p className="muted">在 PowerShell 里设好地址、密钥和模型，再启动 Claude Code。</p>
         <p>
           <a href={pages.docs}>查看完整文档</a>
         </p>
       </div>
       <div className="codePanel">
         <div className="codeHead">
-          <span>POST</span>
-          <code>/v1/chat/completions</code>
-          <Copy value={snippet} name="请求示例" />
+          <span>PowerShell</span>
+          <code>Claude Code</code>
+          <Copy value={snippet} name="接入示例" />
         </div>
         <pre>{snippet}</pre>
         {models.length > 0 && (
@@ -182,7 +176,14 @@ function Faq() {
       <details open>
         <summary>我的对话数据安全吗？</summary>
         <p>
-          请求会经过 Fluxgate 转发到上游模型服务。请不要在对话里提交密码、密钥等敏感信息。操练场不保存对话，刷新页面后清空。
+          请求会经过 Fluxgate 转发到上游模型服务。请不要在对话里提交密码、密钥等敏感信息。
+        </p>
+      </details>
+      <details>
+        <summary>为什么只支持 Claude Code？</summary>
+        <p>
+          一些一键检测网站会伪造请求头和会话 ID，可能导致大家共用的上游账号被停用。所以我们只接受来自 Claude Code 的请求，详见
+          <a href="/docs.html#why">文档</a>。
         </p>
       </details>
       <details>

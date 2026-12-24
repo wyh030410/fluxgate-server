@@ -37,7 +37,7 @@ npm run typecheck && npm test && npm run build    # Node 24+
 | `/site/` | 静态文件，**新增**。缺了它所有页面都是空白 |
 | `/brand/`、`/favicon.ico` | 静态文件（已有） |
 | `/logo.png`、`/logo.svg` | 返回 `brand/` 里的 Fluxgate 标志，盖住 new-api 和 sub2api 自带的默认标志 |
-| `/api/v1/`、`/v1/` | 转发给 sub2api（已有）。`/v1/chat/completions` 要关闭响应缓冲，操练场才能逐字显示 |
+| `/api/v1/`、`/v1/` | 转发给 sub2api（已有）。要关闭响应缓冲，Claude Code 的回复才能逐字显示 |
 | `/login`、`/register`、`/dashboard`、`/keys`、`/usage`、`/profile`、`/assets/` | 转发给 sub2api（已有） |
 
 安全响应头建议放进一个共用的 snippet，三处都 include 它，以后只改一个地方：
@@ -113,5 +113,5 @@ sub2api 控制台的 `payment_enabled` 默认是关闭的，保持关闭即可�
 - 站内没有客户端下载入口：页面里没有指向 `/download/`、`/#download`、安装包、`SHA256SUMS` 或 `fluxgate://` 的链接。构建后的浏览器检查会爬取全站确认。
 - 未登录时模型广场能看到价格，并和后台配置的价格核对至少一个模型。
 - 在 `/login` 登录后回到首页，右上角显示账号和余额。
-- 操练场用自己的密钥发一条消息，回复逐字出现，`/usage` 里有对应记录。
+- `/playground.html` 只显示停用说明；用 Claude Code 和自己的密钥发一条消息，回复逐字出现，`/usage` 里有对应记录。
 - 未登录打开 `/keys` 会跳到 `/login?redirect=/keys`，登录后回到 `/keys`。

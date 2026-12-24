@@ -6,7 +6,7 @@ This repository contains the source code and deployment configuration for `fluxg
 
 | Path | Contents |
 | --- | --- |
-| `site/` | The public website: home page, model prices, documentation and playground (React, built to static files). It reads the sub2api API and links to the sub2api console. Nginx serves the build output from `/var/www/fluxgate/`; see [docs/SITE-DEPLOY.md](docs/SITE-DEPLOY.md). |
+| `site/` | The public website: home page, model prices, documentation and a playground that is currently closed (React, built to static files). It reads the sub2api API and links to the sub2api console. Nginx serves the build output from `/var/www/fluxgate/`; see [docs/SITE-DEPLOY.md](docs/SITE-DEPLOY.md). |
 | `src/new-api/` | Full source from `QuantumNous/new-api` at revision `04dfcbb7128982d78b63a2ecb15f6d20c7305f44`, matching the production image. |
 | `src/sub2api/` | Full source from `Wei-Shaw/sub2api` at revision `9494105c7e350937a61bd78b3f913a5a10867f58`, matching the production image. |
 | `deploy/new-api/` | Docker Compose configuration for `/home/ubuntu/new-api/`. |

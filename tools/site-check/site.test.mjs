@@ -92,7 +92,8 @@ test("links inside the documentation point at existing headings", () => {
     const ids = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]));
     assert.ok(ids.size > 5, `${language}: no headings`);
     for (const [, id] of html.matchAll(/href="#([^"]+)"/g)) assert.ok(ids.has(id), `${language}: #${id}`);
-    assert.match(html, /https:\/\/fluxgate\.tech\/v1/);
+    assert.match(html, /ANTHROPIC_BASE_URL = "https:\/\/fluxgate\.tech"/);
+    assert.match(html, /id="(?:en-)?why"/);
   }
 });
 
@@ -119,6 +120,14 @@ test("only clients that work with the Claude group are offered", () => {
   // plaza.ts is left out: it names every platform sub2api can report.
   const unsupported = /codex|gemini|responses api|\/v1\/responses|responses 接口/i;
   assert.deepEqual(sources.filter(({ name, text }) => name !== "src/lib/plaza.ts" && unsupported.test(text)).map(({ name }) => name), []);
+});
+
+test("the site sends nobody to an interface the Claude Code only group refuses", () => {
+  // Bring these back together with claude_code_only in deploy/sub2api/ops/admin-config.sh.
+  const closed = /\/v1\/chat\/completions|from openai import|chat\.completions\.create|href=\{pages\.playground\}|pages\.playground\]|href="\/playground\.html/;
+  assert.deepEqual(sources.filter(({ name, text }) => name !== "src/lib/chat.ts" && closed.test(text)).map(({ name }) => name), []);
+  assert.match(read("deploy/sub2api/ops/admin-config.sh"), /claude_code_only: true/);
+  assert.match(read("site/src/pages/playground.tsx"), /CLAUDE_CODE_ONLY: boolean = true/);
 });
 
 // Stops the owner's number from being turned back into a placeholder.

@@ -128,7 +128,7 @@ S-old 在 new-api 下线之前保持原样。下线后**停用**（不删除）�
 ## 8. 从 S-old 带过来的配置
 
 - 只在新后台**重新录入**，不复制表：
-  - 分组：改名为 `fluxgate-anthropic`，倍率 **0.3**（业主本人 2026-12-22 定的“三折”；写在 `ops/owner-decisions.env`，见 §14 第 6 项、§19），`claude_code_only=false`；
+  - 分组：改名为 `fluxgate-anthropic`，倍率 **0.3**（业主本人 2026-12-22 定的“三折”；写在 `ops/owner-decisions.env`，见 §14 第 6 项、§19），`claude_code_only=true`，不设降级分组（业主 2026-12-24：只允许 Claude Code，避免一键检测网站伪造的请求连累共用的上游账号）；
   - 上游账号：anthropic；
   - 必要的设置。
 - 上游凭据由业主本人在新后台录入，不经过文件或邮件。S-old 账号原来用的 socks5 代理：**保留**（coco 2026-12-22 决定：上游账号在切换前后看到同一个出口地址）。新栈里的条目名为 `s-old-socks5`，它的地址、端口、用户名和密码不进仓库、聊天、邮件或报告；业主在后台自己录入，或在业主批准的上线确认单有那一行时由 worker 从 S-old 库复制（RUNBOOK §1“第 1 步”第 5、7 项）。账号绝不改成直连。
@@ -204,13 +204,12 @@ S-old 残留清理清单（恢复副本只读核对的结果）。原则是能�
   - Sonnet 4.5 加区间卡后：C05（21 万输入含缓存）$1.05 / 实收 $0.28875，C06 $1.4025 / $0.3856875；边界 200000 输入 $0.615，200001 输入 $1.222506。`long_context_billing_applied` 即使命中长档也是 false，不能用来验收。
   - 白名单外的 Sonnet 4.6、Mythos 5.2 返回 404，不计费。
   - 余额为负：余额 0.60（高于 0.50 预留）时一次大请求扣 0.6875，余额到 -0.0875；下一次请求返回 403 insufficient balance（§12）。
-- **上线阻断检查（22 次调用 + 1 次长上下文）**：
+- **上线阻断检查（11 次调用，用真的 Claude Code）**：
   - 时机：生产新栈配置完、管理员设置完成之后，DNS/nginx 切流量之前。
   - 账号：专用测试用户，放在 `fluxgate-anthropic`，用小额余额作为花费上限。key 在切换当天创建，只通过 0600 的 qa-access 文件交给 QA。
-  - 内容：QA 对 11 个模型各做 1 次流式和 1 次非流式调用，只做这 22 次。每次记录状态码、响应里的 model、usage 记录，并核对 `total_cost`、`actual_cost` 与官方价。
-  - 另对 claude-opus-5-6 和 claude-sonnet-5-6 各发 1 次带 reasoning_effort 的 `/v1/chat/completions`，再用 claude-opus-5-5 发 1 次带 `"speed": "fast"` 的 `/v1/messages`（记录 `usage.speed`、`total_cost`、`actual_cost`，预期是同样 token 标准价的 2 倍）；这 3 次只记录结果（已知限制，不阻塞，coco 定）。
-  - 另发 1 次 Sonnet 4.5 超过 200k 的请求，记录真实上游是接受还是拒绝。按 coco 的决定，**预期被上游拒绝，这不算失败**；如果被接受，核对是否按区间卡长档计费，并报告。
-  - 22 次全部通过后才切流量。例外（coco 决定，2026-12-23）：Opus 5.6 或 Sonnet 5.6 在真实上游账号上失败时，只把这个模型从白名单去掉，其余模型照常上线，不阻塞切换；报告 coco，由 coco 告诉业主（RUNBOOK §7）。用完把 key **停用**（不删除）。
+  - 内容：对 11 个模型各用真的 Claude Code 发 1 次请求，只做这 11 次。每次记录 usage 记录，并核对 `total_cost`、`actual_cost` 与官方价。
+  - 2026-12-24 起分组只接受 Claude Code，原定的非流式、`/v1/chat/completions`、`reasoning_effort`、`"speed": "fast"` 和 Sonnet 4.5 超过 200k 的单独调用都不再做（RUNBOOK §7 写了原因）。没有实测的这几项，只有价卡和隔离栈的核对结果。
+  - 11 次全部通过后才切流量。例外（coco 决定，2026-12-23）：Opus 5.6 或 Sonnet 5.6 在真实上游账号上失败时，只把这个模型从白名单去掉，其余模型照常上线，不阻塞切换；报告 coco，由 coco 告诉业主（RUNBOOK §7）。用完把 key **停用**（不删除）。
 
 ## 12. 余额为负与售价（coco 决定，不再阻塞上线）
 
@@ -250,7 +249,7 @@ S-old 残留清理清单（恢复副本只读核对的结果）。原则是能�
 | 3 | `channel_monitor_hide_user_ranking` | worker | true |
 | 4 | `payment_enabled` | worker（保持） | 保持 false（默认） |
 | 5 | `subscription_enabled` | worker | **改为 false**（默认是开启的，会留下一个点了没用的"续费"按钮） |
-| 6 | 分组 | worker（倍率取自 `ops/owner-decisions.env`） | `fluxgate-anthropic`，**描述留空**（广场对所有人显示；切换前 `check-models.sh` 检查），anthropic，倍率 **0.3**（业主本人定的“三折”，§19；业主可以随时在后台改）：写在 `ops/owner-decisions.env` 的 `GROUP_RATE_MULTIPLIER`，`ops/admin-config.sh` 按它设置；文件里是 `PENDING_OWNER` 或无效值，或分组倍率和它不同，切换前 `check-models.sh` 就失败，`claude_code_only=false`，长上下文计价开启，Sonnet 5、Opus 5.6、Sonnet 5.6 三张同名价卡（§11），不设用户专属倍率。业主建的分组「内测」保持原样，用途待业主说明 |
+| 6 | 分组 | worker（倍率取自 `ops/owner-decisions.env`） | `fluxgate-anthropic`，**描述留空**（广场对所有人显示；切换前 `check-models.sh` 检查），anthropic，倍率 **0.3**（业主本人定的“三折”，§19；业主可以随时在后台改）：写在 `ops/owner-decisions.env` 的 `GROUP_RATE_MULTIPLIER`，`ops/admin-config.sh` 按它设置；文件里是 `PENDING_OWNER` 或无效值，或分组倍率和它不同，切换前 `check-models.sh` 就失败，`claude_code_only=true`（不设降级分组；`check-models.sh` 检查），长上下文计价开启，Sonnet 5、Opus 5.6、Sonnet 5.6 三张同名价卡（§11），不设用户专属倍率。业主建的分组「内测」保持原样，用途待业主说明 |
 | 7 | 上游账号 | **业主**录入凭据；worker 挂分组、设白名单 | 业主在后台录入（OAuth 授权），代理选 `s-old-socks5`（§8）；worker 经管理 API 对代理探测一次（失败就停，不改直连），再把账号挂到这个分组、设好 11 个模型的白名单，凭据不经过 worker；切换前检查每个启用账号都用 `s-old-socks5` |
 | 8 | 渠道和价卡 | worker | 渠道 `fluxgate-anthropic-standard` 关联这个分组，列出 11 个模型；只有 Sonnet 4.5 一张区间价卡（§11），其余用官方基础价，不加覆盖 |
 | 9 | `model_plaza_enabled` / `model_plaza_require_auth` | worker | true / false |
@@ -273,7 +272,7 @@ S-old 残留清理清单（恢复副本只读核对的结果）。原则是能�
 
 ## 15. 官网与操练场
 
-- 官网（PR #46）、操练场（PR #48）和 web 的后续 PR #49、#51（测试）、#52（文档措辞）、#54（操练场把流里的错误当作失败，G4）、#55（操练场流缓冲上限、余额提示措辞）都已合入 main。**生产站点构建：main c12875c**（Node 24，typecheck 通过，29/29 测试通过，17 个文件），产物上传到 `/var/www/fluxgate/`。这是切换前最后一次计划中的站点合并；PR #53 在切换当天合并，届时重新构建。#51–#55 不改部署说明和 nginx 要求。
+- 官网（PR #46）、操练场（PR #48）和 web 的后续 PR #49、#51（测试）、#52（文档措辞）、#54（操练场把流里的错误当作失败，G4）、#55（操练场流缓冲上限、余额提示措辞）都已合入 main。**生产站点构建：用包含“只接受 Claude Code”改动（2026-12-24）的 main 或更新的提交**，不要用 c12875c，它的操练场还能用、文档里也没有原因说明。以下是 c12875c 当时的记录（Node 24，typecheck 通过，29/29 测试通过，17 个文件），产物上传到 `/var/www/fluxgate/`。这是切换前最后一次计划中的站点合并；PR #53 在切换当天合并，届时重新构建。#51–#55 不改部署说明和 nginx 要求。
 - c12875c 在隔离栈上复验（2026-12-22，QA 前端 18091 和 WSL 生产 nginx 都换成这个构建，原地替换加平滑重载；和 5d2ccb0 相比只有 `playground.html` 和它的脚本变了）：切换路由表 174 个 URL 全部通过；`/`、各页面、`/login`、`/dashboard`、`/api/v1/keys`、`/oauth/desktop/authorize` 各有一个 CSP 和一个 nosniff；`compat-check.sh` 通过；无头浏览器检查各页面 0 个 CSP 违规、0 个控制台错误，官网页面不访问任何外部域名（`reports\verify-c12875c.txt`、`csp-check-c12875c.log`）。
 - 生产用的是 443 的 `fluxgate-sub2api.conf`；18091 的 QA 前端只用于测试，同样带停用提示页和 401 规则，以免测试源给出错误页面。
 - 所有 server 块 `absolute_redirect off`（跳转用相对地址，不会带出内部端口）；旧的 `/pricing` 和 `/pricing/*` 返回 404（QA 2026-12-22）。
@@ -287,7 +286,7 @@ S-old 残留清理清单（恢复副本只读核对的结果）。原则是能�
   - 本分支的生产 nginx 文件（`fluxgate-sub2api.conf` 和 `pool.hardened.conf`）在真实 nginx 上运行，前面是 0.2.31 的隔离栈，用自签证书。切换路由表 172 个 URL 全部通过。
   - `curl -sI` 检查：`/`、`/home.html`、`/models.html`、`/docs.html`、`/playground.html` 和 `/site/` 资源都带完整 CSP 和 nosniff；`/` 带 `X-Fluxgate-Mode: sub2api`；`/api/v1/keys` 带 `Cache-Control: no-store`；http 返回 301。
   - QA 前端 18091 使用同样的 snippet。headless Chrome 检查：CSP 违规 0、页面错误 0，也没有外部请求。控制台里唯一的报错是模型广场返回 404，因为广场还没开启。
-- 操练场是上线的一部分：`playground` 在页面正则里，带同样的响应头，deploy-check 断言它的 CSP。`/v1/chat/completions` 经过共用代理 snippet，响应缓冲已关闭（`proxy_buffering off`），deploy-check 也会检查这一点。
+- 2026-12-24 起操练场页面只显示停用说明（分组只接受 Claude Code），页面地址和响应头保留。以下是停用前的要求，恢复操练场时仍适用：`playground` 在页面正则里，带同样的响应头，deploy-check 断言它的 CSP。`/v1/chat/completions` 经过共用代理 snippet，响应缓冲已关闭（`proxy_buffering off`），deploy-check 也会检查这一点。
 - `/api/v1/keys` 的响应加了 `Cache-Control: no-store`（安全建议的改进项）。sub2api 在这里本来不发 Cache-Control，它自己的安全头照常透传。
 - **Airwallex（隐私和安全项）：拦截**（coco 先定为不拦截，2026-12-22 改为拦截）：
   - 上游控制台把 `@airwallex/components-sdk` 打进了每个页面都会加载的 `vendor-misc` chunk，SDK 一加载就插入两个外部脚本：`static.airwallex.com/…/sdk-controller` 和 `checkout.airwallex.com/…/elements.bundle.min.js`。即使关闭支付也会加载，没有设置项能关掉。不改上游前端，由 nginx 的第二条 CSP 拦下。
@@ -335,6 +334,7 @@ S-old 残留清理清单（恢复副本只读核对的结果）。原则是能�
 - **流中途的余额不足不是合法 SSE**（上游行为，不打补丁）：流开始以后，Claude 路径把余额不足写成裸 JSON `{"error":{…,"type":"billing_error"}}`，没有 `data:` 前缀，也没有 `[DONE]`。客户端可能把它显示成连接断开。官网操练场的修复在 PR #54；桌面客户端同样要把它当作失败处理（与 §12 的 G4 同类）。
 - **上游账号全部失败时只有断开**（上游行为，不打补丁；只从源码得出，未实测）：排队 ping 之后流已经开始，所有上游账号又都失败时，`handleCCFailoverExhausted` 直接返回，不写任何错误（`handler/gateway_handler_chat_completions.go`：0.2.26 源码第 426 行，0.2.31 第 651 行）。客户端只看到连接断开。
 - **G4 的决定（coco，2026-12-22）**：排队以后余额不足，客户端可能只看到连接断开。不打补丁，留在 0.2.31（0.2.32 也没有修复）。`CONCURRENCY_PING_INTERVAL` 保持上游默认的 10 秒，不设成 0：compose 和 `.env.example` 都不设置它，deploy-check 断言它不存在或等于 10。
+  - 2026-12-24 起操练场停用、OpenAI 兼容接口不开放：下面说明里“官网操练场”和“通过 Chat Completions 接口”两条不再适用，发布前删掉。
   - 给用户看的中文说明（gateway 的最终措辞，coco 转来，原样收录；证据：`F:\fluxgate-qa-tools\sub2api-fresh\G4-E2E.md`，原始 SSE 在 `evidence\g4\`；桌面端那一条的依据是 `F:\workbench\fluxgate-reports\sub2api-initial-config\G4-STREAM-ERRORS.md` 最后一节）。<!-- 桌面端那一条（coco 决定，gateway 措辞，2026-12-22；依据：gateway 的 G4-STREAM-ERRORS.md 最后一节）：快速对话的修复（桌面 PR 39）已合入 fluxgate_agent main 的 d1f0164，所以原来的最后一句「快速对话目前可能显示空白或不完整的回复且不提示原因（修复中）。」已删掉（coco，2026-12-22）。这一条只在发布的桌面构建包含 d1f0164 时成立：RUNBOOK §10 第 1 步核对；不包含时把这句加回去。“约 12 次”来自对引擎 2.1.337 的静态阅读，未经实测。 -->
 
     ```text
@@ -381,8 +381,8 @@ S-old 残留清理清单（恢复副本只读核对的结果）。原则是能�
 | 0 | 业主生成备份密钥并交出公钥（OWNER-GUIDE）；合并本 PR；在生产机部署新栈（RUNBOOK §1）；首次备份；设置工作站的定时拉取 | 业主同意 |
 | 1 | 业主本人接受合规承诺、改管理员密码、录入上游账号、给 worker 建管理密钥；worker 用 `ops/admin-config.sh` 完成 §14 其余配置；业主撤销密钥（RUNBOOK §1“第 1 步”） | 业主本人；worker |
 | 2 | 跑余额测试和计费核对（隔离栈），以及 §17 的切换前检查 | 1 |
-| 3 | **22 次真实上游调用检查**（§11，11 个模型各 1 次流式、1 次非流式），全部通过（Opus 5.6、Sonnet 5.6 失败时去掉该模型，不阻塞，§11）；另对两个新模型各发 1 次带 reasoning_effort 的 `/v1/chat/completions`、用 Opus 5.5 发 1 次 fast 请求，只记录结果，不阻塞；另发 1 次 Sonnet 4.5 超过 200k 的请求，记录上游接受还是拒绝（预期拒绝，不算失败）；再经 nginx 在 `https://fluxgate.tech/v1` 上做 1 次长的流式回复，用 `curl -N` 记录首字节时间和总时间，各块陆续到达、不是最后一次性到达才算通过（mock 只回 "ok"，隔离栈没法验证；RUNBOOK §7）；还要用 claude-sonnet-5 在 `/v1/chat/completions` 上做 1 次非流式和 1 次长的流式请求：响应是 Chat Completions 格式（choices、message 或 delta、finish_reason、usage，SSE 以 `data: [DONE]` 结束），经 nginx 逐块到达（`curl -N` 记录首字节和总时间），计费和 `/v1/messages` 用同一张 Sonnet 5 价卡。操练场依赖这个接口，**不通过就不能上线** | 1、2 |
-| 4 | 官网和操练场：从 main c12875c 构建并上传（PR #53 当天合并后重新构建） | B1 已在真实 nginx 上验证 |
+| 3 | **11 次真实上游调用检查**（§11，11 个模型各用真的 Claude Code 发 1 次），全部通过（Opus 5.6、Sonnet 5.6 失败时去掉该模型，不阻塞，§11）；再经 nginx 用 Claude Code 做 1 次长的流式回复，各行陆续到达、不是最后一次性到达才算通过（RUNBOOK §7）；`client-check.sh` 通过。**不通过就不能上线** | 1、2 |
+| 4 | 官网和操练场：从包含“只接受 Claude Code”改动的 main 构建并上传（不用 c12875c；PR #53 当天合并后重新构建） | B1 已在真实 nginx 上验证 |
 | 5 | 网关配置（nginx 站点文件和 snippet，`nginx -t`） | 4 |
 | 6 | 不发布客户端（业主 2026-12-23）：`/download/` 和 `/downloads/` 随步骤 5 的 nginx 文件一律 404；旧客户端停用提示页随步骤 5 放好（RUNBOOK §10 第 0 步） | 和步骤 5 同时生效 |
 | 7 | DNS/nginx 切流量 | 3 通过；**阶段 4，等通知** |
