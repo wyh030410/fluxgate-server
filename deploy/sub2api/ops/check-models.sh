@@ -28,6 +28,7 @@
 #      sets fast_multiplier to anything but empty or 2 (empty means the official 2x; 1 would sell
 #      Opus 5.5 fast at the standard price).
 # Exit 1 on any mismatch. Prints model names and counts only.
+#  11. the sold group is Claude Code only (claude_code_only) and has no fallback group.
 set -uo pipefail
 source "$(dirname "$0")/lib.sh"
 group=${1:-fluxgate-anthropic}
@@ -112,6 +113,9 @@ else
   elif awk -v a="$got" -v b="$rate" 'BEGIN { exit !(a + 0 == b + 0) }'; then ok "group $group: rate_multiplier $got equals owner-decisions.env ($rate)"
   else no "group $group: rate_multiplier $got differs from owner-decisions.env ($rate)"; fi
 fi
+# 11. Claude Code only, and no fallback group that would take the refused requests (owner 2026-12-24)
+cco=$(q "select claude_code_only, coalesce(fallback_group_id::text, 'none') from groups where deleted_at is null and name = '$group'") || cco=err
+[ "$cco" = 't|none' ] && ok "group $group: Claude Code only, no fallback group" || no "group $group: Claude Code only|fallback group is '$cco', want 't|none'"
 # 6. overload cooldown: set in the console, never written to the database directly
 cd_row=$(q "select value from settings where key = 'overload_cooldown_settings'") || cd_row=
 if [ -z "$cd_row" ]; then no "overload cooldown: no settings row (built-in 10 minutes); set enabled, 1 minute in the admin console"

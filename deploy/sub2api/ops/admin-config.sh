@@ -124,7 +124,7 @@ jq -e '.enabled == true and .cooldown_minutes == 1' "$work/oc.before" > /dev/nul
 # 4. the sold group (row 6): rate from ops/owner-decisions.env, empty description, the Sonnet 5,
 # Opus 5.6 and Sonnet 5.6 cards (PLAN section 11; gateway's official prices, USD per token; the same
 # values are in pricing/claude-flat-prices.json, which sets the official price and the flat long context)
-gfields=$(jq -nc --argjson r "$rate" '{description: "", platform: "anthropic", rate_multiplier: $r, claude_code_only: false,
+gfields=$(jq -nc --argjson r "$rate" '{description: "", platform: "anthropic", rate_multiplier: $r, claude_code_only: true,
   subscription_type: "standard", long_context_pricing_enabled: true,
   model_pricing: [{platform: "anthropic", models: ["claude-sonnet-5"], billing_mode: "token",
     input_price: 0.000002, output_price: 0.00001, cache_read_price: 0.0000002, cache_write_price: 0.0000025, cache_write_1h_price: 0.000004},

@@ -239,9 +239,20 @@ for m in $(printf '%s\n' "$pm" | grep -Ex 'claude-(opus|sonnet)-5-6'); do
   grep -qF "models: [\"$m\"]" "$ROOT/deploy/sub2api/ops/admin-config.sh" || bad "admin-config.sh: no group price card for $m"
 done
 RBF="$ROOT/deploy/sub2api/RUNBOOK.md"
-grep -q '11 个模型各 1 次流式、1 次非流式 `/v1/messages`，共 22 次' "$RBF" && grep -q '| ① 22 次都是 200' "$RBF" || bad "RUNBOOK section 7: the real-upstream row must make 22 calls (11 models, streaming and not)"
+grep -q '11 个模型各用真的 Claude Code 发 1 次.*共 11 次' "$RBF" && grep -q '| ① 11 次都有正常回复' "$RBF" || bad "RUNBOOK section 7: the real-upstream row must make 11 calls with Claude Code (one per model)"
 grep -q 'Opus 5.6 或 Sonnet 5.6 失败\*\*（coco 决定，2026-12-23）：这个模型留在白名单外，其余模型照常上线，不阻塞切换' "$RBF" || bad "RUNBOOK section 7: coco's rule for a failing Opus 5.6 or Sonnet 5.6 is missing"
-grep -q '只做这 22 次' "$ROOT/deploy/sub2api/PLAN.md" || bad "PLAN section 11: the blocking check is 22 calls"
+grep -q '只做这 11 次' "$ROOT/deploy/sub2api/PLAN.md" || bad "PLAN section 11: the blocking check is 11 calls with Claude Code"
+# Claude Code only (owner 2026-12-24): group switch, forged-client rules, and nothing that would lift them unnoticed
+grep -q 'claude_code_only: true' "$ROOT/deploy/sub2api/ops/admin-config.sh" || bad "admin-config.sh: the sold group must be Claude Code only"
+grep -q 'claude_code_only' "$CM" || bad "check-models.sh must check claude_code_only"
+grep -q '^map .* \$fg_forged_client {' "$CUT/nginx/fluxgate-limits.conf" || bad "fluxgate-limits.conf: the forged-client map is missing"
+for l in /v1/messages /v1/messages/count_tokens; do
+ccl=$(awk -v s="    location = $l {" '$0 == s {p=1} p {print} p && /^    }/ {exit}' "$CUT/nginx/fluxgate-sub2api.conf")
+for want in 'limit_req zone=fg_api burst=40 nodelay;' 'if ($fg_forged_client) {' 'return 400 ' 'include snippets/fluxgate-sub2api-proxy.conf;'; do
+  printf '%s' "$ccl" | grep -qF -- "$want" || bad "fluxgate-sub2api.conf: location = $l lacks: $want"
+done
+done
+printf '%s\n' "$(awk '/^## 7\./{p=1; next} /^## 8\./{p=0} p' "$RBF")" | grep -q 'client-check.sh https://fluxgate.tech' || bad "RUNBOOK section 7: the Claude Code only check is missing"
 grep -Eq '18 次|9 个模型的白名单|列出 9 个模型' "$ROOT/deploy/sub2api/PLAN.md" "$RBF" "$ROOT/deploy/sub2api/OWNER-GUIDE.md" && bad "PLAN, RUNBOOK or OWNER-GUIDE still names 9 models or 18 calls"
 # price override (gateway 2026-12-23): gateway's file byte for byte, pinned in check-models.sh,
 # mounted read only and named by PRICING_OVERRIDE_FILE; exactly the three flat-priced models
@@ -253,8 +264,6 @@ jq -e 'all(.[]; .long_context_input_cost_multiplier == 1 and .long_context_outpu
 [ "$(appenv PRICING_OVERRIDE_FILE)" = /etc/sub2api/pricing/claude-flat-prices.json ] || bad "fresh compose: PRICING_OVERRIDE_FILE must be /etc/sub2api/pricing/claude-flat-prices.json"
 printf '%s\n' "$nsr" | grep -A4 'source: .*/deploy/sub2api/pricing$' | grep -q 'target: /etc/sub2api/pricing' && printf '%s\n' "$nsr" | grep -A4 'source: .*/deploy/sub2api/pricing$' | grep -q 'read_only: true' || bad "fresh compose: pricing/ must be mounted read only at /etc/sub2api/pricing"
 RB7=$(awk '/^## 7\./{p=1; next} /^## 8\./{p=0} p' "$RBF")
-printf '%s\n' "$RB7" | grep -q '④ claude-opus-5-6 和 claude-sonnet-5-6 在 `/v1/chat/completions` 上各 1 次带 `reasoning_effort` 的请求（只观察）' || bad "RUNBOOK section 7: the reasoning_effort observation for the two new models is missing"
-printf '%s\n' "$RB7" | grep -q '⑤ claude-opus-5-5 在 `/v1/messages` 上 1 次带 `"speed": "fast"` 的请求（只观察，coco 定）' || bad "RUNBOOK section 7: the Opus 5.5 fast observation is missing"
 # fast mode (gateway 2026-12-23): no card may sell Opus fast at the standard price; check-models
 # asserts it on the database and admin-config.sh never sets the field
 grep -q 'fast_multiplier' "$ROOT/deploy/sub2api/ops/admin-config.sh" && bad "admin-config.sh must not set fast_multiplier (empty is the official 2x)"
@@ -300,8 +309,7 @@ grep -Eq '0847a287|Fluxgate-Setup-0\.6\.6|Get-FileHash|SHA256SUMS' "$ROOT/deploy
 grep -Eq '0847a287|Get-FileHash|owner-install-note' "$ROOT/deploy/sub2api/RUNBOOK.md" && bad "RUNBOOK: the client install note must be gone"
 for f in OWNER-GUIDE.md RUNBOOK.md; do
   grep -q '1\.7 业主验收（网页流程' "$ROOT/deploy/sub2api/$f" || bad "$f: the website acceptance (QA 1.7) is missing"
-  grep -q 'curl.exe -sS https://fluxgate.tech/v1/messages' "$ROOT/deploy/sub2api/$f" || bad "$f: the Windows curl.exe line of the acceptance is missing"
-  grep -q '首选：操练场。.*https://fluxgate.tech/playground.html' "$ROOT/deploy/sub2api/$f" || bad "$f: the playground must be the first choice of acceptance step 3"
+  grep -q '用 Claude Code 发一次请求。' "$ROOT/deploy/sub2api/$f" && grep -q 'claude -p "你好" --model claude-sonnet-4-5-20250929' "$ROOT/deploy/sub2api/$f" || bad "$f: acceptance step 3 must use Claude Code (the group refuses everything else)"
 done
 og_acc=$(awk '/^用时：/{p=1} /^## B\./{p=0} p' "$ROOT/deploy/sub2api/OWNER-GUIDE.md")
 rb_acc=$(awk '/^   用时：/{p=1} /^5\. \*\*失败时\*\*/{p=0} p' "$ROOT/deploy/sub2api/RUNBOOK.md" | sed 's/^   //')
@@ -529,6 +537,7 @@ cc=$(docker run -d -p 127.0.0.1::443 \
   -v "$le2:/etc/letsencrypt:ro" -v "$CW/www:/var/www/fluxgate:ro" "$NGINX_IMAGE")
 sleep 2; ccport=$(docker port "$cc" 443/tcp | head -1 | sed 's/.*://')
 ccrc=0; LOGIN_LIMIT_TEST=1 NGINX_LOGS_CMD="docker logs $cc" FORCE_502_PATH=/api/v1/fg-force-502 FIFO_PATH=/brand/fg-test-fifo sh "$ROOT/tools/deploy-check/compat-check.sh" https://fluxgate.tech -k --connect-to "fluxgate.tech:443:127.0.0.1:$ccport" || ccrc=1
+bash "$ROOT/tools/deploy-check/client-check.sh" https://fluxgate.tech 200 -k --connect-to "fluxgate.tech:443:127.0.0.1:$ccport" || ccrc=1
 docker logs "$cc" 2>&1 | grep -q 'QA4-CANARY' && { echo "error log recorded a refused credential query" >&2; ccrc=1; }
 # admin tunnel listener, from inside the container (it listens on the container's loopback only)
 tunnel_check() { # container label -> sets ccrc=1 on failure

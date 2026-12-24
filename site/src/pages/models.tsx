@@ -196,22 +196,15 @@ function Models() {
         <h2>API 接口地址</h2>
         <dl>
           <div>
-            <dt>OpenAI 兼容的 Chat Completions 接口，可调用 Claude 模型</dt>
-            <dd>
-              <code>{apiOrigin}/v1</code>
-              <Copy value={`${apiOrigin}/v1`} name="Chat Completions 接口地址" />
-            </dd>
-          </div>
-          <div>
-            <dt>Anthropic 兼容（Claude Code）</dt>
+            <dt>Claude Code</dt>
             <dd>
               <code>{apiOrigin}</code>
-              <Copy value={apiOrigin} name="Anthropic 兼容地址" />
+              <Copy value={apiOrigin} name="Claude Code 接口地址" />
             </dd>
           </div>
         </dl>
         <p className="muted">
-          接入方法见<a href={pages.docs}>文档</a>。想直接对话，可以打开<a href={pages.playground}>操练场</a>。
+          目前只支持 Claude Code，接入方法和原因见<a href={pages.docs}>文档</a>。
         </p>
       </section>
     </main>

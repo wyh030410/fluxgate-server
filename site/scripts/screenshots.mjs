@@ -16,12 +16,15 @@ mkdirSync(out, { recursive: true })
 
 const SIZES = { desktop: { width: 1440, height: 900 }, mobile: { width: 390, height: 844 } }
 const PAGES = {
-  home: ['/', 'Claude 对话'],
+  home: ['/', 'Claude Code'],
   models: ['/models.html', 'claude-opus-5-5'],
-  docs: ['/docs.html', '零基础 API 快速入门'],
+  docs: ['/docs.html', '快速入门'],
   'docs-en': ['/docs.html#en-start', 'Get started'],
   playground: ['/playground.html', '操练场'],
 }
+
+// While the sold group accepts Claude Code only, the playground shows a notice instead of the chat.
+const playgroundClosed = readFileSync(new URL('../src/pages/playground.tsx', import.meta.url), 'utf8').includes('CLAUDE_CODE_ONLY: boolean = true')
 
 const server = await startServer()
 const browser = await chromium.launch({ channel: process.env.CI ? undefined : 'chrome', headless: true })
@@ -131,7 +134,7 @@ async function interactions() {
 
   // Docs: an address with a broken hash still opens the page.
   await page.goto(`${server.origin}/docs.html#%E0`)
-  await page.getByRole('heading', { name: '零基础 API 快速入门' }).waitFor()
+  await page.getByRole('heading', { name: '快速入门' }).waitFor()
 
   // Docs: search and language.
   await page.goto(`${server.origin}/docs.html`)
@@ -187,6 +190,14 @@ const onlySelected = (holders) => {
 
 async function playground() {
   const page = await open('desktop', true)
+  if (playgroundClosed) {
+    await page.goto(`${server.origin}/playground.html`, { waitUntil: 'networkidle' })
+    await page.getByText('操练场已停用').waitFor()
+    assert.equal(await page.locator('textarea, select').count(), 0)
+    assert.ok(!server.requests.some((url) => url.startsWith('/api/v1/keys') || url.startsWith('/v1/')), 'the closed playground read keys')
+    await page.context().close()
+    return
+  }
   const [first, second] = keys
   await page.goto(`${server.origin}/playground.html`)
   const keySelect = page.getByRole('combobox', { name: '密钥' })
@@ -341,8 +352,10 @@ async function states() {
   const page = await open('mobile', true)
   server.state.keys = []
   await page.goto(`${server.origin}/playground.html`)
-  await page.getByRole('link', { name: '去创建密钥' }).waitFor()
-  await page.screenshot({ path: path.join(out, 'playground-no-key-mobile.png') })
+  if (!playgroundClosed) {
+    await page.getByRole('link', { name: '去创建密钥' }).waitFor()
+    await page.screenshot({ path: path.join(out, 'playground-no-key-mobile.png') })
+  }
   await page.getByRole('button', { name: '导航菜单' }).click()
   await page.getByRole('link', { name: '文档' }).first().waitFor()
   await page.screenshot({ path: path.join(out, 'menu-mobile.png') })

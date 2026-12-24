@@ -238,13 +238,25 @@ function Gate() {
   return <Chat keys={keys} />
 }
 
+// The sold group accepts Claude Code only (claude_code_only in sub2api), so a chat sent from here is
+// always refused. Set this to false together with that switch to bring the playground back.
+const CLAUDE_CODE_ONLY: boolean = true
+
 mount(
   <main className="page playground">
     <h1>操练场</h1>
-    <p className="lede">
-      用你自己的 API 密钥发送真实请求，费用从账户余额扣除，可在<a href={consolePaths.usage}>使用记录</a>查看。对话不会保存，刷新页面后清空。价格见
-      <a href={pages.models}>模型广场</a>。
-    </p>
-    <Gate />
+    {CLAUDE_CODE_ONLY ? (
+      <p className="lede">
+        操练场已停用。Fluxgate 目前只支持 Claude Code，接入方法和原因见<a href={pages.docs}>文档</a>。
+      </p>
+    ) : (
+      <>
+        <p className="lede">
+          用你自己的 API 密钥发送真实请求，费用从账户余额扣除，可在<a href={consolePaths.usage}>使用记录</a>查看。对话不会保存，刷新页面后清空。价格见
+          <a href={pages.models}>模型广场</a>。
+        </p>
+        <Gate />
+      </>
+    )}
   </main>,
 )
