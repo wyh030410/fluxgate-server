@@ -9,7 +9,7 @@ const own = (name: string) => read(`public/site/console-2/${name}`).toString()
 const sub2api = (path: string) => read(`../src/sub2api/frontend/src/${path}`).toString()
 
 test('the pictures of the console are those of the site', () => {
-  for (const name of ['dusk.png', 'pet.png']) {
+  for (const name of ['dusk.png', 'pet.png', 'cloud-1.png', 'card-petals.png']) {
     assert.ok(read(`public/site/console-2/${name}`).equals(read(`src/assets/${name}`)), `${name}: copy it to a new console directory`)
   }
 })
@@ -17,7 +17,7 @@ test('the pictures of the console are those of the site', () => {
 test('the look of the console loads nothing from elsewhere and follows sub2api', () => {
   const css = own('style.css')
   const urls = [...css.matchAll(/url\('([^']+)'\)/g)].map((match) => match[1])
-  assert.deepEqual([...new Set(urls)].sort(), ['dusk.png', 'pet.png'])
+  assert.deepEqual([...new Set(urls)].sort(), ['card-petals.png', 'cloud-1.png', 'dusk.png', 'icons.png', 'pet.png'])
   for (const name of ['style.css', 'colors.css']) assert.doesNotMatch(own(name), /@import|https?:/)
   const expected: [string, string[]][] = [
     ['components/layout/AuthLayout.vue', ['min-h-screen', 'max-w-md', 'card-glass']],
@@ -31,9 +31,15 @@ test('the look of the console loads nothing from elsewhere and follows sub2api',
 
 test('the script of the console sends nothing and gives the same contact as the site', () => {
   const script = own('console.js')
-  assert.doesNotMatch(script, /fetch\(|XMLHttpRequest|sendBeacon|WebSocket|innerHTML|auth_token|getItem|cookie/)
+  assert.doesNotMatch(script, /fetch\(|new XMLHttpRequest|\.send\(|setRequestHeader|sendBeacon|WebSocket|innerHTML|auth_token|getItem|cookie/)
   const contact = script.match(/CONTACT = '(\w+)'/)?.[1]
   assert.ok(contact && read('src/components/TopUp.tsx').toString().includes(contact))
+})
+
+test('the cache hit rate uses the formula and the figures of the console', () => {
+  assert.ok(sub2api('components/charts/TokenUsageTrend.vue').includes('d.input_tokens + d.cache_read_tokens + d.cache_creation_tokens'))
+  assert.ok(sub2api('api/usage.ts').includes("'/usage/dashboard/stats'"))
+  for (const name of ['total_input_tokens', 'total_cache_creation_tokens', 'total_cache_read_tokens', 'today_cache_read_tokens']) assert.ok(sub2api('api/usage.ts').includes(name), name)
 })
 
 test('colours: only the console\'s own hues change, and late stylesheets stay below ours', () => {

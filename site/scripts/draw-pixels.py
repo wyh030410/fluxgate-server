@@ -3,6 +3,7 @@
 Everything is shown at the pet's scale, two screen pixels each, and its colours come from the pet.
 card-scene, card-petals: the provider card. town, train, cloud-*: the foot of the home page's first screen.
 dusk: the footer. scene-*: the cards of the newest models. icons: one row of 24 x 24 pictures, in the order of ICONS in src/components/icons.ts.
+The console's sidebar has a row of its own in public/site/console-2.
 """
 import math
 import random
@@ -574,16 +575,63 @@ def trophy():
 
 
 ICONS = [envelope, key, terminal, coin, price, receipt, jar, book, wrench, puzzle, crown, gem, note, leaf, trophy]
-sheet = Image.new("RGBA", (24 * len(ICONS), 24))
-for index, icon in enumerate(ICONS):
-    canvas(24, 24)
-    icon()
-    # #010101 cuts a hole. Everything else gets a dark outline, like the pet.
-    solid = {(x, y) for x in range(24) for y in range(24) if px[x, y][3] and px[x, y][:3] != (1, 1, 1)}
-    for x in range(24):
-        for y in range(24):
-            if (x, y) not in solid:
-                near = any((x + dx, y + dy) in solid for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)))
-                px[x, y] = rgb(INK) if near else (0, 0, 0, 0)
-    sheet.paste(scene, (24 * index, 0))
-sheet.save(out / "icons.png", optimize=True)
+
+
+def row(icons):
+    sheet = Image.new("RGBA", (24 * len(icons), 24))
+    for index, icon in enumerate(icons):
+        canvas(24, 24)
+        icon()
+        # #010101 cuts a hole. Everything else gets a dark outline, like the pet.
+        solid = {(x, y) for x in range(24) for y in range(24) if px[x, y][3] and px[x, y][:3] != (1, 1, 1)}
+        for x in range(24):
+            for y in range(24):
+                if (x, y) not in solid:
+                    near = any((x + dx, y + dy) in solid for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)))
+                    px[x, y] = rgb(INK) if near else (0, 0, 0, 0)
+        sheet.paste(scene, (24 * index, 0))
+    return sheet
+
+
+row(ICONS).save(out / "icons.png", optimize=True)
+
+
+# ---------------------------------------------------------------- The console's sidebar: its own row of icons
+def house():
+    for i in range(8):
+        rect(11 - i, 3 + i, 12 + i, 3 + i, RED)
+    rect(16, 3, 17, 7, ORANGE)
+    rect(5, 11, 18, 19, CREAM)
+    rect(10, 14, 13, 19, PLUM)
+    put(12, 17, GOLD)
+    rect(6, 13, 8, 15, BLUE)
+    rect(15, 13, 17, 15, BLUE)
+
+
+def gift():
+    rect(3, 8, 20, 11, ROSE)
+    rect(4, 12, 19, 20, RED)
+    rect(10, 8, 13, 20, GOLD)
+    for x in (6, 13):
+        rect(x, 4, x + 4, 7, GOLD)
+        rect(x + 1, 5, x + 3, 6, ORANGE)
+
+
+def card():
+    rect(2, 5, 21, 19, CREAM)
+    rect(2, 5, 21, 7, ORANGE)
+    disc(7.5, 11.5, 2, PEACH)
+    rect(5, 14, 10, 17, PLUM)
+    for y, end in ((10, 19), (13, 17), (16, 18)):
+        rect(13, y, end, y, PLUM)
+
+
+def gauge():
+    rect(3, 14, 6, 20, GREEN)
+    rect(8, 10, 11, 20, BLUE)
+    rect(13, 6, 16, 20, GOLD)
+    rect(18, 3, 21, 20, ROSE)
+
+
+CONSOLE = [house, crown, book, gauge, key, receipt, gift, card, wrench]
+row(CONSOLE).save(Path(__file__).parent.parent / "public/site/console-2/icons.png", optimize=True)

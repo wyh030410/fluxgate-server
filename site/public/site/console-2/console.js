@@ -1,5 +1,6 @@
-// Joins the console (sub2api, not changed) to the public site: always dark, ways back to the site, how to top up.
-// nginx adds this file to the console's pages. It reads no account data and sends nothing.
+// Joins the console (sub2api, not changed) to the public site: always dark, ways back to the site, how to top up,
+// and the share of the input that came from the cache. nginx adds this file to the console's pages. It sends
+// nothing: the figures are read from the answer the dashboard has just asked for itself.
 (() => {
   const CONTACT = 'wyh17808353591'
   const PUBLIC = location.hostname === 'fluxgate.tech'
@@ -21,6 +22,50 @@
     ['/docs.html', '接入文档', 'Docs', 'M5 3h11l3 3v15H5zM9 9h6M9 13h6M9 17h4'],
   ]
 
+  // ---- Cache hit rate, by the formula of the console's own chart: cache reads / all input.
+  let figures = null
+  const open = XMLHttpRequest.prototype.open
+  XMLHttpRequest.prototype.open = function (method, url, ...rest) {
+    if (/\/usage\/dashboard\/stats(\?|$)/.test(url)) this.addEventListener('load', () => {
+      try {
+        const answer = this.responseType === 'json' ? this.response : JSON.parse(this.responseText)
+        if (this.status !== 200 || !answer?.data) return
+        const part = (when) => {
+          const [fresh, written, read] = ['input_tokens', 'cache_creation_tokens', 'cache_read_tokens'].map((name) => Number(answer.data[`${when}_${name}`]) || 0)
+          return { read, all: fresh + written + read }
+        }
+        figures = { total: part('total'), today: part('today'), at: (figures?.at ?? 0) + 1 }
+        join()
+      } catch { /* the console shows its own error */ }
+    })
+    return open.call(this, method, url, ...rest)
+  }
+  const percent = ({ read, all }) => (all ? `${(Math.floor((read / all) * 1000) / 10).toFixed(1)}%` : '—')
+  const short = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(2)}B` : n >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}K` : String(n))
+
+  function cacheCard(language) {
+    const say = (chinese, english) => (language === 'zh' ? chinese : english)
+    const { total, today } = figures
+    const share = total.all ? total.read / total.all : 0
+    const bar = make('div', { className: 'fg-bar' }, ...Array.from({ length: 20 }, (_, i) => make('i', { className: i < Math.round(share * 20) ? 'on' : '' })))
+    bar.setAttribute('aria-hidden', 'true')
+    const fact = (label, value) => make('div', {}, make('dt', { textContent: label }), make('dd', { textContent: value }))
+    const card = make('section', { className: 'fg-cache' },
+      make('div', { className: 'fg-rate' },
+        make('h2', { textContent: say('缓存命中率', 'Cache hit rate') }),
+        make('strong', { textContent: percent(total) })),
+      make('div', { className: 'fg-detail' }, bar,
+        make('dl', {},
+          fact(say('今日命中率', 'Today'), percent(today)),
+          fact(say('累计从缓存读取', 'Read from cache'), `${short(total.read)} Token`),
+          fact(say('累计输入', 'All input'), `${short(total.all)} Token`)),
+        make('p', { textContent: total.all
+          ? say('命中缓存的输入按更低的缓存价计费，命中率越高越省钱。', 'Input read from the cache is billed at the lower cache price.')
+          : say('还没有用量。用 Claude Code 发出第一条消息后，这里会显示命中率。', 'No usage yet. The rate appears after your first message in Claude Code.') })))
+    card.dataset.state = language + figures.at
+    return card
+  }
+
   function openContact() {
     const copy = make('button', { type: 'button', textContent: zh() ? '复制' : 'Copy' })
     copy.onclick = () => navigator.clipboard.writeText(CONTACT).then(
@@ -40,7 +85,17 @@
   }
 
   function join() {
+    // The public address answers no administration request (nginx): those pages would only show errors.
+    if (PUBLIC && location.pathname.startsWith('/admin')) return void location.replace('/dashboard')
     const language = zh() ? 'zh' : 'en'
+    const sign = document.querySelector('.min-h-screen > .max-w-md > .card-glass')?.closest('.min-h-screen')
+    let back = document.querySelector('.fg-home')
+    if (sign && back?.dataset.state !== language) {
+      back?.remove()
+      back = make('a', { href: '/', className: 'fg-home', textContent: language === 'zh' ? '← 返回首页' : '← Back to home' })
+      back.dataset.state = language
+      sign.prepend(back)
+    }
     const sidebar = document.querySelector('aside.sidebar')
     if (sidebar) {
       const collapsed = !!sidebar.querySelector('.sidebar-header-collapsed')
@@ -58,11 +113,17 @@
         site.dataset.state = state
         sidebar.querySelector('.sidebar-header')?.after(site)
       }
-      // The public address answers no administration request (nginx), so its menu leads nowhere there.
       if (PUBLIC) {
         const first = sidebar.querySelector('.sidebar-nav > .sidebar-section')
         if (first?.querySelector('a[href^="/admin/"]')) first.hidden = true
       }
+    }
+    const main = document.querySelector('header.glass + main')
+    const card = document.querySelector('.fg-cache')
+    if (location.pathname !== '/dashboard') card?.remove()
+    else if (main && figures && card?.dataset.state !== language + figures.at) {
+      card?.remove()
+      main.prepend(cacheCard(language))
     }
     const menu = document.querySelector('header.glass button[aria-label][class*="rounded-xl"]')?.parentElement
     let top = document.querySelector('.fg-topup')
