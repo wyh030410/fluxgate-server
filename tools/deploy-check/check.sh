@@ -261,10 +261,14 @@ printf '%s\n' "$RB7" | grep -q '⑤ claude-opus-5-5 在 `/v1/messages` 上 1 次
 # fast mode (gateway 2026-12-23): no card may sell Opus fast at the standard price; check-models
 # asserts it on the database and admin-config.sh never sets the field
 grep -q 'fast_multiplier' "$ROOT/deploy/sub2api/ops/admin-config.sh" && bad "admin-config.sh must not set fast_multiplier (empty is the official 2x)"
+# switch-day fallback (security review of fd274b9): the override loop covers only listed models, so a model
+# taken off priced-models.txt does not fail check-models; check-models-test.sh M2 proves it and runs in CI
+grep -qF "jq -r 'keys[]' \"\$ovf\" | grep -Fx -f <(printf '%s\\n' \"\$want\")" "$CM" || bad "check-models.sh: the override loop must skip models not in priced-models.txt"
+grep -q 'check-models-test.sh' "$ROOT/.github/workflows/repo-checks.yml" || bad "repo-checks must run ops/test/check-models-test.sh"
 grep -q "fast_multiplier <> 2" "$CM" || bad "check-models.sh must fail on an Opus card whose fast_multiplier is not empty or 2"
 # CNY rate (owner 2026-12-23, coco item 150): 7, the site constant is the single source
 grep -q '人民币汇率 7.*`site/src/lib/price.ts` 的 `CNY_PER_USD = 7`' "$ROOT/deploy/sub2api/PLAN.md" || bad "PLAN section 19: the CNY rate decision (7, site/src/lib/price.ts) is missing"
-grep -q '第一方 Claude API 未开放，带 speed: "fast" 的请求会被上游拒绝' "$ROOT/deploy/sub2api/PLAN.md" || bad "PLAN section 11: the fast-mode limits are missing"
+grep -q 'Opus 5.6 的 fast mode 在我们使用的第一方 Claude API 上不提供，带 speed: "fast" 的请求会被上游拒绝' "$ROOT/deploy/sub2api/PLAN.md" || bad "PLAN section 11: the fast-mode limits are missing"
 grep -q '经 /v1/chat/completions 且带 reasoning_effort 的请求，0.2.31 走通用 thinking 分支' "$ROOT/deploy/sub2api/PLAN.md" && grep -q '30 天数据保留要求或零数据保留资格' "$ROOT/deploy/sub2api/PLAN.md" || bad "PLAN section 11: the known limits for the new models are missing"
 # step 1 split: the worker's admin-config.sh only uses the admin API with the owner's key file,
 # never accepts the commitment, never manages keys, never writes the database

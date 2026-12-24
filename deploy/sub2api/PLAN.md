@@ -179,7 +179,7 @@ S-old 残留清理清单（恢复副本只读核对的结果）。原则是能�
     - /v1/chat/completions 未指定输出上限时默认 8192 token，需要更长输出时客户端要显式指定。
     - Opus 5.6 要求上游组织满足 Anthropic 的 30 天数据保留要求或零数据保留资格，否则上游返回 400；切换当天实测，失败则该款不进白名单，其余照常上线。
     - Opus 5.5 支持 fast mode：在 /v1/messages 请求里加 "speed": "fast"，按官方 fast 价计费，输入 8、输出 40 美元/百万（缓存金额同样加倍），乘 0.3 后实收 2.4 / 12，人民币 16.8 / 84；上游回报按标准速度处理时按标准价。/v1/chat/completions 不传 speed，总是标准速度和标准价。
-    - Opus 5.6 的 fast mode 目前只在 Google Cloud 平台提供，第一方 Claude API 未开放，带 speed: "fast" 的请求会被上游拒绝。其余 9 款没有 fast 档。
+    - Opus 5.6 的 fast mode 在我们使用的第一方 Claude API 上不提供，带 speed: "fast" 的请求会被上游拒绝。其余 9 款没有 fast 档。
     - 所以任何 Opus 价卡都不能把 `fast_multiplier` 设成 1；留空即官方的 2 倍。`ops/check-models.sh` 检查分组和渠道里每张 Opus 价卡的 `fast_multiplier` 是空或 2。
   - 切换当天任一个新模型在真实上游账号上失败，按 RUNBOOK §7 去掉它，其余模型照常上线（coco 决定，§19）。
   - 不上架：Mythos 5.2、Opus 5、Sonnet 5.5、Sonnet 4.6。N-old 恢复副本里这 4 个和 Sonnet 5 都没有任何成功计费记录（12-09 至 12-21 共 485 次计费，全部来自 Haiku 4.5、Haiku 5.5、Opus 5.5、Opus 4.6）。以后要上架，由业主在后台按完整模型名建分组 token 价卡，核对实际扣费后再加入白名单。

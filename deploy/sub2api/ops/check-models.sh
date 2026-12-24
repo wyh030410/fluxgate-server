@@ -20,7 +20,8 @@
 #      fallback none, so it never goes direct (PLAN section 8). Address and credentials are not read.
 #   9. the price override (PLAN section 11): pricing/claude-flat-prices.json in the stack directory
 #      and the copy the app reads (PRICING_OVERRIDE_FILE) both have the sha256 pinned here; for each
-#      model in it (claude-opus-5-6, claude-sonnet-5-6, claude-sonnet-5) the plaza's official price and
+#      model in it (claude-opus-5-6, claude-sonnet-5-6, claude-sonnet-5) that is on the list (one taken
+#      off on switch day is skipped; its key stays in the pinned file) the plaza's official price and
 #      price are exactly the file's five flat prices, with no intervals (the sale price is that times
 #      the group rate checked in 5).
 #  10. fast mode (gateway 2026-12-23): no Opus price card, in the sold group or in an active channel,
@@ -79,7 +80,9 @@ ovin=/etc/sub2api/pricing/claude-flat-prices.json
 [ "$("${DC[@]}" exec -T sub2api env 2>/dev/null | sed -n 's/^PRICING_OVERRIDE_FILE=//p' | tr -d '\r')" = "$ovin" ] && ok "price override: the app is started with PRICING_OVERRIDE_FILE=$ovin" || no "price override: the app does not have PRICING_OVERRIDE_FILE=$ovin (recreate it from compose.yml)"
 [ "$("${DC[@]}" exec -T sub2api sha256sum "$ovin" 2>/dev/null | cut -d' ' -f1)" = "$FLAT_SHA" ] && ok "price override: the app's copy has the pinned sha256" || no "price override: the app's copy of $ovin is missing or differs from the pinned sha256"
 if [ -f "$ovf" ]; then
-  for m in $(jq -r 'keys[]' "$ovf"); do
+  # only models on the list: a model taken off on switch day (RUNBOOK section 7) keeps its key in the
+  # pinned file, which only sets a price and opens no route (security review of fd274b9)
+  for m in $(jq -r 'keys[]' "$ovf" | grep -Fx -f <(printf '%s\n' "$want")); do
     want5=$(jq -c --arg m "$m" '.[$m] | [.input_cost_per_token, .output_cost_per_token, .cache_read_input_token_cost, .cache_creation_input_token_cost, .cache_creation_input_token_cost_above_1hr]' "$ovf")
     got=$(printf '%s' "$g" | jq -c --arg m "$m" '[.models[] | select(.name == $m)] | if length == 1 then .[0] | {o: (.official_pricing // {} | [.input_price, .output_price, .cache_read_price, .cache_write_price, .cache_write_1h_price]),
       p: (.pricing // {} | [.input_price, .output_price, .cache_read_price, .cache_write_price, .cache_write_1h_price]), i: ((.pricing.intervals // []) | length)} else null end')

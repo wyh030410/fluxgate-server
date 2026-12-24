@@ -63,11 +63,12 @@ jobs:
         run: sh tools/deploy-check/check.sh
       # Rollback guard (QA cf1f2ce): 6 stub cases, and the admin-change SQL on a
       # throwaway postgres:17-alpine through the runner's docker.
-      - name: Rollback guard, upgrade, admin-config and proxy-copy tests
+      - name: Rollback guard, upgrade, admin-config, check-models and proxy-copy tests
         run: |
           bash deploy/sub2api/ops/test/rollback-guard-test.sh
           bash deploy/sub2api/ops/test/upgrade-test.sh
           bash deploy/sub2api/ops/test/admin-config-test.sh
+          bash deploy/sub2api/ops/test/check-models-test.sh
           bash deploy/sub2api/ops/test/sold-proxy-copy-test.sh
 
   actionlint:

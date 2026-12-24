@@ -51,7 +51,7 @@
 
 上架 11 个模型（2026-12-23 你加上了 Opus 5.6 和 Sonnet 5.6），都按官方美元价 × 0.3。切换当天如果 Opus 5.6 或 Sonnet 5.6 在真实上游账号上用不了，我们先不上架它，其余模型照常上线，coco 会告诉你。
 
-fast 模式：Opus 5.5 的请求带 `"speed": "fast"` 时按官方 fast 价（标准价的 2 倍，缓存同样加倍）× 0.3 计费；Opus 5.6 的 fast 目前只在 Google Cloud 提供，我们这里用不了；其余 9 款没有 fast 档。
+fast 模式：Opus 5.5 的请求带 `"speed": "fast"` 时按官方 fast 价（标准价的 2 倍，缓存同样加倍）× 0.3 计费；Opus 5.6 的 fast 在我们使用的第一方 Claude API 上不提供，请求会被上游拒绝；其余 9 款没有 fast 档。
 
 官方价格变了怎么办：Sonnet 5、Opus 5.6、Sonnet 5.6 和 Sonnet 4.5 用的是固定价卡（前三个是分组里的同名价卡，Sonnet 4.5 是渠道里的区间价卡），官方调价后要手动改这几张价卡（前三个还要同时改仓库里的官方价文件 `pricing/claude-flat-prices.json`，我们来提交）；其他 7 个模型自动跟随官方价。
 
