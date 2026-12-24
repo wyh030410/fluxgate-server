@@ -306,9 +306,15 @@ done
 og_acc=$(awk '/^用时：/{p=1} /^## B\./{p=0} p' "$ROOT/deploy/sub2api/OWNER-GUIDE.md")
 rb_acc=$(awk '/^   用时：/{p=1} /^5\. \*\*失败时\*\*/{p=0} p' "$ROOT/deploy/sub2api/RUNBOOK.md" | sed 's/^   //')
 [ -n "$og_acc" ] && [ "$og_acc" = "$rb_acc" ] || bad "OWNER-GUIDE C and RUNBOOK section 10 step 4 (1.7 acceptance) must be identical"
-grep -q '目前不提供客户端下载' "$ROOT/deploy/sub2api/NOTICE-AND-REFUNDS.md" || bad "NOTICE-AND-REFUNDS: the notice draft must say 目前不提供客户端下载"
+NR="$ROOT/deploy/sub2api/NOTICE-AND-REFUNDS.md"
+grep -q '旧版 Fluxgate 桌面客户端也将停止使用，新版客户端上线后可在官网下载。' "$NR" || bad "NOTICE-AND-REFUNDS: the notice draft must say 新版客户端上线后可在官网下载 (owner 2026-12-23)"
+grep -q '目前不提供客户端下载' "$NR" && bad "NOTICE-AND-REFUNDS: 目前不提供客户端下载 was replaced on 2026-12-23"
+grep -q '我们将于美东时间 2026 年 12 月 24 日切换到新的 API 网关' "$NR" && grep -q '请在美东时间 2027 年 1 月 14 日前登录新账号' "$NR" || bad "NOTICE-AND-REFUNDS: T and D must be filled in (2026-12-24 and 2027-01-14, US Eastern)"
+grep -q '【T\|【D\|T 减 7 天\|T 减 24 小时' "$NR" && bad "NOTICE-AND-REFUNDS: no T/D placeholder or old schedule row (the owner shortened it to the evening before)"
+grep -q '切换前一晚' "$NR" || bad "NOTICE-AND-REFUNDS: the notice goes out the evening before the switch"
 grep -q '除我们为本次申请发给您的核验码外，请勿发送密码、API key 或任何网站发来的验证码。' "$ROOT/deploy/sub2api/NOTICE-AND-REFUNDS.md" || bad "NOTICE-AND-REFUNDS: the do-not-send sentence must stay (security item 4)"
-grep -Eq '不再提供|新版客户端|下载新版' "$ROOT/deploy/sub2api/NOTICE-AND-REFUNDS.md" && bad "NOTICE-AND-REFUNDS: no text about a new client or downloading it"
+# the only new-client text allowed is 新版客户端上线后可在官网下载 (owner 2026-12-23); no promise or link beyond it
+sed 's/新版客户端上线后可在官网下载//g' "$NR" | grep -Eq '不再提供|新版客户端|下载新版' && bad "NOTICE-AND-REFUNDS: no other text about a new client or downloading it"
 for row in '不提供任何安装包，旧版本也不提供' '全站爬一遍' '新站没有客户端下载入口'; do
   grep -q "$row" "$ROOT/deploy/sub2api/RUNBOOK.md" || bad "RUNBOOK 9.5: '$row' missing"
 done
