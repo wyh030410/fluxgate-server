@@ -1,2 +1,4 @@
 # Served byte-for-byte; the nginx CSP pins a hash of its inline style (web, 2026-12-22).
 deploy/sub2api-cutover/compat/*.html -text
+# Pinned by sha256 in ops/check-models.sh; must stay byte-for-byte (gateway, 2026-12-23).
+deploy/sub2api/pricing/*.json -text

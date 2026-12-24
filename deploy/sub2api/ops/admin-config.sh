@@ -127,15 +127,16 @@ echo "overload cooldown: $(cat "$work/oc.before") -> enabled, 1 minute"
 jq -e '.enabled == true and .cooldown_minutes == 1' "$work/oc.before" > /dev/null || write PUT /api/v1/admin/settings/overload-cooldown "$work/oc.put" "overload cooldown"
 
 # 4. the sold group (row 6): rate from ops/owner-decisions.env, empty description, the Sonnet 5,
-# Opus 5.6 and Sonnet 5.6 cards (PLAN section 11; the last two wait for gateway's values)
+# Opus 5.6 and Sonnet 5.6 cards (PLAN section 11; gateway's official prices, USD per token; the same
+# values are in pricing/claude-flat-prices.json, which sets the official price and the flat long context)
 gfields=$(jq -nc --argjson r "$rate" '{description: "", platform: "anthropic", rate_multiplier: $r, claude_code_only: false,
   subscription_type: "standard", long_context_pricing_enabled: true,
   model_pricing: [{platform: "anthropic", models: ["claude-sonnet-5"], billing_mode: "token",
     input_price: 0.000002, output_price: 0.00001, cache_read_price: 0.0000002, cache_write_price: 0.0000025, cache_write_1h_price: 0.000004},
-   {platform: "anthropic", models: ["PENDING_GATEWAY_OPUS_5_6_ID"], billing_mode: "token",
-    input_price: "PENDING_GATEWAY_PRICE", output_price: "PENDING_GATEWAY_PRICE", cache_read_price: "PENDING_GATEWAY_PRICE", cache_write_price: "PENDING_GATEWAY_PRICE", cache_write_1h_price: "PENDING_GATEWAY_PRICE"},
-   {platform: "anthropic", models: ["PENDING_GATEWAY_SONNET_5_6_ID"], billing_mode: "token",
-    input_price: "PENDING_GATEWAY_PRICE", output_price: "PENDING_GATEWAY_PRICE", cache_read_price: "PENDING_GATEWAY_PRICE", cache_write_price: "PENDING_GATEWAY_PRICE", cache_write_1h_price: "PENDING_GATEWAY_PRICE"}]}' |
+   {platform: "anthropic", models: ["claude-opus-5-6"], billing_mode: "token",
+    input_price: 0.000004, output_price: 0.00002, cache_read_price: 0.0000002, cache_write_price: 0.000005, cache_write_1h_price: 0.000008},
+   {platform: "anthropic", models: ["claude-sonnet-5-6"], billing_mode: "token",
+    input_price: 0.000002, output_price: 0.00001, cache_read_price: 0.0000001, cache_write_price: 0.0000025, cache_write_1h_price: 0.000004}]}' |
   # a card whose model is not in priced-models.txt is left out: taking a model off the list on switch
   # day (RUNBOOK section 7, real upstream row) also takes its card off the group
   jq -c --argjson m "$models" '.model_pricing |= map(select(all(.models[]; . as $x | $m | has($x))))')

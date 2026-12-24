@@ -246,6 +246,24 @@ grep -q '11 个模型各 1 次流式、1 次非流式 `/v1/messages`，共 22 �
 grep -q 'Opus 5.6 或 Sonnet 5.6 失败\*\*（coco 决定，2026-12-23）：这个模型留在白名单外，其余模型照常上线，不阻塞切换' "$RBF" || bad "RUNBOOK section 7: coco's rule for a failing Opus 5.6 or Sonnet 5.6 is missing"
 grep -q '只做这 22 次' "$ROOT/deploy/sub2api/PLAN.md" || bad "PLAN section 11: the blocking check is 22 calls"
 grep -Eq '18 次|9 个模型的白名单|列出 9 个模型' "$ROOT/deploy/sub2api/PLAN.md" "$RBF" "$ROOT/deploy/sub2api/OWNER-GUIDE.md" && bad "PLAN, RUNBOOK or OWNER-GUIDE still names 9 models or 18 calls"
+# price override (gateway 2026-12-23): gateway's file byte for byte, pinned in check-models.sh,
+# mounted read only and named by PRICING_OVERRIDE_FILE; exactly the three flat-priced models
+PF="$ROOT/deploy/sub2api/pricing/claude-flat-prices.json"
+pfsha=$(sha256sum "$PF" | cut -d' ' -f1)
+grep -qx "FLAT_SHA=$pfsha" "$CM" || bad "check-models.sh: FLAT_SHA must be the sha256 of pricing/claude-flat-prices.json ($pfsha)"
+[ "$(jq -c 'keys' "$PF")" = '["claude-opus-5-6","claude-sonnet-5","claude-sonnet-5-6"]' ] || bad "pricing/claude-flat-prices.json: exactly claude-opus-5-6, claude-sonnet-5, claude-sonnet-5-6"
+jq -e 'all(.[]; .long_context_input_cost_multiplier == 1 and .long_context_output_cost_multiplier == 1 and ([.input_cost_per_token, .output_cost_per_token, .cache_read_input_token_cost, .cache_creation_input_token_cost, .cache_creation_input_token_cost_above_1hr] | all(. > 0)))' "$PF" > /dev/null || bad "pricing/claude-flat-prices.json: flat long context and no zero or missing price"
+[ "$(appenv PRICING_OVERRIDE_FILE)" = /etc/sub2api/pricing/claude-flat-prices.json ] || bad "fresh compose: PRICING_OVERRIDE_FILE must be /etc/sub2api/pricing/claude-flat-prices.json"
+printf '%s\n' "$nsr" | grep -A4 'source: .*/deploy/sub2api/pricing$' | grep -q 'target: /etc/sub2api/pricing' && printf '%s\n' "$nsr" | grep -A4 'source: .*/deploy/sub2api/pricing$' | grep -q 'read_only: true' || bad "fresh compose: pricing/ must be mounted read only at /etc/sub2api/pricing"
+RB7=$(awk '/^## 7\./{p=1; next} /^## 8\./{p=0} p' "$RBF")
+printf '%s\n' "$RB7" | grep -q '④ claude-opus-5-6 和 claude-sonnet-5-6 在 `/v1/chat/completions` 上各 1 次带 `reasoning_effort` 的请求（只观察）' || bad "RUNBOOK section 7: the reasoning_effort observation for the two new models is missing"
+printf '%s\n' "$RB7" | grep -q '⑤ claude-opus-5-5 在 `/v1/messages` 上 1 次带 `"speed": "fast"` 的请求（只观察，coco 定）' || bad "RUNBOOK section 7: the Opus 5.5 fast observation is missing"
+# fast mode (gateway 2026-12-23): no card may sell Opus fast at the standard price; check-models
+# asserts it on the database and admin-config.sh never sets the field
+grep -q 'fast_multiplier' "$ROOT/deploy/sub2api/ops/admin-config.sh" && bad "admin-config.sh must not set fast_multiplier (empty is the official 2x)"
+grep -q "fast_multiplier <> 2" "$CM" || bad "check-models.sh must fail on an Opus card whose fast_multiplier is not empty or 2"
+grep -q '第一方 Claude API 未开放，带 speed: "fast" 的请求会被上游拒绝' "$ROOT/deploy/sub2api/PLAN.md" || bad "PLAN section 11: the fast-mode limits are missing"
+grep -q '经 /v1/chat/completions 且带 reasoning_effort 的请求，0.2.31 走通用 thinking 分支' "$ROOT/deploy/sub2api/PLAN.md" && grep -q '30 天数据保留要求或零数据保留资格' "$ROOT/deploy/sub2api/PLAN.md" || bad "PLAN section 11: the known limits for the new models are missing"
 # step 1 split: the worker's admin-config.sh only uses the admin API with the owner's key file,
 # never accepts the commitment, never manages keys, never writes the database
 AC="$ROOT/deploy/sub2api/ops/admin-config.sh"

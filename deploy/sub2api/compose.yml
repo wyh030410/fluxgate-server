@@ -1,6 +1,6 @@
 # Fluxgate sub2api: one stack (sub2api + postgres + redis). See PLAN.md and RUNBOOK.md.
 #
-# Host install: /opt/fluxgate-sub2api/{compose.yml,.env (root:root 0600),initdb/,ops/}
+# Host install: /opt/fluxgate-sub2api/{compose.yml,.env (root:root 0600),initdb/,ops/,pricing/}
 # Fixed on purpose:
 #   - the only published port is 127.0.0.1:18090; host nginx proxies to it
 #   - postgres and redis publish no port and live on the stack's own network
@@ -28,8 +28,13 @@ services:
       - "127.0.0.1:18090:8080"
     volumes:
       - app-data:/app/data
+      # Flat official prices for claude-opus-5-6, claude-sonnet-5-6 and claude-sonnet-5, which 0.2.31's
+      # bundled catalog lacks (PLAN section 11; gateway's file, sha256 pinned in ops/check-models.sh).
+      # Only this directory is mounted, read only. Content changes reload within about 10 minutes.
+      - ./pricing:/etc/sub2api/pricing:ro
     environment:
       - AUTO_SETUP=true
+      - PRICING_OVERRIDE_FILE=/etc/sub2api/pricing/claude-flat-prices.json
       - SERVER_HOST=0.0.0.0
       - SERVER_PORT=8080
       - SERVER_MODE=release

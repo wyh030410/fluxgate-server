@@ -18,6 +18,14 @@
 #      and no legacy admin_api_key is set (RUNBOOK section 1, step 1);
 #   8. every active upstream account uses the proxy entry s-old-socks5, which is active with
 #      fallback none, so it never goes direct (PLAN section 8). Address and credentials are not read.
+#   9. the price override (PLAN section 11): pricing/claude-flat-prices.json in the stack directory
+#      and the copy the app reads (PRICING_OVERRIDE_FILE) both have the sha256 pinned here; for each
+#      model in it (claude-opus-5-6, claude-sonnet-5-6, claude-sonnet-5) the plaza's official price and
+#      price are exactly the file's five flat prices, with no intervals (the sale price is that times
+#      the group rate checked in 5).
+#  10. fast mode (gateway 2026-12-23): no Opus price card, in the sold group or in an active channel,
+#      sets fast_multiplier to anything but empty or 2 (empty means the official 2x; 1 would sell
+#      Opus 5.5 fast at the standard price).
 # Exit 1 on any mismatch. Prints model names and counts only.
 set -uo pipefail
 source "$(dirname "$0")/lib.sh"
@@ -63,6 +71,31 @@ other=$(printf '%s' "$plaza" | jq -r --arg g "$group" '.data.groups[] | select(.
 [ -z "$other" ] && ok "no other group in the plaza offers a model outside the list" || no "other groups offer: $other"
 desc=$(printf '%s' "$g" | jq -r '.description // ""')
 [ -z "$desc" ] && ok "group $group: description empty" || no "group $group: description is not empty (${#desc} characters)"
+# 9. price override: gateway's file, byte for byte, read by the app; flat official prices in the plaza
+FLAT_SHA=350ceb43de9d0f58a9ba2d9913044b8e41fdb9ccc8925b2deec4072eadee9b17
+ovf="$stack/pricing/claude-flat-prices.json"
+ovin=/etc/sub2api/pricing/claude-flat-prices.json
+[ "$(sha256sum "$ovf" 2>/dev/null | cut -d' ' -f1)" = "$FLAT_SHA" ] && ok "price override: $ovf has the pinned sha256" || no "price override: $ovf is missing or differs from the pinned sha256"
+[ "$("${DC[@]}" exec -T sub2api env 2>/dev/null | sed -n 's/^PRICING_OVERRIDE_FILE=//p' | tr -d '\r')" = "$ovin" ] && ok "price override: the app is started with PRICING_OVERRIDE_FILE=$ovin" || no "price override: the app does not have PRICING_OVERRIDE_FILE=$ovin (recreate it from compose.yml)"
+[ "$("${DC[@]}" exec -T sub2api sha256sum "$ovin" 2>/dev/null | cut -d' ' -f1)" = "$FLAT_SHA" ] && ok "price override: the app's copy has the pinned sha256" || no "price override: the app's copy of $ovin is missing or differs from the pinned sha256"
+if [ -f "$ovf" ]; then
+  for m in $(jq -r 'keys[]' "$ovf"); do
+    want5=$(jq -c --arg m "$m" '.[$m] | [.input_cost_per_token, .output_cost_per_token, .cache_read_input_token_cost, .cache_creation_input_token_cost, .cache_creation_input_token_cost_above_1hr]' "$ovf")
+    got=$(printf '%s' "$g" | jq -c --arg m "$m" '[.models[] | select(.name == $m)] | if length == 1 then .[0] | {o: (.official_pricing // {} | [.input_price, .output_price, .cache_read_price, .cache_write_price, .cache_write_1h_price]),
+      p: (.pricing // {} | [.input_price, .output_price, .cache_read_price, .cache_write_price, .cache_write_1h_price]), i: ((.pricing.intervals // []) | length)} else null end')
+    if [ "$got" = null ]; then no "plaza group $group: $m not listed exactly once"
+    elif printf '%s' "$got" | jq -e --argjson w "$want5" '.o == $w and .p == $w and .i == 0' > /dev/null; then ok "plaza group $group: $m official price and price are the flat prices, no intervals"
+    else no "plaza group $group: $m differs from the override file: $got, want $want5 and no intervals"; fi
+  done
+fi
+# 10. fast mode: every Opus card leaves fast_multiplier empty or 2
+fastg=$(q "select count(*) from groups g, jsonb_array_elements(case when jsonb_typeof(g.model_pricing) = 'array' then g.model_pricing else '[]'::jsonb end) c
+           where g.deleted_at is null and g.name = '$group' and c->'models' @? '\$[*] ? (@ like_regex \"^claude-opus\")'
+             and jsonb_typeof(c->'fast_multiplier') = 'number' and (c->>'fast_multiplier')::numeric <> 2") || fastg=err
+fastc=$(q "select count(*) from channel_model_pricing p join channels ch on ch.id = p.channel_id
+           where ch.status = 'active' and p.models @? '\$[*] ? (@ like_regex \"^claude-opus\")'
+             and p.fast_multiplier is not null and p.fast_multiplier <> 2") || fastc=err
+[ "$fastg" = 0 ] && [ "$fastc" = 0 ] && ok "fast mode: no Opus price card sets fast_multiplier other than empty or 2" || no "fast mode: Opus price cards with fast_multiplier not empty or 2: group $fastg, channels $fastc"
 # 5. multiplier: owner-decisions.env, compared numerically with the group row
 rate=$(sed -n 's/^GROUP_RATE_MULTIPLIER=//p' "$here/owner-decisions.env" | tr -d '[:space:]')
 if ! printf '%s' "$rate" | grep -Eqx '[0-9]+(\.[0-9]+)?' || ! awk -v r="$rate" 'BEGIN { exit !(r + 0 > 0) }'; then

@@ -165,10 +165,23 @@ S-old 残留清理清单（恢复副本只读核对的结果）。原则是能�
   - 只有在基础价就是官方价、折扣用分组倍率、没有覆盖、也没有用户专属倍率时，"官方价与实收"两列才有原生意义。
 - 上线范围（coco 决定，2026-12-22；业主 2026-12-23 加上 Opus 5.6 和 Sonnet 5.6，§19）：上架 **11 个模型**，都按官方美元基础价，分组倍率 0.3：
   - 8 个有官方价的模型用 0.2.31 自带的官方价（含官方长上下文档位）：claude-opus-4-8、claude-opus-5-5、claude-sonnet-4-5-20250929、claude-opus-4-5-20251101、claude-opus-4-6、claude-opus-4-7、claude-haiku-4-5-20251001、claude-haiku-5-5。
-  - claude-sonnet-5 用分组同名 token 价卡，按供应商公布价：输入 2、输出 10、缓存读 0.2、5 分钟写 2.5、1 小时写 4（美元/百万 token）。来源 https://platform.claude.com/docs/en/models/sonnet-5/overview（网关 `pricing-and-groups.json`）。
+  - claude-sonnet-5 用分组同名 token 价卡（另由下面的官方价文件给官方平价），按供应商公布价：输入 2、输出 10、缓存读 0.2、5 分钟写 2.5、1 小时写 4（美元/百万 token）。来源 https://platform.claude.com/docs/en/models/sonnet-5/overview（网关 `pricing-and-groups.json`）。
   - claude-sonnet-4-5-20250929 另加渠道区间价卡（做法一，coco 定；网关按 0.2.31 源码确认形式）：(0, 200000] 为 3 / 15 / 0.3 / 3.75 / 6，(200000, 不限] 为 6 / 22.5 / 0.6 / 7.5 / 12（输入、输出、缓存读、5 分钟写、1 小时写，美元/百万 token），基础字段同第一档。原因：0.2.31 对 Sonnet 4.5 不自动套用长档，隔离核对时超过 200k 的请求按短档计费。
   - **Sonnet 4.5 超过 200k 不开放**（coco 定）：保持 sub2api 默认 Beta 策略，对 Sonnet 4.x 剥掉 context-1m，不加放行规则。区间价卡只作保险。
-  - Opus 5.6 和 Sonnet 5.6（业主 2026-12-23 决定，coco 转达）：和其余模型同一规则，官方美元价 × 分组倍率 0.3。准确的模型 ID、官方价和价卡形式**只用 gateway 确认的值**，不取自仓库、网页或 sub2api 源码；在 gateway 给出之前，`ops/priced-models.txt` 和 `ops/admin-config.sh` 里是占位 `PENDING_GATEWAY_...`，这时 `admin-config.sh` 在发出任何请求前就停，deploy-check 失败。占位按分组 token 价卡写（和 Sonnet 5 一样），gateway 确认的形式不同就照改。切换当天任一个在真实上游账号上失败，按 RUNBOOK §7 去掉它，其余模型照常上线（coco 决定，§19）。
+  - claude-opus-5-6 和 claude-sonnet-5-6（业主 2026-12-23 决定，coco 转达；ID、价格和形式都按 gateway 给的值，来源是 Anthropic 的模型页，见 gateway `sub2api-initial-config/NEW-MODELS-5-6.md`；这两款没有带日期的快照 ID）：和 Sonnet 5 一样用分组同名 token 价卡，官方价（美元/百万 token，输入、输出、缓存读、5 分钟写、1 小时写）：
+    - claude-opus-5-6：4、20、0.2、5、8；按 0.3 实收 1.2、6、0.06、1.5、2.4。
+    - claude-sonnet-5-6：2、10、0.1、2.5、4；按 0.3 实收 0.6、3、0.03、0.75、1.2。Sonnet 5.6 的缓存读是 0.1（两款都是输入的 0.05 倍），不是 0.2。
+    - 两款都没有长上下文档位，整个 100 万窗口同一个价；旧站没有这两款的价格，无法对照。
+  - 官方价文件 `pricing/claude-flat-prices.json`（gateway 的文件，原样放进仓库，sha256 由 `ops/check-models.sh` 核对）：0.2.31 自带的价目里没有 claude-opus-5-6、claude-sonnet-5-6 和 claude-sonnet-5，文件给这三款设官方平价、长上下文倍数为 1。没有它时，Sonnet 5 超过 200k 的请求可能经 Sonnet 4 的兜底按 2 倍 / 1.5 倍计费，广场的官方价也会显示成 3 / 15。其他 8 个模型不受影响。compose 把 `pricing/` 只读挂到 `/etc/sub2api/pricing`，用 `PRICING_OVERRIDE_FILE` 指向这个文件；第一次设置要重建应用容器，以后同一路径的内容改动约 10 分钟内重新加载（日志 `Custom pricing files changed, reloaded`）；JSON 无效时保留旧数据，文件不在时这一层被清空。生产上它随第 0 步的部署一起到位。
+  - 渠道 `fluxgate-anthropic-standard` 和每个服务这个分组的上游账号的模型映射里，两款都是映射到自己（`admin-config.sh` 按 `ops/priced-models.txt` 写）；分组的模型白名单（`model_allowlist`）是关闭的，不用加；Beta 策略保持默认，白名单外的模型照旧返回 404。
+  - 已知限制（coco 接受，都不阻塞上线；gateway 2026-12-23）：
+    - Opus 5.6 和 Sonnet 5.6 经 /v1/chat/completions 且带 reasoning_effort 的请求，0.2.31 走通用 thinking 分支；如果上游不接受手动 thinking 预算，这类请求会失败。普通对话和原生 /v1/messages 不受影响。
+    - /v1/chat/completions 未指定输出上限时默认 8192 token，需要更长输出时客户端要显式指定。
+    - Opus 5.6 要求上游组织满足 Anthropic 的 30 天数据保留要求或零数据保留资格，否则上游返回 400；切换当天实测，失败则该款不进白名单，其余照常上线。
+    - Opus 5.5 支持 fast mode：在 /v1/messages 请求里加 "speed": "fast"，按官方 fast 价计费，输入 8、输出 40 美元/百万（缓存金额同样加倍），乘 0.3 后实收 2.4 / 12；上游回报按标准速度处理时按标准价。/v1/chat/completions 不传 speed，总是标准速度和标准价。
+    - Opus 5.6 的 fast mode 目前只在 Google Cloud 平台提供，第一方 Claude API 未开放，带 speed: "fast" 的请求会被上游拒绝。其余 9 款没有 fast 档。
+    - 所以任何 Opus 价卡都不能把 `fast_multiplier` 设成 1；留空即官方的 2 倍。`ops/check-models.sh` 检查分组和渠道里每张 Opus 价卡的 `fast_multiplier` 是空或 2。
+  - 切换当天任一个新模型在真实上游账号上失败，按 RUNBOOK §7 去掉它，其余模型照常上线（coco 决定，§19）。
   - 不上架：Mythos 5.2、Opus 5、Sonnet 5.5、Sonnet 4.6。N-old 恢复副本里这 4 个和 Sonnet 5 都没有任何成功计费记录（12-09 至 12-21 共 485 次计费，全部来自 Haiku 4.5、Haiku 5.5、Opus 5.5、Opus 4.6）。以后要上架，由业主在后台按完整模型名建分组 token 价卡，核对实际扣费后再加入白名单。
   - 绝不使用零价或空价卡，不导入 new-api 的兜底价。
   - 白名单在上游账号的 `model_mapping` 里（11 个），渠道列出同样的 11 个；不在白名单的模型返回 404。**启动条件（gateway）**：每个启用的渠道和上游账号的白名单只能是这 11 个定了价的模型，因为没定价的模型能通过资格检查且没有额度限制。切换前用 `ops/check-models.sh` 检查（RUNBOOK §7），和“每个启用的模型都有价格”同一行。隔离栈已核对（9 个模型时，2026-12-22）：账号 1 和渠道 1 都正好是当时的 9 个，广场里 9 个都有价格、没有别的模型；加上两个新模型后按 RUNBOOK §9 再核对一次。渠道的 `restrict_models` 保持关闭：打开后只允许渠道价卡里列出的模型，而渠道价卡只有 Sonnet 4.5 一张，其余 10 个会被拒绝。
@@ -195,6 +208,7 @@ S-old 残留清理清单（恢复副本只读核对的结果）。原则是能�
   - 时机：生产新栈配置完、管理员设置完成之后，DNS/nginx 切流量之前。
   - 账号：专用测试用户，放在 `fluxgate-anthropic`，用小额余额作为花费上限。key 在切换当天创建，只通过 0600 的 qa-access 文件交给 QA。
   - 内容：QA 对 11 个模型各做 1 次流式和 1 次非流式调用，只做这 22 次。每次记录状态码、响应里的 model、usage 记录，并核对 `total_cost`、`actual_cost` 与官方价。
+  - 另对 claude-opus-5-6 和 claude-sonnet-5-6 各发 1 次带 reasoning_effort 的 `/v1/chat/completions`，再用 claude-opus-5-5 发 1 次带 `"speed": "fast"` 的 `/v1/messages`（记录 `usage.speed`、`total_cost`、`actual_cost`，预期是同样 token 标准价的 2 倍）；这 3 次只记录结果（已知限制，不阻塞，coco 定）。
   - 另发 1 次 Sonnet 4.5 超过 200k 的请求，记录真实上游是接受还是拒绝。按 coco 的决定，**预期被上游拒绝，这不算失败**；如果被接受，核对是否按区间卡长档计费，并报告。
   - 22 次全部通过后才切流量。例外（coco 决定，2026-12-23）：Opus 5.6 或 Sonnet 5.6 在真实上游账号上失败时，只把这个模型从白名单去掉，其余模型照常上线，不阻塞切换；报告 coco，由 coco 告诉业主（RUNBOOK §7）。用完把 key **停用**（不删除）。
 
@@ -209,7 +223,7 @@ S-old 残留清理清单（恢复副本只读核对的结果）。原则是能�
    - 每把 key 的并发：上游没有单 key 的并发上限，只有用户可以自己设的 USD 额度和 5h/1d/7d 限额（默认 0，即不限），所以并发由每个用户的上限约束。
    - 隔离测试（mock 上游返回固定 usage，小余额、并发请求加一个流式请求）在管理员解锁后运行，用来记录实际的透支幅度。
    - **已知风险：每个用户最多透支多少**（gateway `sub2api-initial-config/MAX-OVERDRAFT.md`）。下面是按一批估算，不是硬上限，并发 3。**金额先按倍率 1 算，作为上限示例**；括号里是按上线倍率 0.3 算的精确值：
-     - 最坏的模型是 claude-opus-4-6、4-7、4-8（100 万输入、12.8 万输出，5 / 25 美元每百万 token）。单个最坏请求：普通输入 $8.20（$2.46），输入全是 1 小时缓存写时 $13.20（$3.96）。一批 3 个：$24.60（$7.38），最坏 $39.60（$11.88）。Opus 5.6 和 Sonnet 5.6 不在这个估算里：gateway 给出官方价和上下文上限后，如果比这里的最坏模型更贵，就按它们重算这一段。
+     - 最坏的模型是 claude-opus-4-6、4-7、4-8（100 万输入、12.8 万输出，5 / 25 美元每百万 token）。单个最坏请求：普通输入 $8.20（$2.46），输入全是 1 小时缓存写时 $13.20（$3.96）。一批 3 个：$24.60（$7.38），最坏 $39.60（$11.88）。Opus 5.6（4 / 20）和 Sonnet 5.6（2 / 10）的上下文和输出上限与此相同（100 万、12.8 万，见官方价文件），单价更低，所以不改变这个最坏值。
      - 普通的 Claude Code 调用约 $0.03–0.07（$0.009–0.021），一批 3 个约 $0.08–0.21（$0.024–0.063）。
      - 为什么不是上限：结算是异步的，可能放进不止一批；鉴权快照最多滞后 300 秒；第一个在途请求不检查；没定价的模型、Redis 故障和 simple 模式都是放行；用户专属并发会改变批的大小；以上数字随分组倍率线性变化（业主以后在后台改倍率，实际金额按比例跟着变）。
      - QA 实测（隔离栈，余额从 $0.01 开始，并发 3，默认预留）：两次分别到 -$3.268 和 -$9.824；排队请求的两轮（6 个、10 个并发）都停在 -$9.81 左右，多出来的排队请求被拒绝。
@@ -236,7 +250,7 @@ S-old 残留清理清单（恢复副本只读核对的结果）。原则是能�
 | 3 | `channel_monitor_hide_user_ranking` | worker | true |
 | 4 | `payment_enabled` | worker（保持） | 保持 false（默认） |
 | 5 | `subscription_enabled` | worker | **改为 false**（默认是开启的，会留下一个点了没用的"续费"按钮） |
-| 6 | 分组 | worker（倍率取自 `ops/owner-decisions.env`） | `fluxgate-anthropic`，**描述留空**（广场对所有人显示；切换前 `check-models.sh` 检查），anthropic，倍率 **0.3**（业主本人定的“三折”，§19；业主可以随时在后台改）：写在 `ops/owner-decisions.env` 的 `GROUP_RATE_MULTIPLIER`，`ops/admin-config.sh` 按它设置；文件里是 `PENDING_OWNER` 或无效值，或分组倍率和它不同，切换前 `check-models.sh` 就失败，`claude_code_only=false`，长上下文计价开启，Sonnet 5 同名价卡，以及 Opus 5.6、Sonnet 5.6 的价卡（值待 gateway，§11），不设用户专属倍率。业主建的分组「内测」保持原样，用途待业主说明 |
+| 6 | 分组 | worker（倍率取自 `ops/owner-decisions.env`） | `fluxgate-anthropic`，**描述留空**（广场对所有人显示；切换前 `check-models.sh` 检查），anthropic，倍率 **0.3**（业主本人定的“三折”，§19；业主可以随时在后台改）：写在 `ops/owner-decisions.env` 的 `GROUP_RATE_MULTIPLIER`，`ops/admin-config.sh` 按它设置；文件里是 `PENDING_OWNER` 或无效值，或分组倍率和它不同，切换前 `check-models.sh` 就失败，`claude_code_only=false`，长上下文计价开启，Sonnet 5、Opus 5.6、Sonnet 5.6 三张同名价卡（§11），不设用户专属倍率。业主建的分组「内测」保持原样，用途待业主说明 |
 | 7 | 上游账号 | **业主**录入凭据；worker 挂分组、设白名单 | 业主在后台录入（OAuth 授权），代理选 `s-old-socks5`（§8）；worker 经管理 API 对代理探测一次（失败就停，不改直连），再把账号挂到这个分组、设好 11 个模型的白名单，凭据不经过 worker；切换前检查每个启用账号都用 `s-old-socks5` |
 | 8 | 渠道和价卡 | worker | 渠道 `fluxgate-anthropic-standard` 关联这个分组，列出 11 个模型；只有 Sonnet 4.5 一张区间价卡（§11），其余用官方基础价，不加覆盖 |
 | 9 | `model_plaza_enabled` / `model_plaza_require_auth` | worker | true / false |
@@ -367,7 +381,7 @@ S-old 残留清理清单（恢复副本只读核对的结果）。原则是能�
 | 0 | 业主生成备份密钥并交出公钥（OWNER-GUIDE）；合并本 PR；在生产机部署新栈（RUNBOOK §1）；首次备份；设置工作站的定时拉取 | 业主同意 |
 | 1 | 业主本人接受合规承诺、改管理员密码、录入上游账号、给 worker 建管理密钥；worker 用 `ops/admin-config.sh` 完成 §14 其余配置；业主撤销密钥（RUNBOOK §1“第 1 步”） | 业主本人；worker |
 | 2 | 跑余额测试和计费核对（隔离栈），以及 §17 的切换前检查 | 1 |
-| 3 | **22 次真实上游调用检查**（§11，11 个模型各 1 次流式、1 次非流式），全部通过（Opus 5.6、Sonnet 5.6 失败时去掉该模型，不阻塞，§11）；另发 1 次 Sonnet 4.5 超过 200k 的请求，记录上游接受还是拒绝（预期拒绝，不算失败）；再经 nginx 在 `https://fluxgate.tech/v1` 上做 1 次长的流式回复，用 `curl -N` 记录首字节时间和总时间，各块陆续到达、不是最后一次性到达才算通过（mock 只回 "ok"，隔离栈没法验证；RUNBOOK §7）；还要用 claude-sonnet-5 在 `/v1/chat/completions` 上做 1 次非流式和 1 次长的流式请求：响应是 Chat Completions 格式（choices、message 或 delta、finish_reason、usage，SSE 以 `data: [DONE]` 结束），经 nginx 逐块到达（`curl -N` 记录首字节和总时间），计费和 `/v1/messages` 用同一张 Sonnet 5 价卡。操练场依赖这个接口，**不通过就不能上线** | 1、2 |
+| 3 | **22 次真实上游调用检查**（§11，11 个模型各 1 次流式、1 次非流式），全部通过（Opus 5.6、Sonnet 5.6 失败时去掉该模型，不阻塞，§11）；另对两个新模型各发 1 次带 reasoning_effort 的 `/v1/chat/completions`、用 Opus 5.5 发 1 次 fast 请求，只记录结果，不阻塞；另发 1 次 Sonnet 4.5 超过 200k 的请求，记录上游接受还是拒绝（预期拒绝，不算失败）；再经 nginx 在 `https://fluxgate.tech/v1` 上做 1 次长的流式回复，用 `curl -N` 记录首字节时间和总时间，各块陆续到达、不是最后一次性到达才算通过（mock 只回 "ok"，隔离栈没法验证；RUNBOOK §7）；还要用 claude-sonnet-5 在 `/v1/chat/completions` 上做 1 次非流式和 1 次长的流式请求：响应是 Chat Completions 格式（choices、message 或 delta、finish_reason、usage，SSE 以 `data: [DONE]` 结束），经 nginx 逐块到达（`curl -N` 记录首字节和总时间），计费和 `/v1/messages` 用同一张 Sonnet 5 价卡。操练场依赖这个接口，**不通过就不能上线** | 1、2 |
 | 4 | 官网和操练场：从 main c12875c 构建并上传（PR #53 当天合并后重新构建） | B1 已在真实 nginx 上验证 |
 | 5 | 网关配置（nginx 站点文件和 snippet，`nginx -t`） | 4 |
 | 6 | 不发布客户端（业主 2026-12-23）：`/download/` 和 `/downloads/` 随步骤 5 的 nginx 文件一律 404；旧客户端停用提示页随步骤 5 放好（RUNBOOK §10 第 0 步） | 和步骤 5 同时生效 |
@@ -399,7 +413,7 @@ S-old 残留清理清单（恢复副本只读核对的结果）。原则是能�
 | --- | --- |
 | 余额为负 | 接受上游语义，不打补丁；预留用上游默认值，在途预留和无法定价即拒绝开启，并发 3；每天负余额告警，按 RUNBOOK §8 处理（§12） |
 | 令牌有效期 | 访问令牌 15 分钟，刷新令牌 7 天；固定的 TOTP 密钥是启动条件（§1、RUNBOOK §7）。隔离栈实测（2026-12-22，按 71c0eb3 的 compose 重建应用后）：登录返回 `expires_in=900`，旧访问令牌第 16 分钟在 `/api/v1/auth/me` 上是 401；开着的浏览器标签在约 13 分钟时自己刷新，16 分钟后仍是登录状态，页内跳转和刷新页面都正常（`reports\jwt-live.log`） |
-| 售价 | 11 个模型按官方美元价上架（Sonnet 5 按公布价的分组价卡，Sonnet 4.5 加区间卡；Opus 5.6、Sonnet 5.6 的 ID、价格和价卡形式按 gateway 确认的值）；Mythos 5.2、Opus 5、Sonnet 5.5、Sonnet 4.6 不上架；Sonnet 4.5 超过 200k 不开放；价目表在上线前交给业主（§11；切换时间由所有者定，见 §18） |
+| 售价 | 11 个模型按官方美元价上架（Sonnet 5、Opus 5.6、Sonnet 5.6 用分组价卡加官方价文件，Sonnet 4.5 加区间卡；新模型的 ID 和价格按 gateway 给的值）；Mythos 5.2、Opus 5、Sonnet 5.5、Sonnet 4.6 不上架；Sonnet 4.5 超过 200k 不开放；价目表在上线前交给业主（§11；切换时间由所有者定，见 §18） |
 | 注册 | 开启，和现网一样；新用户余额为 0 |
 | 告警 | 发到 release bot 的 Orca webhook，由协调人转发（§5） |
 | 备份异机副本和私钥 | 都放在业主工作站 F:；私钥带口令，第二份在密码管理器或 U 盘；每季度演练（§4）；第 8 项为通过，附已知风险 |
