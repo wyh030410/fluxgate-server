@@ -229,19 +229,20 @@ grep -q 'owner-decisions.env' "$CM" && grep -q 'owner decision pending' "$CM" ||
 grep -q "jq -e '.enabled == true and .cooldown_minutes == 1'" "$CM" || bad "check-models.sh must assert the overload cooldown is enabled, 1 minute"
 grep -Eiq '(insert|update)[^|]*settings' "$CM" && bad "check-models.sh must not write settings"
 grep -q '倍率 1，' "$ROOT/deploy/sub2api/PLAN.md" && bad "PLAN: the production multiplier is owner-decisions.env (0.3), not 1"
-# launch models (owner 2026-12-23, coco item 168): 11 distinct models (a switch-day drop changes
+# launch models (owner 2026-12-23, coco item 168; Sonnet 4.5 off since 2026-12-24): 10 distinct models (a switch-day drop changes
 # this count in the follow-up commit, RUNBOOK section 7), a group card for each new model on the list,
 # 22 calls in switch-day 9.1 and coco's rule that a failing new model is left off without blocking
 PM="$ROOT/deploy/sub2api/ops/priced-models.txt"
 pm=$(grep -v '^#' "$PM" | grep .)
-[ "$(printf '%s\n' "$pm" | wc -l)" = 11 ] && [ "$(printf '%s\n' "$pm" | sort -u | wc -l)" = 11 ] || bad "priced-models.txt: exactly 11 distinct models"
+[ "$(printf '%s\n' "$pm" | wc -l)" = 10 ] && [ "$(printf '%s\n' "$pm" | sort -u | wc -l)" = 10 ] || bad "priced-models.txt: exactly 10 distinct models"
+printf '%s\n' "$pm" | grep -q sonnet-4-5 && bad "priced-models.txt: Sonnet 4.5 was retired by Anthropic on 2026-11-30"
 for m in $(printf '%s\n' "$pm" | grep -Ex 'claude-(opus|sonnet)-5-6'); do
   grep -qF "models: [\"$m\"]" "$ROOT/deploy/sub2api/ops/admin-config.sh" || bad "admin-config.sh: no group price card for $m"
 done
 RBF="$ROOT/deploy/sub2api/RUNBOOK.md"
-grep -q '11 个模型各用真的 Claude Code 发 1 次.*共 11 次' "$RBF" && grep -q '| ① 11 次都有正常回复' "$RBF" || bad "RUNBOOK section 7: the real-upstream row must make 11 calls with Claude Code (one per model)"
+grep -q '10 个模型各用真的 Claude Code 发 1 次.*共 10 次' "$RBF" && grep -q '| ① 10 次都有正常回复' "$RBF" || bad "RUNBOOK section 7: the real-upstream row must make 10 calls with Claude Code (one per model)"
 grep -q 'Opus 5.6 或 Sonnet 5.6 失败\*\*（coco 决定，2026-12-23）：这个模型留在白名单外，其余模型照常上线，不阻塞切换' "$RBF" || bad "RUNBOOK section 7: coco's rule for a failing Opus 5.6 or Sonnet 5.6 is missing"
-grep -q '只做这 11 次' "$ROOT/deploy/sub2api/PLAN.md" || bad "PLAN section 11: the blocking check is 11 calls with Claude Code"
+grep -q '只做这 10 次' "$ROOT/deploy/sub2api/PLAN.md" || bad "PLAN section 11: the blocking check is 10 calls with Claude Code"
 # Claude Code only (owner 2026-12-24): group switch, forged-client rules, and nothing that would lift them unnoticed
 grep -q 'claude_code_only: true' "$ROOT/deploy/sub2api/ops/admin-config.sh" || bad "admin-config.sh: the sold group must be Claude Code only"
 grep -q 'claude_code_only' "$CM" || bad "check-models.sh must check claude_code_only"
@@ -309,7 +310,7 @@ grep -Eq '0847a287|Fluxgate-Setup-0\.6\.6|Get-FileHash|SHA256SUMS' "$ROOT/deploy
 grep -Eq '0847a287|Get-FileHash|owner-install-note' "$ROOT/deploy/sub2api/RUNBOOK.md" && bad "RUNBOOK: the client install note must be gone"
 for f in OWNER-GUIDE.md RUNBOOK.md; do
   grep -q '1\.7 业主验收（网页流程' "$ROOT/deploy/sub2api/$f" || bad "$f: the website acceptance (QA 1.7) is missing"
-  grep -q '用 Claude Code 发一次请求。' "$ROOT/deploy/sub2api/$f" && grep -q 'claude -p "你好" --model claude-sonnet-4-5-20250929' "$ROOT/deploy/sub2api/$f" || bad "$f: acceptance step 3 must use Claude Code (the group refuses everything else)"
+  grep -q '用 Claude Code 发一次请求。' "$ROOT/deploy/sub2api/$f" && grep -q 'claude -p "你好" --model claude-sonnet-5 ' "$ROOT/deploy/sub2api/$f" || bad "$f: acceptance step 3 must use Claude Code (the group refuses everything else)"
 done
 og_acc=$(awk '/^用时：/{p=1} /^## B\./{p=0} p' "$ROOT/deploy/sub2api/OWNER-GUIDE.md")
 rb_acc=$(awk '/^   用时：/{p=1} /^5\. \*\*失败时\*\*/{p=0} p' "$ROOT/deploy/sub2api/RUNBOOK.md" | sed 's/^   //')
