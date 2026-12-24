@@ -1,8 +1,9 @@
 import { useState } from 'react'
-import { ClientButton, ClientDownload, ClientLine, MockTitle, useClientRelease } from '../components/ClientDownload.tsx'
+import { ClientButton, ClientClause, ClientDownload, ClientLine, MockTitle, useClientRelease } from '../components/ClientDownload.tsx'
 import { Copy } from '../components/Copy.tsx'
 import { Benchmarks } from '../components/Benchmarks.tsx'
 import { Featured } from '../components/Featured.tsx'
+import { Headline } from '../components/Headline.tsx'
 import { Icon } from '../components/Icon.tsx'
 import { Pet } from '../components/Pet.tsx'
 import { TopUp } from '../components/TopUp.tsx'
@@ -24,11 +25,10 @@ function Hero() {
   return (
     <section className="hero">
       <div className="heroCopy">
-        <h1>
-          <span>在 Claude Code</span> <span>里用 Claude</span>
-        </h1>
+        <Headline />
         <p className="lede">
-          Fluxgate 是按用量计费的 Claude API 网关。注册、充值后创建一把 API 密钥，填进 Claude Code 就能用。目前只支持 Claude Code，<a href="/docs.html#why">了解原因</a>。
+          <strong>0 注入、0 掺水，纯血 Claude，无需 VPN。</strong>
+          注册、充值后创建一把 API 密钥，填进 Claude Code 就能用<ClientClause />。目前只支持 Claude Code，<a href="/docs.html#why">了解原因</a>。
         </p>
         {discount && (
           <p className="heroDiscount">

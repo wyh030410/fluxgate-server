@@ -106,6 +106,9 @@ export function ClientLine() {
   )
 }
 
+/** The end of a sentence about using a key. */
+export const ClientClause = () => useClientRelease() && '；也可以下载我们的客户端，粘贴密钥就能聊'
+
 export function ClientHint() {
   return (
     useClientRelease() && (
