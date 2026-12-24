@@ -556,7 +556,7 @@ grep -q '^    /api/v1/settings/email-unsubscribe 0;' "$CUT/nginx/fluxgate-limits
 CW="$WORK/compat"; mkdir -p "$CW/www/compat" "$CW/www/brand" "$CW/stub"; cp "$CUT/compat/desktop-upgrade.html" "$CW/www/compat/"; chmod -R a+rX "$CW"
 # stand-in for sub2api on 127.0.0.1:18090 inside the container, so proxied paths answer 200 (no 502
 # lines in error_log) and the log assertion sees only what nginx itself writes
-printf 'server {\n    listen 127.0.0.1:18090;\n    access_log off;\n    location / { default_type text/html; return 200 "<html>stub</html>"; }\n    location = /api/v1/fg-force-502 { return 444; }\n    location = /login { add_header Content-Security-Policy "default-src '"'"'self'"'"'; script-src '"'"'self'"'"' '"'"'nonce-stub'"'"' https://static.airwallex.com" always; default_type text/html; return 200 "<html>stub login</html>"; }\n}\n' > "$CW/stub/zz-stub-upstream.conf"
+printf 'server {\n    listen 127.0.0.1:18090;\n    access_log off;\n    location / { default_type text/html; return 200 "<html>stub</html>"; }\n    location = /api/v1/fg-force-502 { return 444; }\n    location = /login { add_header Content-Security-Policy "default-src '"'"'self'"'"'; script-src '"'"'self'"'"' '"'"'nonce-stub'"'"' https://static.airwallex.com" always; default_type text/html; return 200 "<html><head></head>stub login</html>"; }\n}\n' > "$CW/stub/zz-stub-upstream.conf"
 mkfifo "$CW/www/brand/fg-test-fifo"   # request-scoped crit message, the known residual
 cc=$(docker run -d -p 127.0.0.1::443 \
   -v "$CW/stub/zz-stub-upstream.conf:/etc/nginx/conf.d/zz-stub-upstream.conf:ro" \
@@ -572,6 +572,7 @@ cc=$(docker run -d -p 127.0.0.1::443 \
   -v "$le2:/etc/letsencrypt:ro" -v "$CW/www:/var/www/fluxgate:ro" "$NGINX_IMAGE")
 sleep 2; ccport=$(docker port "$cc" 443/tcp | head -1 | sed 's/.*://')
 ccrc=0; LOGIN_LIMIT_TEST=1 NGINX_LOGS_CMD="docker logs $cc" FORCE_502_PATH=/api/v1/fg-force-502 FIFO_PATH=/brand/fg-test-fifo sh "$ROOT/tools/deploy-check/compat-check.sh" https://fluxgate.tech -k --connect-to "fluxgate.tech:443:127.0.0.1:$ccport" || ccrc=1
+curl -sk --max-time 20 --connect-to "fluxgate.tech:443:127.0.0.1:$ccport" https://fluxgate.tech/login | grep -qF '<link rel="stylesheet" href="/site/console-1/style.css"></head>' || { echo "/login: nginx did not add the stylesheet of the sign-in pages" >&2; ccrc=1; }
 bash "$ROOT/tools/deploy-check/client-check.sh" https://fluxgate.tech 200 -k --connect-to "fluxgate.tech:443:127.0.0.1:$ccport" || ccrc=1
 docker logs "$cc" 2>&1 | grep -q 'QA4-CANARY' && { echo "error log recorded a refused credential query" >&2; ccrc=1; }
 # admin tunnel listener, from inside the container (it listens on the container's loopback only)
