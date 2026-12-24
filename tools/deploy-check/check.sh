@@ -228,6 +228,11 @@ grep -Eqx 'GROUP_RATE_MULTIPLIER=0+(\.0+)?' "$OD" && bad "owner-decisions.env: G
 grep -q 'owner-decisions.env' "$CM" && grep -q 'owner decision pending' "$CM" || bad "check-models.sh must read owner-decisions.env and fail while the multiplier is pending"
 grep -q "jq -e '.enabled == true and .cooldown_minutes == 1'" "$CM" || bad "check-models.sh must assert the overload cooldown is enabled, 1 minute"
 grep -Eiq '(insert|update)[^|]*settings' "$CM" && bad "check-models.sh must not write settings"
+# SVG headers (coco and security 2026-12-24): /brand/ and /logo.svg carry the sandbox CSP and nosniff
+for loc in 'location /brand/ {' 'location = /logo.svg {'; do
+  grep -A8 -F "$loc" "$ROOT/deploy/sub2api-cutover/nginx/fluxgate-static.conf" | grep -qF "add_header Content-Security-Policy \"default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; sandbox\" always;" &&
+  grep -A8 -F "$loc" "$ROOT/deploy/sub2api-cutover/nginx/fluxgate-static.conf" | grep -qF 'add_header X-Content-Type-Options "nosniff" always;' || bad "fluxgate-static.conf: $loc needs the sandbox CSP and nosniff"
+done
 grep -q '倍率 1，' "$ROOT/deploy/sub2api/PLAN.md" && bad "PLAN: the production multiplier is owner-decisions.env (0.3), not 1"
 # launch models (owner 2026-12-23, coco item 168): 11 distinct models (a switch-day drop changes
 # this count in the follow-up commit, RUNBOOK section 7), a group card for each new model on the list,
