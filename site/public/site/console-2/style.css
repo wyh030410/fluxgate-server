@@ -1,0 +1,160 @@
+/* The sign-in pages of the console (sign in, register, forgotten password, Google's return page) in the
+   look of the public site. sub2api itself is not changed: nginx adds this file to the console's pages
+   (deploy/sub2api-cutover/nginx/fluxgate-sub2api.conf). A browser without :has() or nesting shows the
+   original pages. After a sub2api upgrade look at /login again: the selectors follow AuthLayout.vue.
+   The pages behind the sign-in follow below; their colours are in colors.css, their links in console.js.
+   Served as immutable: a change needs a new directory name. */
+@supports selector(:has(a)) and selector(&) {
+  .min-h-screen:has(> .max-w-md > .card-glass),
+  .min-h-screen:has(> .max-w-2xl > .card) {
+    --bg: #1a1917; --panel: #24231f; --text: #faf9f5; --muted: #b0aea5; --accent: #e08a6b; --frame: #80606a; --bad: #ff9b9b;
+    --pixels: 0 -2px 0 var(--frame), 0 2px 0 var(--frame), -2px 0 0 var(--frame), 2px 0 0 var(--frame);
+    color-scheme: dark; color: var(--text);
+    background: linear-gradient(#1a191759, #1a191759), url('dusk.png') 62% 100% / auto 440px repeat-x, #4b2a5e;
+    image-rendering: pixelated;
+
+    /* Colours */
+    & :is(h1, h2, .input-label) { color: var(--text); background: none; }
+    & :is(p, span, .input-hint) { color: var(--muted); }
+    & :is(.input-error-text, .text-red-500, .text-red-600) { color: var(--bad); }
+    & :is(.text-green-500, .text-green-600, .text-green-700) { color: #93cfae; }
+    & .text-amber-700 { color: #ffd98a; }
+    & a { color: var(--accent); text-decoration: underline; text-underline-offset: 4px; }
+    & a:hover { color: var(--text); }
+    & :is(.rounded-xl, .rounded-lg, .rounded-2xl) { border-radius: 0; }
+
+    /* Card */
+    & :is(.card-glass, .card) {
+      position: relative; border: 0; border-radius: 0; background: var(--bg); backdrop-filter: none;
+      box-shadow: var(--pixels), 0 8px 0 var(--frame), 0 26px 50px #0009;
+    }
+    & .card-glass { animation: fg-card 0.7s cubic-bezier(0.16, 1, 0.3, 1) backwards; }
+
+    /* Fields */
+    & .input {
+      min-height: 46px; border: 0; border-radius: 0; background: var(--panel); color: var(--text); font-size: 16px;
+      box-shadow: 0 -2px 0 #55504a, 0 2px 0 #55504a, -2px 0 0 #55504a, 2px 0 0 #55504a;
+    }
+    & .input::placeholder { color: var(--muted); opacity: 1; }
+    & .input:focus { outline: 0; box-shadow: 0 -2px 0 var(--accent), 0 2px 0 var(--accent), -2px 0 0 var(--accent), 2px 0 0 var(--accent); }
+    & .input.input-error { box-shadow: 0 -2px 0 var(--bad), 0 2px 0 var(--bad), -2px 0 0 var(--bad), 2px 0 0 var(--bad); }
+    & .input:-webkit-autofill { -webkit-text-fill-color: var(--text); box-shadow: var(--pixels), inset 0 0 0 99px var(--panel); }
+    & .relative svg { color: var(--muted); }
+
+    /* Buttons */
+    & .btn {
+      --depth: 5px; min-height: 46px; border: 0; border-radius: 0; font-size: 15px; font-weight: 600;
+      box-shadow: var(--pixels), 0 var(--depth) 0 var(--frame); transition: transform 0.1s, box-shadow 0.1s;
+    }
+    & .btn:hover:not(:disabled) { --depth: 7px; transform: translateY(-2px); }
+    & .btn:active:not(:disabled) { --depth: 2px; transform: translateY(3px); }
+    & .btn-primary { background: var(--accent); color: var(--bg); }
+    /* Google's sign-in button keeps its white ground and its coloured mark. */
+    & .btn-secondary { background: #fff; color: #1f1f1f; }
+    & .btn-secondary span { color: inherit; }
+    & :is(a, button):focus-visible { outline: 2px solid var(--text); outline-offset: 4px; }
+    & .btn svg { color: inherit; }
+    & .h-px { height: 2px; background: #55504a; }
+  }
+
+  .min-h-screen:has(> .max-w-md > .card-glass) {
+    /* The original gradients and grid */
+    & > .absolute { display: none; }
+    & > .max-w-md > .mb-8 > div { border-radius: 0; box-shadow: none; }
+    & > .max-w-md > .mb-8 > p { color: var(--text); }
+    /* Links under the card, on a ground of their own: the picture is bright there. */
+    & > .max-w-md > .mt-6 { width: fit-content; margin: 30px auto 0; padding: 8px 18px; background: var(--bg); box-shadow: var(--pixels); }
+    & > .max-w-md > .mt-6:not(:has(*)) { display: none; }
+    & > .max-w-md > .mt-8 { display: none; }
+
+    /* The pet stands on the card. One row of pet.png per mood, four frames of 60 x 74 pixels. */
+    & .card-glass::before {
+      --size: 2px; content: ''; position: absolute; right: 4px; bottom: 100%; pointer-events: none;
+      width: calc(60 * var(--size)); height: calc(74 * var(--size));
+      background: url('pet.png') 0 calc(var(--mood, 0) * -74 * var(--size)) / calc(240 * var(--size)) calc(740 * var(--size));
+      image-rendering: pixelated; animation: fg-pet var(--pace, 4s) steps(4) infinite;
+    }
+    & .card-glass:has(.input:focus)::before { --mood: 1; --pace: 1.4s; }
+    & .card-glass:has(.input-error)::before { --mood: 5; --pace: 1.6s; }
+    & .card-glass:has(.btn-primary:hover:not(:disabled))::before { --mood: 4; --pace: 0.64s; }
+    & .card-glass:has(.btn-secondary:hover:not(:disabled))::before { --mood: 7; --pace: 1.6s; }
+    & .card-glass:has(.animate-spin)::before { --mood: 2; --pace: 1.8s; }
+  }
+  /* sub2api's Chinese text between the two ways to sign in is not a sentence. */
+  html[lang^='zh'] .card-glass .h-px + span { font-size: 0; }
+  html[lang^='zh'] .card-glass .h-px + span::after { content: '或'; font-size: 13px; }
+  @media (max-width: 480px) {
+    .min-h-screen > .max-w-md > .card-glass { padding: 26px 20px; }
+    .min-h-screen > .max-w-md > .card-glass::before { --size: 1px !important; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .min-h-screen > .max-w-md > .card-glass, .min-h-screen > .max-w-md > .card-glass::before { animation: none !important; }
+  }
+}
+@keyframes fg-pet { to { background-position-x: calc(-240 * var(--size)); } }
+@keyframes fg-card { from { opacity: 0; transform: translateY(24px); } }
+
+/* The pages behind the sign-in: AppSidebar.vue, AppHeader.vue and the shared classes of sub2api's style.css.
+   Square corners and frames of whole pixels; tables and figures stay plain. */
+.dark { --fg-frame: #80606a; --fg-line: #55504a; }
+.dark :is(.card, .btn, .modal-content, .dialog-container, .dropdown, .select-dropdown-portal, .date-picker-dropdown, .fg-contact) {
+  --fg-pixels: 0 -2px 0 var(--fg-frame), 0 2px 0 var(--fg-frame), -2px 0 0 var(--fg-frame), 2px 0 0 var(--fg-frame);
+}
+.dark :is(.rounded, [class*='rounded-['], .rounded-md, .rounded-lg, .rounded-xl, .rounded-2xl, .rounded-3xl, .btn, .input, .card, .stat-icon, .dropdown, .modal-content, .dialog-container, .toast, .table-container, .sidebar-link, .select-trigger, .select-dropdown, .select-dropdown-portal, [class*='select-option'], .date-picker-trigger, .date-picker-dropdown, .table-wrapper, .table-scroll-container, .code-block, [class^='date-picker-'], .select-clear):not(fg) { border-radius: 0; }
+.dark :is(.rounded-l-md, .rounded-r-md, .rounded-t-lg, .rounded-b-lg, .rounded-l-lg, .rounded-r-lg, .rounded-t-xl, .rounded-t-2xl) { border-radius: 0; }
+.dark .bg-mesh-gradient { background-image: none; }
+.dark .shadow-glow { box-shadow: none; }
+
+.dark .card { border-color: transparent; background-color: #201f1c; --fg-frame: #5e4b51; box-shadow: var(--fg-pixels); }
+.dark .card .card { box-shadow: none; border-color: var(--fg-line); }
+.dark :is(.modal-content, .dialog-container, .dropdown, .select-dropdown-portal, .date-picker-dropdown):not(fg) { border-color: transparent; background-color: #24231f; box-shadow: var(--fg-pixels), 0 18px 40px -14px #000c; }
+
+.dark .btn { box-shadow: var(--fg-pixels), 0 var(--fg-depth, 4px) 0 var(--fg-frame); margin: 2px; border-color: transparent; transition: transform 0.1s, box-shadow 0.1s, background-color 0.2s; }
+.dark .btn:hover:not(:disabled) { --fg-depth: 6px; transform: translateY(-2px); }
+.dark .btn:active:not(:disabled) { --fg-depth: 2px; transform: translateY(2px); }
+.dark .btn-primary { background: #e08a6b; color: #1a1917; font-weight: 600; }
+.dark .btn-primary:hover { background: #e99b7d; }
+.dark .btn-secondary { --fg-frame: var(--fg-line); }
+.dark .btn-ghost { box-shadow: none; margin: 0; }
+.dark .btn-ghost:hover:not(:disabled) { transform: none; }
+.dark :is(.input, .select-trigger, .date-picker-trigger) { border-color: var(--fg-line); }
+.dark :is(a, button, .input, .select-trigger):focus-visible { outline: 2px solid #e08a6b; outline-offset: 2px; }
+
+/* The sidebar leads to the site's own page of models. */
+header.glass a[href^='/model-plaza'] { display: none; }
+/* The light look is not offered. */
+.sidebar > .mt-auto > button:first-of-type { display: none; }
+
+.dark .sidebar { background-color: #1a1917; border-color: #faf9f51f; }
+.dark .sidebar-link-active, .dark .sidebar-link-active:hover { background-color: #2b2a26; color: #faf9f5; box-shadow: inset 3px 0 0 #e08a6b; }
+.dark .sidebar-link-active svg { color: #e08a6b; }
+.dark header.glass { background-color: #1a1917; backdrop-filter: none; }
+.fg-site { padding: 12px 12px 10px; border-bottom: 1px solid #faf9f51f; }
+.fg-site .sidebar-link + .sidebar-link { margin-top: 4px; }
+.fg-site svg { flex: none; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.5; }
+.fg-topup { flex: none; border: 0; padding: 5px 12px; margin: 2px; background: #e08a6b; color: #1a1917; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.fg-topup:hover { background: #e99b7d; }
+
+/* What is not switched on is not shown: ways to sign in without a button, vendors without a group. */
+.dark .flex-col:has(> .flex-1 [data-testid^='profile-binding-'][data-testid$='-status'].badge-gray):not(:has([data-testid$='-action'], [data-testid^='profile-binding-email'])) { display: none; }
+.dark div:has(> .flex-col > .flex-1 [data-testid^='profile-binding-'][data-testid$='-status'].badge-gray):not(:has([data-testid$='-action'], [data-testid^='profile-binding-email'])) { display: none; }
+fieldset[data-tour='key-form-provider'] label:has(input:disabled) { display: none; }
+
+/* The pet sits over the town at the foot of the sidebar, where nothing is written. */
+.dark .sidebar > .mt-auto { position: relative; border-color: transparent; padding-bottom: 86px; background: url('dusk.png') 27% 100% / auto 78px repeat-x; image-rendering: pixelated; }
+.dark .sidebar > .mt-auto::after {
+  --size: 1px; content: ''; position: absolute; right: 18px; bottom: 8px; width: 60px; height: 74px; pointer-events: none;
+  background: url('pet.png') 0 0 / 240px 740px; image-rendering: pixelated; animation: fg-pet 4s steps(4) infinite;
+}
+.dark .sidebar[class*='72px'] > .mt-auto::after { right: 6px; }
+@media (max-height: 620px) { .dark .sidebar > .mt-auto { padding-bottom: 12px; background: none; } .dark .sidebar > .mt-auto::after { display: none; } }
+
+.fg-contact { border: 0; padding: 0; margin: auto; max-width: min(400px, calc(100vw - 32px)); overflow: visible; background: #24231f; color: #faf9f5; box-shadow: var(--fg-pixels), 0 6px 0 var(--fg-frame); }
+.fg-contact::backdrop { background: #000a; }
+.fg-contact > div { padding: 24px 26px 22px; }
+.fg-contact h2 { font-size: 18px; font-weight: 600; margin: 0 0 10px; }
+.fg-contact p { margin: 0 0 14px; color: #b0aea5; font-size: 14px; line-height: 1.7; }
+.fg-contact .fg-id { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 14px; padding: 10px 12px; background: #1a1917; color: #faf9f5; font: 600 16px ui-monospace, 'Cascadia Mono', Consolas, monospace; }
+.fg-contact .fg-id button { font: 600 13px system-ui, 'Microsoft YaHei', sans-serif; color: #e99b7d; }
+@media (prefers-reduced-motion: reduce) { .dark .sidebar > .mt-auto::after { animation: none; } .dark .btn { transition: none; } }
+@media (max-width: 480px) { .fg-topup { padding: 5px 9px; } }
