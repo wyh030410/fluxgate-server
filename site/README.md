@@ -9,6 +9,8 @@ Static React pages served from the site root of `fluxgate.tech`. Accounts, keys,
 | `/docs.html` | `src/pages/docs.tsx`; the text is in `src/docs/zh.html` and `en.html` | none |
 | `/playground.html` | `src/pages/playground.tsx`, `src/lib/keys.ts`, `src/lib/chat.ts` | `/api/v1/keys`, `/v1/models`, `/v1/chat/completions` |
 
+The home page and the docs also read `/client/latest.json` and offer the Windows client it describes (`src/lib/client.ts`, `src/components/ClientDownload.tsx`). When the file is missing or breaks a rule, they show nothing about a client. The values are shown as JSX text, never through the `{{...}}` placeholders of the docs.
+
 Every page also reads `/api/v1/settings/public`, `/api/v1/model-plaza` (the top-up dialog names the discount), and `/api/v1/auth/me` when the console's login token is in `localStorage`.
 
 ```sh

@@ -38,6 +38,7 @@ npm run typecheck && npm test && npm run build    # Node 24+
 | `/brand/`、`/favicon.ico` | 静态文件（已有） |
 | `/logo.png`、`/logo.svg` | 返回 `brand/` 里的 Fluxgate 标志，盖住 new-api 和 sub2api 自带的默认标志 |
 | `/api/v1/`、`/v1/` | 转发给 sub2api（已有）。`/v1/chat/completions` 要关闭响应缓冲，操练场才能逐字显示 |
+| `/client/` | Windows 客户端的安装包和 `latest.json`，见下面「客户端下载」。没发布时必须返回 404 |
 | `/login`、`/register`、`/dashboard`、`/keys`、`/usage`、`/profile`、`/assets/` | 转发给 sub2api（已有） |
 
 安全响应头建议放进一个共用的 snippet，三处都 include 它，以后只改一个地方：
@@ -74,6 +75,33 @@ location ^~ /site/ {
 
 可以删除：`/plaza/`，`/theme.css`、`/theme.js`、`/docs.js`，`deploy/nginx/fluxgate` 里注入 `gate-v2.js`、`fg-nav.js`、`fg-auth.js` 的 `sub_filter`，以及 `deploy/nginx/fluxgate-public-react-preview.conf`。新站不请求 `/api/pricing` 和 `/api/status`。
 
+## 客户端下载
+
+首页和文档会请求同源的 `/client/latest.json`，内容有效时才显示 Windows 客户端的下载入口。这些文件不在公开站的构建产物里，nginx 的处理由负责部署的人实现：
+
+| 路径 | 发布时 | 没发布时 |
+| --- | --- | --- |
+| `/client/latest.json` | 200，`Content-Type: application/json`，`Cache-Control: no-cache` | 404，不能返回网页 |
+| `/client/Fluxgate-Setup-<version>-x64.exe` | 安装包 | 404 |
+| `/client/SHA256SUMS.txt` | 校验文件 | 404 |
+
+```json
+{ "version": "1.0.0", "file": "Fluxgate-Setup-1.0.0-x64.exe", "sha256": "<64 位小写十六进制>", "size": 264344933, "date": "2026-12-24" }
+```
+
+任何一项不满足，就当作没有发布，页面不显示入口，也不报错：
+
+- `version` 是三段数字，每段 1 到 4 位。
+- `file` 严格等于 `Fluxgate-Setup-<version>-x64.exe`。
+- `sha256` 是 64 位小写十六进制，有大写就不接受。
+- `size` 是字节数，正整数，不超过 4 GiB，不能写成字符串。
+- `date` 是有效日期，格式 `YYYY-MM-DD`。
+- 响应不超过 4 KB，不能重定向到别的域名。
+
+多余的字段会被忽略。下载地址由站点用校验过的 `file` 拼成，不使用清单里的任何网址。发布时先上传安装包和 `SHA256SUMS.txt`，最后放 `latest.json`；撤下时先删 `latest.json`。请求是同源的，CSP 不用改。
+
+没发布时，浏览器控制台会有一条 `/client/latest.json` 404 的记录，这是浏览器自己写的，属于正常情况。
+
 ## sub2api 后台配置
 
 1. 模型广场：`model_plaza_enabled` 打开，`model_plaza_require_auth` 保持关闭，并配好分组、渠道和模型。没打开时接口返回 404，页面显示「模型广场暂未开放」。没有模型的分组不会出现在接口里。
@@ -108,9 +136,10 @@ sub2api 控制台的 `payment_enabled` 默认是关闭的，保持关闭即可�
 
 ## 上线后检查
 
-- `/`、`/models.html`、`/docs.html`、`/playground.html` 返回 200，浏览器控制台没有报错。
+- `/`、`/models.html`、`/docs.html`、`/playground.html` 返回 200，浏览器控制台没有报错（没发布客户端时，`/client/latest.json` 的 404 除外）。
 - `/`、各个 `.html` 和任意一个 `/site/` 文件的响应都带有 `Content-Security-Policy` 和 `X-Content-Type-Options: nosniff`。
-- 站内没有客户端下载入口：页面里没有指向 `/download/`、`/#download`、安装包、`SHA256SUMS` 或 `fluxgate://` 的链接。构建后的浏览器检查会爬取全站确认。
+- 没发布客户端时，`/client/latest.json` 返回 404，页面里没有指向 `/client/`、安装包或 `SHA256SUMS` 的链接。发布后，首页和文档显示的版本、大小和 SHA-256 与实际文件一致，两个链接都能下载。
+- 任何时候都没有指向 `/download/`、`/#download` 或 `fluxgate://` 的链接。构建后的浏览器检查会爬取全站确认。
 - 未登录时模型广场能看到价格，并和后台配置的价格核对至少一个模型。
 - 在 `/login` 登录后回到首页，右上角显示账号和余额。
 - 操练场用自己的密钥发一条消息，回复逐字出现，`/usage` 里有对应记录。

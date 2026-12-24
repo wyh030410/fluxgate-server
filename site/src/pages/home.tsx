@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { ClientDownload, useClientRelease } from '../components/ClientDownload.tsx'
 import { Copy } from '../components/Copy.tsx'
 import { useDiscountDescription } from '../description.ts'
 import { apiOrigin, consolePaths, pages } from '../lib/links.ts'
@@ -97,6 +98,11 @@ function Steps() {
       </ol>
     </section>
   )
+}
+
+function Client() {
+  const release = useClientRelease()
+  return release && <ClientDownload release={release} id="client" className="section" />
 }
 
 const EXAMPLES = [
@@ -205,6 +211,7 @@ mount(
   <main>
     <Hero />
     <Steps />
+    <Client />
     <Claude />
     <Developers />
     <Faq />

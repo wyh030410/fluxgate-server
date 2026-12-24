@@ -8,6 +8,7 @@ import path from 'node:path'
 import { chromium } from 'playwright'
 import { formatCny } from '../src/lib/plaza.ts'
 import { CNY_PER_USD } from '../src/lib/price.ts'
+import { BAD_CLIENTS, CLIENT } from '../test/client-fixtures.ts'
 import { keys, launchPlaza, REPLY, startServer, TOKEN } from './fixture-server.mjs'
 
 const out = process.argv[2]
@@ -36,7 +37,11 @@ async function open(size, signedIn, theme = 'dark') {
   context.setDefaultTimeout(8000)
   const page = await context.newPage()
   page.on('pageerror', (error) => problems.push(`${page.url()}: ${error}`))
-  page.on('console', (message) => message.type() === 'error' && problems.push(`${page.url()}: ${message.text()}`))
+  page.on('console', (message) => {
+    // Chrome logs the 404 that means no client is published.
+    const unpublished = !server.state.client && message.location().url === `${server.origin}/client/latest.json`
+    if (message.type() === 'error' && !unpublished) problems.push(`${page.url()}: ${message.text()}`)
+  })
   page.on('request', (request) => {
     if (!request.url().startsWith(server.origin)) problems.push(`request to another host: ${request.url()}`)
   })
@@ -60,13 +65,17 @@ async function shoot(size, signedIn) {
 
 /**
  * Follows every link on the site, as a guest and signed in, in both languages. Each must lead to a page and
- * heading that exist, or to a route of the sub2api console, and none to the discontinued desktop client.
+ * heading that exist, or to a route of the sub2api console. No client is published here, so none may offer one.
  */
 async function crawl() {
-  const CLIENT = /\/downloads?\/|#download|\.exe\b|sha256sums|fluxgate:\/|oauth\/desktop|desktop\/token/i
+  // Never allowed, with or without a published client.
+  const RETIRED = /\/downloads?\/|#download|fluxgate:|oauth\/desktop|desktop\/token/i
+  // The build may contain the pattern that checks the file name, but no name or version.
+  const BUILT = new RegExp(`${RETIRED.source}|setup-[0-9]|\\.exe["'\`]`, 'i')
+  const OFFER = new RegExp(`${RETIRED.source}|/client/|\\.exe\\b|sha256sums`, 'i')
   const dist = new URL('../dist/', import.meta.url)
   for (const name of readdirSync(dist, { recursive: true }).filter((file) => /\.(html|js|css)$/.test(file))) {
-    const match = CLIENT.exec(readFileSync(new URL(name.replaceAll('\\', '/'), dist), 'utf8'))
+    const match = BUILT.exec(readFileSync(new URL(name.replaceAll('\\', '/'), dist), 'utf8'))
     assert.equal(match, null, `${name} contains ${match?.[0]}`)
   }
   const router = readFileSync(new URL('../../src/sub2api/frontend/src/router/index.ts', import.meta.url), 'utf8')
@@ -90,7 +99,7 @@ async function crawl() {
       assert.ok(links.length > 5, `${url}: no links found`)
       for (const link of links) {
         const where = `${url} -> ${link.href}`
-        assert.ok(link.href && !link.download && !CLIENT.test(link.href), where)
+        assert.ok(link.href && !link.download && !OFFER.test(link.href), where)
         const target = new URL(link.url)
         assert.match(target.protocol, /^https?:$/, where)
         if (target.origin !== server.origin) external.add(target.href)
@@ -336,6 +345,78 @@ async function prices() {
   }
 }
 
+/** The download entry: shown for a valid manifest only, with an address the site builds itself. */
+async function client() {
+  const TITLE = { home: 'Windows 客户端', docs: 'Windows 客户端', 'docs-en': 'Windows client' }
+  const NOTES = { home: '不会向你索要密钥', docs: '不会向你索要密钥', 'docs-en': 'will never ask you for it' }
+  const SIZE = { home: '264,344,933 字节，约 252.10 MiB', docs: '264,344,933 字节，约 252.10 MiB', 'docs-en': '264,344,933 bytes, about 252.10 MiB' }
+  const offers = (page) => page.locator('a').evaluateAll((all) => all.map((link) => link.getAttribute('href')).filter((href) => /client\/|\.exe|sha256sums|other\.example/i.test(href)))
+  let visits = 0
+  const visit = async (page, name) => {
+    // Playwright never counts a request with a blocked redirect as finished, so the page does not become idle.
+    const blocked = server.state.client?.redirect
+    const answered = blocked ? page.waitForEvent('requestfailed') : page.waitForResponse(`${server.origin}/client/latest.json`)
+    // The query is new each time: the same address with a hash would not load the page again.
+    const { pathname, hash } = new URL(PAGES[name][0], server.origin)
+    await page.goto(`${server.origin}${pathname}?visit=${visits++}${hash}`, { waitUntil: blocked ? 'load' : 'networkidle' })
+    await answered
+    if (blocked) await page.waitForTimeout(500)
+    await page.getByRole('heading', { name: PAGES[name][1] }).first().waitFor()
+  }
+  const absent = async (page, why) => {
+    assert.deepEqual(await offers(page), [], why)
+    assert.equal(await page.locator('.clientCard, #client, #en-client, a[href$="client"]').count(), 0, why)
+    assert.ok(!/Windows (客户端|client)|SHA-?256/i.test(await page.locator('body').innerText()), why)
+  }
+
+  const names = Object.keys(TITLE)
+  const views = await Promise.all(Object.keys(SIZES).flatMap((size) => names.map(async (name) => ({ size, name, page: await open(size, false) }))))
+  const save = ({ page, name, size }, state, options = { fullPage: true }) => page.screenshot({ path: path.join(out, `client-${state}-${name}-${size}.png`), ...options })
+
+  server.state.client = null
+  await Promise.all(views.map(async (view) => {
+    await visit(view.page, view.name)
+    await absent(view.page, `${view.name}: nothing published`)
+    await view.page.evaluate(() => scrollTo(0, 0))
+    await save(view, 'none')
+  }))
+
+  // The extra addresses must be ignored.
+  server.state.client = { body: JSON.stringify({ ...CLIENT, url: 'https://other.example/a.exe', href: 'https://other.example/b.exe' }) }
+  await Promise.all(views.map(async (view) => {
+    const { page, name, size } = view
+    await visit(page, name)
+    const card = page.locator('section', { has: page.locator('.clientCard') })
+    await card.getByRole('heading', { name: TITLE[name] }).waitFor()
+    assert.deepEqual(await offers(page), [`/client/Fluxgate-Setup-${CLIENT.version}-x64.exe`, '/client/SHA256SUMS.txt'], name)
+    const text = await card.innerText()
+    for (const part of [CLIENT.version, CLIENT.date, CLIENT.sha256, SIZE[name], NOTES[name]]) assert.ok(text.includes(part), `${name}: "${part}" is missing in ${text}`)
+    assert.equal(await card.locator('a[href="/keys"]').count(), 1)
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${name} ${size} is wider than the screen`)
+    await page.evaluate(() => scrollTo(0, 0))
+    await save(view, 'published')
+    await card.scrollIntoViewIfNeeded()
+    await save(view, 'published-entry', {})
+  }))
+
+  const before = problems.length
+  const desktop = views.filter(({ size }) => size === 'desktop')
+  for (const [why, answer] of Object.entries(BAD_CLIENTS)) {
+    server.state.client = answer
+    await Promise.all(desktop.map(async ({ page, name }) => {
+      await visit(page, name)
+      await absent(page, `${name}: ${why}`)
+    }))
+    console.log(`client manifest refused: ${why}`)
+  }
+  assert.deepEqual(server.redirected, [], 'the redirect to another origin was followed')
+  // Chrome logs the server error and the blocked redirect.
+  const expected = /Failed to load resource|\/client\/latest\.json|localhost:/
+  problems.splice(before, problems.length, ...problems.slice(before).filter((problem) => !expected.test(problem)))
+  await Promise.all(views.map(({ page }) => page.context().close()))
+  server.state.client = null
+}
+
 /** States that need a different server answer, so they run after everything else. */
 async function states() {
   const page = await open('mobile', true)
@@ -361,6 +442,7 @@ try {
   await playground()
   await Promise.all([shoot('desktop', false), shoot('desktop', true), shoot('mobile', false), shoot('mobile', true), interactions()])
   await crawl()
+  await client()
   await prices()
   await states()
   assert.deepEqual(problems, [])

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { ClientDownload, clientTitle, useClientRelease } from '../components/ClientDownload.tsx'
 import { mount } from '../mount.tsx'
 import chinese from '../docs/zh.html?raw'
 import english from '../docs/en.html?raw'
@@ -128,6 +129,9 @@ function Docs() {
   const [search, setSearch] = useState('')
   const text = TEXT[language]
   const query = search.trim().toLowerCase()
+  const published = useClientRelease()
+  const release = published && clientTitle(language).toLowerCase().includes(query) ? published : null
+  const releaseId = language === 'en' ? 'en-client' : 'client'
   const sections = useMemo(
     () => articles[language].filter((section) => section.text.includes(query)),
     [articles, language, query],
@@ -182,6 +186,7 @@ function Docs() {
             {section.title}
           </a>
         ))}
+        {release && <a href={`#${releaseId}`}>{clientTitle(language)}</a>}
       </nav>
       <div className="docsBody" onClick={(event) => void copyCode(event)}>
         <div className="filters">
@@ -195,7 +200,9 @@ function Docs() {
         {sections.map((section) => (
           <Article key={section.id} section={section} query={query} />
         ))}
-        {!sections.length && <p className="state">{text.empty}</p>}
+        {/* Outside the articles, whose text goes through innerHTML. Last, so that it does not move a linked heading when it appears. */}
+        {release && <ClientDownload release={release} language={language} id={releaseId} />}
+        {!sections.length && !release && <p className="state">{text.empty}</p>}
       </div>
     </main>
   )
