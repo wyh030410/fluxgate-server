@@ -90,7 +90,7 @@ export function Header() {
     <header className={scrolled ? 'siteHeader scrolled' : 'siteHeader'}>
       <div className="headerInner">
         <a className="brand" href={pages.home}>
-          <img src="/brand/logo.svg?v=2" alt="" />
+          <img src="/brand/logo.svg?v=3" alt="" />
           Fluxgate
         </a>
         <nav id="site-nav" className={open ? 'open' : undefined} aria-label="主导航">

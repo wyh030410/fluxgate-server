@@ -140,9 +140,23 @@ button:disabled, select:disabled { opacity: 0.55; cursor: not-allowed; }
 /* Home */
 .hero { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); align-items: center; gap: 64px; position: relative; padding: 72px max(28px, calc((100vw - 1124px) / 2)) 236px; border-bottom: 2px solid var(--frame); overflow: hidden; }
 .heroCopy, .appMock { position: relative; z-index: 1; }
-.hero h1 { margin-bottom: 20px; font-size: clamp(38px, 5.2vw, 72px); line-height: 1.14; letter-spacing: -0.02em; }
-.hero h1 span { display: block; white-space: nowrap; }
+/* The headline: 1em is the 30 pixels of a character's drawing, so the size is a multiple of 30. */
+.hero .headline { margin: 0 0 20px; font-size: 90px; line-height: 1; letter-spacing: 0; cursor: default; animation: none; }
+.headline .line { display: flex; }
+.headline .gap { width: 0.2em; }
+.glyph { display: block; animation: typed 1ms calc(0.25s + var(--order) * 0.09s) backwards; }
+.glyph svg { display: block; height: 1em; overflow: visible; fill: #fff3e4; shape-rendering: crispEdges; }
+.glyph.accent svg { fill: #f08a50; }
+.glyph .shade { fill: #7d2c2c; }
+.glyph.hop svg { animation: glyphHop 0.42s steps(7); }
+.glyph rect { fill: #ffc94f; animation: spark 0.42s steps(7) forwards; }
+.headline .caret { width: 0.4em; height: 0.1em; margin: 0.72em 0 0 0.08em; background: #ffc94f; animation: blink 1s steps(2, jump-none) infinite; }
+@keyframes typed { from { visibility: hidden; } }
+@keyframes glyphHop { 40% { transform: translateY(-0.2em); } 75% { transform: translateY(0.034em); } }
+@keyframes spark { to { transform: translate(var(--x), var(--y)); opacity: 0; } }
+@keyframes blink { from { opacity: 1; } to { opacity: 0; } }
 .hero .lede { margin: 0; }
+.hero .lede strong { display: block; margin-bottom: 6px; color: var(--text); }
 .heroDiscount strong { margin: 0 2px; color: var(--accent); }
 .prelaunch { color: var(--muted); font-size: 15px; }
 .prelaunch a { color: var(--accent); }
@@ -494,7 +508,7 @@ button:disabled, select:disabled { opacity: 0.55; cursor: not-allowed; }
   .accountName { display: none; }
   .hero { padding: 40px 20px 212px; }
   .cloud.two, .cloud.three { display: none; }
-  .hero h1 { font-size: clamp(34px, 10vw, 56px); }
+  .hero .headline { font-size: 60px; }
   .lede { font-size: 17px; }
   .section { padding: 64px 20px 0; }
   .page { padding: 36px 20px 0; }
@@ -525,4 +539,5 @@ button:disabled, select:disabled { opacity: 0.55; cursor: not-allowed; }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   *, *::before, *::after { animation: none !important; transition: none !important; }
+  .glyph rect { display: none; }
 }
