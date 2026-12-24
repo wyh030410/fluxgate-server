@@ -14,8 +14,8 @@ const PACKAGES = ['react', 'react-dom', 'react-dom/client']
 const FORBIDDEN =
   /innerHTML|outerHTML|insertAdjacentHTML|setHTMLUnsafe|createContextualFragment|document\.write|srcdoc|DOMParser|marked|markdown-it|react-markdown|\beval\(|new Function|console\.|window\.open|location\.(?:href\s*=|assign|replace)|\blocation\s*=(?!=)|\bcaches\b|createElement|import\.meta/i
 const STORAGE = /localStorage|sessionStorage|indexedDB|document\.cookie/
-// Only the login module and the theme button touch browser storage.
-const USES_STORAGE = ['src/lib/auth.ts', 'src/components/Header.tsx']
+// Only the login module touches browser storage.
+const USES_STORAGE = ['src/lib/auth.ts']
 
 const ADDRESS = /^(?:href|src|action|formAction|xlinkHref)$/
 const LINK = /^(?:pages|consolePaths)\.\w+$/

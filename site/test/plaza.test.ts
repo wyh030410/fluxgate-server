@@ -6,6 +6,7 @@ import {
   plazaDiscount, pricedTiers, rateOf, sampleModels, tierLabel, unitPrices,
   type Offer, type Plaza,
 } from '../src/lib/plaza.ts'
+import { FEATURED, INTELLIGENCE, parseModel } from '../src/lib/models.ts'
 
 const fixture = new URL('../../tools/site-check/fixtures/model-plaza.json', import.meta.url)
 const plaza = () => JSON.parse(readFileSync(fixture, 'utf8')).data as Plaza
@@ -162,7 +163,7 @@ test('the sample command only gets model names that are safe in a shell', () => 
 
 test('the sample command offers the newest model of each family first, then the others from new to old', () => {
   assert.deepEqual(sampleModels(launch(0.3)), [
-    'claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5', 'claude-opus-5-5', 'claude-sonnet-5', 'claude-opus-4-8',
+    'claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5', 'claude-fable-5-2', 'claude-opus-5-5', 'claude-sonnet-5',
   ])
   // Some families only, and fewer than six models.
   assert.deepEqual(named('claude-haiku-4-5', 'claude-sonnet-4-6', 'claude-haiku-5-5', 'claude-sonnet-5'), [
@@ -182,4 +183,13 @@ test('models without a known family or version come last in the sample command, 
   assert.deepEqual(named('zeta-1', 'claude-opus-latest', 'claude-haiku-4-5', 'claude-other-9', 'claude-opus-5-5'), [
     'claude-opus-5-5', 'claude-haiku-4-5', 'zeta-1', 'claude-opus-latest', 'claude-other-9',
   ])
+})
+
+test('model IDs become names, and an unknown form stays as it is', () => {
+  assert.equal(parseModel('claude-opus-4-5-20251101')?.title, 'Claude Opus 4.5')
+  assert.equal(parseModel('claude-sonnet-5')?.title, 'Claude Sonnet 5')
+  assert.equal(parseModel('claude-opus-4-20250514')?.title, 'Claude Opus 4')
+  assert.equal(parseModel('gpt-x'), null)
+  // The featured cards find their score by this name.
+  for (const { id } of FEATURED) assert.ok(INTELLIGENCE.some(({ model }) => model === parseModel(id)?.title), id)
 })

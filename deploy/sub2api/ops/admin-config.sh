@@ -154,7 +154,7 @@ else
   write PUT "/api/v1/admin/groups/$gid" "$work/g.put" "group $GROUP"
 fi
 
-# 5. the channel (row 8): the 10 models, linked to the group, no price card of its own (section 11)
+# 5. the channel (row 8): the 11 models, linked to the group, no price card of its own (section 11)
 cfields() { jq -nc --argjson g "${1:-0}" --argjson m "$models" '{description: "", status: "active", group_ids: [$g],
   model_mapping: {anthropic: $m}, billing_model_source: "requested", restrict_models: false,
   model_pricing: []}'; }
@@ -172,7 +172,7 @@ else
   write PUT "/api/v1/admin/channels/$cid" "$work/ch.put" "channel $CHANNEL"
 fi
 
-# 6. the upstream account(s) the owner entered (row 7): only this group, the 10-model allow-list,
+# 6. the upstream account(s) the owner entered (row 7): only this group, the 11-model allow-list,
 # proxy s-old-socks5.
 # The response has the secrets removed; sending the rest back keeps the stored secrets
 # (service.MergePreservingSensitiveCreds), so no credential passes through this script.

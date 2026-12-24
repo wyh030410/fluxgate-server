@@ -3,9 +3,9 @@
 #   bash deploy/sub2api/ops/test/check-models-test.sh
 # The stub database and plaza hold exactly what ops/admin-config.sh leaves: allow-lists and the plaza are the
 # list in priced-models.txt, the override is the pinned file, one revoked key, proxy s-old-socks5.
-# M1 the 10 launch models: check-models OK
+# M1 the 11 launch models: check-models OK
 # M2 switch-day fallback (RUNBOOK section 7): claude-sonnet-5-6 taken off priced-models.txt and, by
-#    admin-config.sh, off the allow-lists and the plaza; the pinned override still has its key: OK with 9
+#    admin-config.sh, off the allow-lists and the plaza; the pinned override still has its key: OK with 10
 #    and one skip line for that key (M2b: the same with claude-opus-5-6)
 # M3 the same, but the plaza still lists claude-sonnet-5-6: FAIL (extra model)
 # M4 the stack copy of the override differs by one byte: FAIL (sha256)
@@ -88,17 +88,17 @@ run() { # list-file-lines models plaza-json -> rc; output in $work/out.log
 ten=$(printf '%s\n' "$all" | grep -vx claude-sonnet-5-6)
 
 run "$all" "$all" "$(plaza "$all")"; rc=$?
-[ "$rc" = 0 ] && grep -q 'exactly the 10 priced models' "$work/out.log" && [ "$(grep -c 'are the flat prices, no intervals' "$work/out.log")" = 3 ] \
-  && ok "M1 10 models: check-models OK, 3 flat-price rows" || no "M1 rc=$rc $(grep FAIL "$work/out.log" | tr '\n' ';')"
+[ "$rc" = 0 ] && grep -q 'exactly the 11 priced models' "$work/out.log" && [ "$(grep -c 'are the flat prices, no intervals' "$work/out.log")" = 3 ] \
+  && ok "M1 11 models: check-models OK, 3 flat-price rows" || no "M1 rc=$rc $(grep FAIL "$work/out.log" | tr '\n' ';')"
 
 run "$ten" "$ten" "$(plaza "$ten")"; rc=$?
-[ "$rc" = 0 ] && grep -q 'exactly the 9 priced models' "$work/out.log" && [ "$(grep -c 'are the flat prices, no intervals' "$work/out.log")" = 2 ] \
+[ "$rc" = 0 ] && grep -q 'exactly the 10 priced models' "$work/out.log" && [ "$(grep -c 'are the flat prices, no intervals' "$work/out.log")" = 2 ] \
   && [ "$(grep -c 'claude-sonnet-5-6' "$work/out.log")" = 1 ] && grep -q '^skip price override: claude-sonnet-5-6 is in the pinned file but not in priced-models.txt' "$work/out.log" \
-  && ok "M2 claude-sonnet-5-6 taken off: check-models OK with 9, one skip line for its override key" || no "M2 rc=$rc $(grep -E 'FAIL|skip' "$work/out.log" | tr '\n' ';')"
+  && ok "M2 claude-sonnet-5-6 taken off: check-models OK with 10, one skip line for its override key" || no "M2 rc=$rc $(grep -E 'FAIL|skip' "$work/out.log" | tr '\n' ';')"
 nine=$(printf '%s\n' "$all" | grep -vx claude-opus-5-6)
 run "$nine" "$nine" "$(plaza "$nine")"; rc=$?
-[ "$rc" = 0 ] && grep -q 'exactly the 9 priced models' "$work/out.log" && grep -q '^skip price override: claude-opus-5-6' "$work/out.log" \
-  && ok "M2b claude-opus-5-6 taken off: check-models OK with 9, one skip line" || no "M2b rc=$rc $(grep -E 'FAIL|skip' "$work/out.log" | tr '\n' ';')"
+[ "$rc" = 0 ] && grep -q 'exactly the 10 priced models' "$work/out.log" && grep -q '^skip price override: claude-opus-5-6' "$work/out.log" \
+  && ok "M2b claude-opus-5-6 taken off: check-models OK with 10, one skip line" || no "M2b rc=$rc $(grep -E 'FAIL|skip' "$work/out.log" | tr '\n' ';')"
 
 run "$ten" "$ten" "$(plaza "$all")"; rc=$?
 [ "$rc" = 1 ] && grep -q 'FAIL plaza group fluxgate-anthropic: extra=\[claude-sonnet-5-6\]' "$work/out.log" \

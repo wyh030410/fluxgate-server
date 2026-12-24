@@ -1,10 +1,12 @@
-# The 10 models sold at launch (PLAN section 11). Every one must be priced; nothing else may be
+# The 11 models sold at launch (PLAN section 11). Every one must be priced; nothing else may be
 # enabled in any channel or upstream account (gateway launch condition: an unpriced model
 # passes the eligibility check with no limit). Checked by ops/check-models.sh.
 # Opus 5.6 and Sonnet 5.6 were added by the owner on 2026-12-23; their IDs are gateway's (Anthropic's
 # model pages; no dated snapshot IDs exist).
 # Sonnet 4.5 was taken off by the owner on 2026-12-24: Anthropic retired it on 2026-11-30 and the
 # upstream answers 404. claude-opus-4-5-20251101 retires on 2027-01-22 and has to go before then.
+# Fable 5.2 was added by the owner on 2026-12-24 at the official price sub2api ships ($8 / $40 per 1M).
+claude-fable-5-2
 claude-opus-4-8
 claude-opus-5-5
 claude-sonnet-5

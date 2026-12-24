@@ -10,6 +10,8 @@ export default defineConfig({
     outDir: 'dist',
     emptyOutDir: true,
     assetsDir: 'site',
+    // The CSP blocks data: addresses.
+    assetsInlineLimit: 0,
     rollupOptions: {
       input: { home: 'home.html', models: 'models.html', docs: 'docs.html', playground: 'playground.html' },
     },

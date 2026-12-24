@@ -1,18 +1,25 @@
 import { useMemo, useState } from 'react'
 import { Compare } from '../components/Compare.tsx'
 import { Copy } from '../components/Copy.tsx'
+import { ClientHint } from '../components/ClientDownload.tsx'
+import { Icon, Mascot } from '../components/Icon.tsx'
+import { Pet } from '../components/Pet.tsx'
+import { Benchmarks } from '../components/Benchmarks.tsx'
+import { Featured } from '../components/Featured.tsx'
 import { OfferCard } from '../components/OfferCard.tsx'
 import { useDiscountDescription } from '../description.ts'
 import { ApiError } from '../lib/api.ts'
 import { apiOrigin, consolePaths, pages } from '../lib/links.ts'
 import {
-  discountLabel, formatCny, formatUsd, offersOf, paidTiers, plazaDiscount, platformName, type Offer, type Plaza, type PlazaGroup,
+  discountLabel, formatCny, formatUsd, newestFirst, offersOf, paidTiers, plazaDiscount, platformName, type Offer, type Plaza, type PlazaGroup,
 } from '../lib/plaza.ts'
+import { parseModel } from '../lib/models.ts'
 import { CNY_PER_USD } from '../lib/price.ts'
 import { mount } from '../mount.tsx'
 import { useSite } from '../session.tsx'
 
 const MAX_PICKS = 6
+const PET_LINES = ['勾选「对比」，两个以上就能比价格。', '模型名旁边可以一键复制。', '把我拎起来试试？']
 
 function GroupHead({ group }: { group: PlazaGroup }) {
   const { settings } = useSite()
@@ -43,7 +50,11 @@ function lowestInput(offer: Offer): number {
 }
 
 function Catalog({ plaza }: { plaza: Plaza }) {
-  const offers = useMemo(() => offersOf(plaza), [plaza])
+  const offers = useMemo(() => {
+    const all = offersOf(plaza)
+    const order = newestFirst(all.map(({ model }) => model.name))
+    return all.sort((a, b) => order.indexOf(a.model.name) - order.indexOf(b.model.name))
+  }, [plaza])
   const [query, setQuery] = useState('')
   const [platform, setPlatform] = useState('')
   const [view, setView] = useState<'group' | 'model'>('group')
@@ -55,7 +66,7 @@ function Catalog({ plaza }: { plaza: Plaza }) {
   const visible = offers.filter(
     ({ model, group }) =>
       (!platform || model.platform === platform) &&
-      (!needle || model.name.toLowerCase().includes(needle) || group.name.toLowerCase().includes(needle)),
+      (!needle || model.name.toLowerCase().includes(needle) || parseModel(model.name)?.title.toLowerCase().includes(needle) || group.name.toLowerCase().includes(needle)),
   )
 
   const sections = new Map<string, Offer[]>()
@@ -73,9 +84,38 @@ function Catalog({ plaza }: { plaza: Plaza }) {
   }
 
   if (!offers.length) return <p className="state">目前没有公开的模型价格。</p>
+  const discount = discountLabel(plazaDiscount(plaza))
   return (
     <>
-      <div className="filters">
+      <section className="stage" aria-label="在售模型">
+        <p className="stageKicker" aria-hidden="true">MODEL PLAZA</p>
+        <h2>{platforms.length} 家厂商 · {new Set(offers.map(({ model }) => model.name)).size} 个模型</h2>
+        <p className="muted">选好模型，看分组和价格</p>
+        <div className="stageCards">
+          {platforms.map((name) => (
+            <a className="vendorCard" key={name} href="#prices" onClick={() => {
+              setQuery('')
+              setPlatform(platforms.length > 1 ? name : '')
+            }}>
+              <span className="cardPet" aria-hidden="true" />
+              <span className="cardPetals" aria-hidden="true" />
+              <span className="cardText">
+                <b>{platformName(name)}</b>
+                <small>{new Set(offers.filter(({ model }) => model.platform === name).map(({ model }) => model.name)).size} 个模型</small>
+                {discount && <em>{discount}</em>}
+              </span>
+            </a>
+          ))}
+        </div>
+      </section>
+      <section className="featuredModels">
+        <h2 className="withIcon">
+          <Icon name="crown" />
+          主推模型
+        </h2>
+        <Featured plaza={plaza} />
+      </section>
+      <div className="filters centered" id="prices">
         <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索模型或分组" aria-label="搜索模型或分组" />
         {platforms.length > 1 && (
           <select value={platform} onChange={(event) => setPlatform(event.target.value)} aria-label="平台">
@@ -96,7 +136,7 @@ function Catalog({ plaza }: { plaza: Plaza }) {
           </button>
         </div>
       </div>
-      {!visible.length && <p className="state">没有匹配的模型。</p>}
+      {!visible.length && <p className="state"><Mascot mood="sad" />没有匹配的模型。</p>}
       {[...sections].map(([key, list]) => (
         <section className="offerGroup" key={`${view}:${key}`}>
           {view === 'group' ? (
@@ -165,8 +205,8 @@ function PlazaState() {
       </>
     )
   }
-  if (!error) return <p className="state" role="status">正在读取模型价格…</p>
-  if (error instanceof ApiError && error.status === 404) return <p className="state">模型广场暂未开放。</p>
+  if (!error) return <p className="state" role="status"><Mascot mood="work" />正在读取模型价格…</p>
+  if (error instanceof ApiError && error.status === 404) return <p className="state"><Mascot mood="sleep" />模型广场暂未开放。</p>
   if (error instanceof ApiError && error.status === 401) {
     return (
       <p className="state">
@@ -176,6 +216,7 @@ function PlazaState() {
   }
   return (
     <p className="state" role="alert">
+      <Mascot mood="sad" />
       模型价格读取失败{error instanceof ApiError && error.status ? `（HTTP ${error.status}）` : ''}。
       <button type="button" className="button small" onClick={reloadPlaza}>
         重试
@@ -187,11 +228,27 @@ function PlazaState() {
 function Models() {
   return (
     <main className="page">
-      <h1>模型广场</h1>
+      <h1 className="withIcon">
+        <Icon name="price" />
+        模型广场
+      </h1>
       <p className="lede">
         价格以美元计，已包含分组倍率。人民币价按 1 美元余额 = {CNY_PER_USD} 元人民币折算。可用模型取决于密钥所在的分组，实际扣费以控制台的使用记录为准。
       </p>
+      <p className="actions">
+        <a className="button primary" href={pages.docs}>
+          查看接入文档
+        </a>
+      </p>
+      <ClientHint />
       <PlazaState />
+      <section className="bench" id="bench">
+        <h2 className="withIcon">
+          <Icon name="trophy" />
+          跑分对比
+        </h2>
+        <Benchmarks />
+      </section>
       <section className="endpoints">
         <h2>API 接口地址</h2>
         <dl>
@@ -207,6 +264,7 @@ function Models() {
           目前只支持 Claude Code，接入方法和原因见<a href={pages.docs}>文档</a>。
         </p>
       </section>
+      <Pet lines={PET_LINES} />
     </main>
   )
 }

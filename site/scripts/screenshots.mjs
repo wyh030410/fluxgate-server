@@ -6,6 +6,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { chromium } from 'playwright'
+import { ICONS } from '../src/components/icons.ts'
 import { formatCny } from '../src/lib/plaza.ts'
 import { CNY_PER_USD } from '../src/lib/price.ts'
 import { BAD_CLIENTS, CLIENT } from '../test/client-fixtures.ts'
@@ -18,7 +19,7 @@ mkdirSync(out, { recursive: true })
 const SIZES = { desktop: { width: 1440, height: 900 }, mobile: { width: 390, height: 844 } }
 const PAGES = {
   home: ['/', 'Claude Code'],
-  models: ['/models.html', 'claude-opus-5-5'],
+  models: ['/models.html', 'Claude Opus 5.5'],
   docs: ['/docs.html', '快速入门'],
   'docs-en': ['/docs.html#en-start', 'Get started'],
   playground: ['/playground.html', '操练场'],
@@ -31,12 +32,12 @@ const server = await startServer()
 const browser = await chromium.launch({ channel: process.env.CI ? undefined : 'chrome', headless: true })
 const problems = []
 
-async function open(size, signedIn, theme = 'dark') {
+async function open(size, signedIn, theme) {
   const context = await browser.newContext({ viewport: SIZES[size], reducedMotion: 'reduce', locale: 'zh-CN' })
   await context.addInitScript(([token, value]) => {
     if (token) localStorage.setItem('auth_token', token)
-    localStorage.setItem('theme', value)
-  }, [signedIn ? TOKEN : '', theme])
+    if (value) localStorage.setItem('theme', value)
+  }, [signedIn ? TOKEN : '', theme ?? ''])
   context.setDefaultTimeout(8000)
   const page = await context.newPage()
   page.on('pageerror', (error) => problems.push(`${page.url()}: ${error}`))
@@ -153,10 +154,98 @@ async function interactions() {
   await page.getByRole('heading', { name: 'Documentation' }).waitFor()
   await page.context().close()
 
-  const light = await open('desktop', false, 'light')
-  await light.goto(server.origin, { waitUntil: 'networkidle' })
-  await light.screenshot({ path: path.join(out, 'home-light-desktop.png') })
-  await light.context().close()
+  // The pet answers a click, can be dragged and falls back, and stays hidden once it is sent away.
+  const visitor = await open('desktop', false)
+  await visitor.goto(server.origin, { waitUntil: 'networkidle' })
+  const pet = visitor.locator('.pet')
+  const start = await pet.boundingBox()
+  assert.equal((await visitor.locator('.petSprite').boundingBox()).height, start.height)
+  await visitor.mouse.move(start.x + 60, start.y + 90)
+  await visitor.mouse.down()
+  await visitor.mouse.up()
+  await visitor.locator('.petLine').waitFor()
+  await visitor.screenshot({ path: path.join(out, 'pet-desktop.png') })
+  await visitor.mouse.down()
+  await visitor.mouse.move(start.x - 240, start.y - 210, { steps: 5 })
+  const lifted = await pet.boundingBox()
+  assert.ok(lifted.y < start.y - 250 && lifted.x < start.x - 250, 'the pet was not lifted')
+  await visitor.mouse.up()
+  await visitor.waitForFunction((y) => Math.abs(document.querySelector('.pet').getBoundingClientRect().y - y) < 1, start.y)
+  // What it says stays inside the window at the left edge too.
+  const dropped = await pet.boundingBox()
+  await visitor.mouse.move(dropped.x + 60, dropped.y + 90)
+  await visitor.mouse.down()
+  await visitor.mouse.move(0, dropped.y + 90, { steps: 5 })
+  await visitor.mouse.up()
+  await visitor.waitForFunction(() => document.querySelector('.petSprite').dataset.mood === 'idle')
+  await visitor.mouse.click(60, start.y + 90)
+  assert.ok((await visitor.locator('.petLine').boundingBox()).x >= 0, 'the speech bubble is cut off')
+  await visitor.getByRole('button', { name: '隐藏桌宠' }).click()
+  await visitor.reload({ waitUntil: 'networkidle' })
+  assert.equal(await pet.count(), 0)
+  await visitor.getByRole('button', { name: '叫出桌宠' }).click()
+  await pet.waitFor()
+
+  // Dark only: the console follows unless the visitor has chosen a theme there, which is left alone.
+  const background = (page) => page.evaluate(() => [localStorage.getItem('theme'), getComputedStyle(document.body).backgroundColor])
+  assert.deepEqual(await background(visitor), ['dark', 'rgb(26, 25, 23)'])
+  const chosen = await open('desktop', false, 'light')
+  await chosen.goto(server.origin, { waitUntil: 'networkidle' })
+  assert.deepEqual(await background(chosen), ['light', 'rgb(26, 25, 23)'])
+  await chosen.context().close()
+
+  // The featured models: a price only for one that is on sale.
+  const launch = server.state.plaza
+  server.state.plaza = launchPlaza(0.3)
+  const featured = await open('desktop', false)
+  for (const url of ['/', '/models.html']) {
+    await featured.goto(server.origin + url, { waitUntil: 'networkidle' })
+    for (const text of await featured.locator('.featuredCard').allInnerTexts()) assert.ok(text.includes('$') && text.includes('官方价三折') && !text.includes('暂未上架'), text)
+    assert.equal(await featured.locator('.bars').count(), 5)
+  }
+  assert.match(await featured.locator('.offer').first().innerText(), /^Claude Opus 5\.6/)
+  await featured.getByRole('searchbox').fill('opus 5.6')
+  assert.equal(await featured.locator('.offer').count(), 1)
+  const models = server.state.plaza.data.groups[0].models
+  models.splice(models.findIndex(({ name }) => name === 'claude-fable-5-2'), 1)
+  await featured.goto(server.origin, { waitUntil: 'networkidle' })
+  const missing = await featured.locator('.featuredCard.fable').innerText()
+  assert.ok(missing.includes('暂未上架') && !missing.includes('$'), missing)
+  await featured.goto(`${server.origin}/models.html`, { waitUntil: 'networkidle' })
+  await featured.getByRole('searchbox').fill('no such model')
+  const mascot = await featured.locator('.state .mascot').boundingBox()
+  assert.deepEqual([mascot.width, mascot.height], [60, 74])
+  await featured.context().close()
+  server.state.plaza = launch
+  await visitor.context().close()
+
+  // All pixel art is found, and the icons are the ones of icons.png.
+  const art = await open('desktop', false)
+  await art.goto(server.origin, { waitUntil: 'networkidle' })
+  const pictures = await art.evaluate(async () => {
+    const load = async (element) => {
+      const image = new Image()
+      image.src = getComputedStyle(element).backgroundImage.slice(5, -2)
+      await image.decode()
+      return [image.naturalWidth, image.naturalHeight]
+    }
+    return Promise.all(['.town', '.train', '.cloud.one', '.cloud.two', '.botFace', '.icon', '.siteFooter', '.fable .scene', '.opus .scene', '.sonnet .scene'].map((name) => load(document.querySelector(name))))
+  })
+  assert.deepEqual(pictures, [[720, 84], [98, 19], [62, 20], [36, 20], [240, 740], [24 * ICONS.length, 24], [960, 110], [220, 80], [220, 80], [220, 80]])
+  await art.context().close()
+
+  // With normal motion, everything on the home page appears while scrolling, and a focused control at once.
+  const moving = await browser.newContext({ viewport: SIZES.desktop, reducedMotion: 'no-preference' })
+  const home = await moving.newPage()
+  await home.goto(server.origin, { waitUntil: 'networkidle' })
+  await home.locator('.faq summary').first().focus()
+  assert.equal(await home.locator('.faq details').first().evaluate((element) => getComputedStyle(element).opacity), '1')
+  for (let y = 0; y < await home.evaluate(() => document.documentElement.scrollHeight); y += 500) {
+    await home.evaluate((top) => scrollTo({ top, behavior: 'instant' }), y)
+    await home.waitForTimeout(120)
+  }
+  await home.waitForFunction(() => !document.querySelector('.reveal:not(.revealed)'))
+  await moving.close()
 }
 
 /**
@@ -292,12 +381,14 @@ async function prices() {
 
       await page.goto(`${server.origin}/models.html`, { waitUntil: 'networkidle' })
       for (const card of await cards(page)) assert.ok(card.includes(zh), card)
-      assert.ok((await page.locator('.offer').first().innerText()).includes(formatCny(rate)), 'no yuan price')
+      // Haiku 4.5: official input price $1.
+      const haiku = page.locator('.offer', { hasText: 'Claude Haiku 4.5' })
+      assert.ok((await haiku.innerText()).includes(formatCny(rate)), 'no yuan price')
       await page.locator('.plazaDiscount', { hasText: zh }).getByText(formatCny(10 * rate)).waitFor()
       assert.ok((await description()).includes(zh))
       await fits('models')
       await save('models', { fullPage: true })
-      for (const box of (await page.getByRole('checkbox', { name: '对比' }).all()).slice(0, 2)) await box.check()
+      for (const card of [page.locator('.offer').first(), haiku]) await card.getByRole('checkbox', { name: '加入对比' }).check()
       await page.getByRole('button', { name: '开始对比' }).click()
       assert.equal(await page.locator('.compare td', { hasText: zh }).count(), 2)
       assert.ok((await page.locator('.compare').innerText()).includes(formatCny(rate)))
@@ -337,8 +428,9 @@ async function prices() {
   server.state.plaza.data.groups[0].models[0].official_pricing = null
   let page = await open390('/models.html')
   let texts = await cards(page)
-  assert.ok(texts[0].includes('$0.30') && !texts[0].includes('官方'), texts[0])
-  assert.ok(texts[1].includes('官方价三折'), texts[1])
+  const changed = server.state.plaza.data.groups[0].models[0].name
+  assert.equal(texts.filter((text) => !text.includes('官方')).length, 1)
+  for (const text of texts) assert.equal(text.includes('官方价三折'), !text.includes(changed), text)
   assert.equal(await page.locator('.plazaDiscount').count(), 0)
   await page.screenshot({ path: path.join(out, 'price-no-official-mobile.png') })
   await page.context().close()
@@ -409,6 +501,13 @@ async function client() {
     await card.scrollIntoViewIfNeeded()
     await save(view, 'published-entry', {})
   }))
+
+  // The hint on the model page leads to the entry, which only appears after its manifest has loaded.
+  const hint = await open('desktop', false)
+  await hint.goto(`${server.origin}/models.html`, { waitUntil: 'networkidle' })
+  await hint.getByRole('link', { name: '使用 Windows 客户端' }).click()
+  await hint.waitForFunction(() => document.querySelector('#client')?.getBoundingClientRect().top < 200)
+  await hint.context().close()
 
   const before = problems.length
   const desktop = views.filter(({ size }) => size === 'desktop')

@@ -132,9 +132,9 @@ test("the client is offered only by the component that needs a valid manifest", 
 
 test("only clients that work with the Claude group are offered", () => {
   // The site sells Claude models only. Bring a client back together with a group that serves it.
-  // plaza.ts is left out: it names every platform sub2api can report.
+  // Left out: plaza.ts names every platform sub2api can report, and models.ts the other models in the test results.
   const unsupported = /codex|gemini|responses api|\/v1\/responses|responses 接口/i;
-  assert.deepEqual(sources.filter(({ name, text }) => name !== "src/lib/plaza.ts" && unsupported.test(text)).map(({ name }) => name), []);
+  assert.deepEqual(sources.filter(({ name, text }) => !["src/lib/plaza.ts", "src/lib/models.ts"].includes(name) && unsupported.test(text)).map(({ name }) => name), []);
 });
 
 test("the site sends nobody to an interface the Claude Code only group refuses", () => {
@@ -239,4 +239,10 @@ test("every response field the site reads is sent by sub2api", () => {
     assert.ok(fields.length, name);
     for (const field of fields) assert.ok(struct.has(field), `${name}.${field} is not in the sub2api response`);
   }
+});
+
+test("the heading font has every character of the site", () => {
+  const glyphs = new Set(read("site/src/assets/heading-glyphs.txt"));
+  const missing = new Set(sources.filter(({ name }) => /^src\/.*\.(tsx?|html)$/.test(name)).flatMap(({ text }) => [...text].filter((c) => c > "\u2000" && !glyphs.has(c))));
+  assert.deepEqual([...missing], [], "run site/scripts/subset-font.py");
 });

@@ -2,7 +2,7 @@
 GET	/	200	sub2api	Fluxgate	static home (public site, PR #46); mode header repeated in location = /
 GET	/models.html	200	-	Fluxgate	static public site (PR #46)
 GET	/docs.html	200	-	-	static
-GET	/site/theme-1.js	200	-	hdr:^x-content-type-options: *nosniff	public site assets under /site/ with nosniff (B1)
+GET	/site/theme-3.js	200	-	hdr:^x-content-type-options: *nosniff	public site assets under /site/ with nosniff (B1)
 GET	/	200	-	hdr:^content-security-policy:.*default-src 'none'	site CSP on every page (B1)
 GET	/	200	-	hdr:^x-content-type-options: *nosniff	nosniff on every page (B1)
 GET	/home.html	200	-	hdr:^content-security-policy:.*default-src 'none'	site CSP on every page (B1)
@@ -27,6 +27,10 @@ GET	/usage-logs	302	sub2api	-	-> /usage
 GET	/oauth/oidc	302	sub2api	-	old OIDC callback -> /login
 GET	/oauth/desktop/authorize?client_id=fluxgate-agent&state=x	200	sub2api	hdr:^content-type: *text/html; charset=utf-8	old desktop client sign-in: static discontinued notice page, no redirect (temporary, switch day + 30; compat-check.sh)
 GET	/login	200	sub2api	hdr:^content-security-policy:.*nonce-	sub2api SPA with its own nonce CSP (L6)
+GET	/login	200	sub2api	/site/console-1/style.css	nginx adds the sign-in pages' stylesheet
+GET	/site/console-1/style.css	200	-	hdr:^content-type: *text/css	stylesheet of the sign-in pages
+GET	/site/console-1/pet.png	200	-	-	picture on the sign-in pages
+GET	/site/console-1/dusk.png	200	-	-	picture on the sign-in pages
 GET	/login	200	sub2api	hdr:^content-security-policy: script-src 'self' 'unsafe-inline'; style-src	second console CSP from nginx (security item 4), enforcing, third-party scripts blocked
 GET	/register	200	sub2api	-	sub2api SPA (registration flag decides)
 GET	/dashboard	200	sub2api	-	sub2api SPA

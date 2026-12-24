@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { checksumsHref, formatBytes, formatMiB, loadRelease, type ClientRelease } from '../lib/client.ts'
 import { consolePaths } from '../lib/links.ts'
+import { useLinkedSection } from '../motion.ts'
 
 const TEXT = {
   zh: {
@@ -31,11 +32,14 @@ const TEXT = {
 
 export const clientTitle = (language: keyof typeof TEXT) => TEXT[language].title
 
+// One request for all parts of a page that ask.
+let request: Promise<ClientRelease | null> | undefined
+
 /** The published client; `null` while loading and when there is none, so callers show nothing. */
 export function useClientRelease() {
   const [release, setRelease] = useState<ClientRelease | null>(null)
   useEffect(() => {
-    void loadRelease().then(setRelease)
+    void (request ??= loadRelease()).then(setRelease)
   }, [])
   return release
 }
@@ -44,6 +48,7 @@ export function useClientRelease() {
 export function ClientDownload({ release, language = 'zh', id, className }: { release: ClientRelease; language?: keyof typeof TEXT; id: string; className?: string }) {
   const text = TEXT[language]
   const [before, link, after] = text.connect
+  useLinkedSection(id)
   return (
     <section className={className} id={id}>
       <h2>{text.title}</h2>
@@ -77,3 +82,38 @@ export function ClientDownload({ release, language = 'zh', id, className }: { re
     </section>
   )
 }
+
+/** The button in the first screen of the home page. */
+export function ClientButton() {
+  return (
+    useClientRelease() && (
+      <a className="button" href="#client">
+        下载 Windows 版
+      </a>
+    )
+  )
+}
+
+/** The line under those buttons. */
+export function ClientLine() {
+  const release = useClientRelease()
+  return (
+    release && (
+      <p className="note">
+        <strong>Windows {release.version}</strong>　·　Windows 10/11 64 位　·　内置 Claude Code
+      </p>
+    )
+  )
+}
+
+export function ClientHint() {
+  return (
+    useClientRelease() && (
+      <p className="muted">
+        想直接对话？<a href="/#client">使用 Windows 客户端</a>，粘贴自己的密钥就能选择模型。
+      </p>
+    )
+  )
+}
+
+export const MockTitle = () => (useClientRelease() ? 'Fluxgate 客户端' : 'Claude Code')
