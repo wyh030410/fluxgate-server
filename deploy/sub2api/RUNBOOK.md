@@ -85,7 +85,7 @@ worker（在主机上，只用 curl 和 jq，不编译）：
 9. 录入上游账号：平台 anthropic，**先选代理 `s-old-socks5`，再做 OAuth 授权**（业主自己的 Anthropic 登录）。分组和模型白名单不用填。如果忘了选代理就做了授权，这次 OAuth 是直连出去的：停下，告诉 coco，不要继续，也不要自己补选代理；由 coco 决定怎么处理。
 
 worker：
-10. `sudo bash ops/admin-config.sh apply`（第二遍）：同样先探测一次（失败就停，不改直连）。账号的代理如果不是 `s-old-socks5`（没选或选了别的），脚本停下报告，不会默默补上，由 coco 决定。通过后把账号挂到这个分组、设好 10 个模型的白名单（第 7 项；响应里的凭据已脱敏，送回时 sub2api 保留原有密钥，凭据不经过脚本）。
+10. `sudo bash ops/admin-config.sh apply`（第二遍）：同样先探测一次（失败就停，不改直连）。账号的代理如果不是 `s-old-socks5`（没选或选了别的），脚本停下报告，不会默默补上，由 coco 决定。通过后把账号挂到这个分组、设好 11 个模型的白名单（第 7 项；响应里的凭据已脱敏，送回时 sub2api 保留原有密钥，凭据不经过脚本）。
     已知残留风险（上游行为，不打补丁）：0.2.31 做 OAuth 换令牌时，如果读代理记录出错，会按没有代理继续（`oauth_service.go:156-161`、`313-318`）。概率很低；脚本和切换前检查看不到这种一次性的直连。
 11. `sudo bash ops/check-models.sh`。除了“已撤销密钥”一项，其余都应是 ok（包括每个启用的上游账号都用 `s-old-socks5`）。
 
@@ -265,14 +265,14 @@ sudo bash ops/rollback.sh --image-only # 只换镜像（升级没有跑迁移时
 | 并发上限 | `sudo docker compose exec -T postgres psql -U sub2api_backup -d sub2api -Atc "select key, value from settings where key = 'default_concurrency' or key like 'auth_source_default_%_concurrency' order by key"` | 正好 8 行，每一行都是 `3`：`default_concurrency` 加上 7 个注册来源（dingtalk、email、github、google、linuxdo、oidc、wechat，0.2.31 的全部来源）。上游默认是 5（PLAN §12，coco 定 3）。少行或不是 3 就在后台改（没启用的来源也要改），改完再查一次 |
 | 两步验证（首发关闭） | `sudo docker compose exec -T postgres psql -U sub2api_backup -d sub2api -Atc "select key, value from settings where key in ('totp_enabled','step_up_enabled') order by key"` | `step_up_enabled\|false` 和 `totp_enabled\|false`（没有这两行也算，上游默认都是关闭；PLAN §14 第 16 项）。`TOTP_ENCRYPTION_KEY` 仍按下一行检查 |
 | 应用设置 | `sudo docker compose exec -T sub2api env \| grep -E '^(JWT_ACCESS_TOKEN_EXPIRE_MINUTES\|JWT_REFRESH_TOKEN_EXPIRE_DAYS\|BILLING_MINIMUM_BALANCE_RESERVE)='`；`sudo awk -F= '/^TOTP_ENCRYPTION_KEY=/{print length($2)}' .env` | `15`、`7`，没有 `BILLING_MINIMUM_BALANCE_RESERVE`；`64`（只打印长度）。TOTP 密钥是启动条件 |
-| 模型和价格 | `sudo bash ops/check-models.sh` | `check-models OK`：每个启用的上游账号和渠道的模型白名单正好是 `ops/priced-models.txt` 的 10 个（切换当天按真实上游一行去掉了 Opus 5.6 或 Sonnet 5.6 时是剩下的）；模型广场里这些模型都有输入和输出价格，没有别的模型（不售的 4 个都不在）；分组 `fluxgate-anthropic` 的描述为空（gateway 启动条件）；分组倍率等于 `ops/owner-decisions.env` 里的 `GROUP_RATE_MULTIPLIER`（0.3；是 `PENDING_OWNER` 或无效值就失败，PLAN §14 第 6 项）；过载冷却是开启、1 分钟（PLAN §14 第 17 项）；没有仍可用的管理密钥（第 1 节第 1 步的密钥已撤销或过期，也没有旧式 `admin_api_key`）；每个启用的上游账号都用代理条目 `s-old-socks5`（启用、到期不回退） |
+| 模型和价格 | `sudo bash ops/check-models.sh` | `check-models OK`：每个启用的上游账号和渠道的模型白名单正好是 `ops/priced-models.txt` 的 11 个（切换当天按真实上游一行去掉了 Opus 5.6、Sonnet 5.6 或 Fable 5.2 时是剩下的）；模型广场里这些模型都有输入和输出价格，没有别的模型（不售的 4 个都不在）；分组 `fluxgate-anthropic` 的描述为空（gateway 启动条件）；分组倍率等于 `ops/owner-decisions.env` 里的 `GROUP_RATE_MULTIPLIER`（0.3；是 `PENDING_OWNER` 或无效值就失败，PLAN §14 第 6 项）；过载冷却是开启、1 分钟（PLAN §14 第 17 项）；没有仍可用的管理密钥（第 1 节第 1 步的密钥已撤销或过期，也没有旧式 `admin_api_key`）；每个启用的上游账号都用代理条目 `s-old-socks5`（启用、到期不回退） |
 | 日志不含凭据 | `sudo nginx -T 2>/dev/null \| grep -n error_log`；`sudo nginx -T 2>/dev/null \| grep -n access_log`；`ls /etc/nginx/sites-enabled/`；`sudo docker compose exec -T postgres psql -U postgres -Atc 'show log_statement' -c 'show log_parameter_max_length_on_error'` | `error_log` 只有两种行：每个 server 和 http 层的 `crit`，以及 `nginx.conf` main 层那一行（启动日志，可以是 `error`）。http 层如果多出一条不带 `crit` 的 `error_log`，默认 server 的请求仍会把查询串写进 error.log（安全复核实测），有就先删掉再切换。`access_log` 除了 `nginx.conf` http 层那一行（没有 server 继承它），其余都是 `fg_noquery`；`sites-enabled` 里没有 `default`（第 1 节）。`none` 和 `0`。应用日志用默认级别 info，不记录请求体和 Authorization（QA 7.5 两次导出没有发现） |
 | 云盘加密（只读） | 云控制台查看系统盘和数据盘的“加密”属性，以及自动快照的加密属性 | 都已加密。没加密时记到 PLAN §19 由 coco 决定，不在切换前自己改 |
 | 旧客户端和 URL | 在主机上：`NGINX_LOGS_CMD='sudo cat /var/log/nginx/access.log /var/log/nginx/error.log' sh tools/deploy-check/compat-check.sh https://fluxgate.tech`（必须设 `NGINX_LOGS_CMD`，否则日志检查会被跳过，输出里不能有 `skip log check`） | `compat-check OK`：`/oauth/desktop/authorize` 是静态停用提示页「此版本已停用」（一个 CSP、no-store、无跳转、哈希一致），`/api/v1/desktop/token` 401，`/pricing` 404，跳转是相对地址，凭据放在 API 查询串里返回 400，所有金丝雀不进日志 |
-| 没有客户端下载（切换当天，QA 9.5） | `sh tools/deploy-check/download-check.sh https://fluxgate.tech` | `download-check OK: no client download`：`/download/` 下任何路径（安装包，包括旧版本；`SHA256SUMS.txt`；`latest.json`）和 `/downloads/` 都是 nginx 自己的 404；首页、模型、文档、操练场页面及其加载的 `/site/` 资源里没有下载链接（见 §10 第 3 步） |
+| 旧下载地址关闭（切换当天，QA 9.5） | `sh tools/deploy-check/download-check.sh https://fluxgate.tech` | `download-check OK: old downloads closed, …`；没发布新客户端时以 `no client published` 结尾：`/download/` 下任何路径（安装包，包括旧版本；`SHA256SUMS.txt`；`latest.json`）和 `/downloads/` 都是 nginx 自己的 404；首页、模型、文档、操练场页面及其加载的 `/site/` 资源里没有下载链接（见 §10 第 3 步） |
 | 流式（切换当天，真实上游） | 用真的 Claude Code 和测试 key，经 nginx：设好 `ANTHROPIC_BASE_URL=https://fluxgate.tech` 和 `ANTHROPIC_AUTH_TOKEN` 后运行 `claude -p "Count from 1 to 300, one number per line." --model claude-haiku-4-5-20251001 --setting-sources local --output-format stream-json --include-partial-messages --verbose \| grep --line-buffered '"text_delta"' \| while IFS= read -r l; do date +%s.%N; done \| awk 'NR==1{a=$1} {b=$1} END{print "first",a,"last",b,"lines",NR}'` | 第一段和最后一段回复文字的到达时间明显相差几秒以上；几乎同时到达说明响应被缓冲了，不通过（`proxy_buffering off`）；记录两个时间和行数 |
 | 只接受 Claude Code（切换当天） | `bash tools/deploy-check/client-check.sh https://fluxgate.tech`（不带 key，不会到达模型）；再用测试 key 各发 1 次：`curl` 直接请求 `/v1/messages`、`curl` 请求 `/v1/chat/completions` | `client-check OK`；两次 `curl` 分别是 503（`this group only allows Claude Code clients`）和 403，使用记录里没有这两次请求 |
-| 真实上游（切换当天，PLAN §18 第 3 步，阻塞上线） | 用专用测试用户的 key（PLAN §11，切换当天创建），经 nginx（设 `ANTHROPIC_BASE_URL=https://fluxgate.tech`，不带 `/v1`，和 `ANTHROPIC_AUTH_TOKEN`）：① `ops/priced-models.txt` 的 10 个模型各用真的 Claude Code 发 1 次：`claude -p "Reply with ok" --model <模型> --setting-sources local`，共 10 次。分组只接受 Claude Code（业主 2026-12-24），所以不用脚本直接请求接口，也不为测试另开一个不限制的分组：OAuth 账号上的其他请求会被 sub2api 改写成 Claude Code 的样子，这正是业主要避免的。非流式、`/v1/chat/completions`、`reasoning_effort`和 `"speed": "fast"` 原来都靠脚本直接请求，现在会被分组拒绝，所以不再单独测；在后台“使用记录”里逐行核对模型、usage、`total_cost`、`actual_cost` | ① 10 次都有正常回复，`total_cost` = 官方价 × 用量（含缓存），`actual_cost` = `total_cost` × 分组倍率。用完把测试 key 停用（不删除）。**失败时**：不切流量（已切的按 PLAN §6 回维护页）；记录失败的调用、状态码和返回内容（不记 key）；先查渠道映射、账号白名单、上游额度和价卡。其他模型里某个修不好，就从渠道和账号白名单里去掉它，重跑 `check-models.sh` 和这一行，经业主同意后再上线；不改价格。**Opus 5.6 或 Sonnet 5.6 失败**（coco 决定，2026-12-23）：这个模型留在白名单外，其余模型照常上线，不阻塞切换。做法：从服务器上的 `ops/priced-models.txt` 删掉它那一行，`sudo bash ops/admin-config.sh plan` 再 `apply`（渠道、账号白名单和分组价卡随之去掉它），重跑 `check-models.sh`（少一个模型）和这一行；报告 coco（失败的调用、状态码和返回内容，不记 key），由 coco 告诉业主；之后在仓库补一个提交，同时改 `ops/priced-models.txt` 和 `tools/deploy-check/check.sh`（check.sh 断言正好 10 个模型，要改成剩下的个数，否则 deploy-check 失败）；官方价文件和它的 sha256 不用改（不在白名单的模型只是有价格，不开放路由，`check-models.sh` 打印一行 skip 跳过它） |
+| 真实上游（切换当天，PLAN §18 第 3 步，阻塞上线） | 用专用测试用户的 key（PLAN §11，切换当天创建），经 nginx（设 `ANTHROPIC_BASE_URL=https://fluxgate.tech`，不带 `/v1`，和 `ANTHROPIC_AUTH_TOKEN`）：① `ops/priced-models.txt` 的 11 个模型各用真的 Claude Code 发 1 次：`claude -p "Reply with ok" --model <模型> --setting-sources local`，共 11 次。分组只接受 Claude Code（业主 2026-12-24），所以不用脚本直接请求接口，也不为测试另开一个不限制的分组：OAuth 账号上的其他请求会被 sub2api 改写成 Claude Code 的样子，这正是业主要避免的。非流式、`/v1/chat/completions`、`reasoning_effort`和 `"speed": "fast"` 原来都靠脚本直接请求，现在会被分组拒绝，所以不再单独测；在后台“使用记录”里逐行核对模型、usage、`total_cost`、`actual_cost` | ① 11 次都有正常回复，`total_cost` = 官方价 × 用量（含缓存），`actual_cost` = `total_cost` × 分组倍率。用完把测试 key 停用（不删除）。**失败时**：不切流量（已切的按 PLAN §6 回维护页）；记录失败的调用、状态码和返回内容（不记 key）；先查渠道映射、账号白名单、上游额度和价卡。其他模型里某个修不好，就从渠道和账号白名单里去掉它，重跑 `check-models.sh` 和这一行，经业主同意后再上线；不改价格。**Opus 5.6 或 Sonnet 5.6 失败**（coco 决定，2026-12-23）：这个模型留在白名单外，其余模型照常上线，不阻塞切换。做法：从服务器上的 `ops/priced-models.txt` 删掉它那一行，`sudo bash ops/admin-config.sh plan` 再 `apply`（渠道、账号白名单和分组价卡随之去掉它），重跑 `check-models.sh`（少一个模型）和这一行；报告 coco（失败的调用、状态码和返回内容，不记 key），由 coco 告诉业主；之后在仓库补一个提交，同时改 `ops/priced-models.txt` 和 `tools/deploy-check/check.sh`（check.sh 断言正好 11 个模型，要改成剩下的个数，否则 deploy-check 失败）；官方价文件和它的 sha256 不用改（不在白名单的模型只是有价格，不开放路由，`check-models.sh` 打印一行 skip 跳过它） |
 | 站点 | `sh tools/deploy-check/cutover-urls.sh https://fluxgate.tech https://sub2api.fluxgate.tech` | 全部 ok（包括 `/`、各页面、`/site/` 的 CSP 和 nosniff；管理域名的行默认都期望 403） |
 
 ## 8. 监控和告警
@@ -326,9 +326,9 @@ nginx 的 error_log 是 crit（QA 7.5），按请求的错误不再写进 error.
 - QA 栈不连接任何生产数据、凭据或上游。
 - 升级、回滚和恢复演练的命令与生产相同。
 
-## 10. 切换当天：不带客户端，旧客户端停用，业主网页验收
+## 10. 切换当天：旧客户端停用，业主网页验收
 
-业主 2026-12-23 决定砍掉客户端项目：新系统不带客户端上线，官网不提供客户端下载，业主以后另做新客户端。**不发布 0.6.6**：安装包和 `SHA256SUMS.txt` 留在 F 盘原处，不删、不移、不上传到任何地方。切换当天的阻塞项是 QA 清单的 9.1、9.4、9.5、9.6 和 1.7。
+业主 2026-12-23 决定砍掉客户端项目：新系统不带客户端上线，官网不提供客户端下载，业主以后另做新客户端。**不发布 0.6.6**：安装包和 `SHA256SUMS.txt` 留在 F 盘原处，不删、不移、不上传到任何地方。**2026-12-24 更新**：业主要让用户下载新客户端。新客户端放在 `/client/`，用 `publish-client.sh` 单独发布（docs/SITE-DEPLOY.md「客户端下载」），可以在切换之后；没发布时官网不显示入口。下面关于 `/download/` 和旧客户端的要求不变。切换当天的阻塞项是 QA 清单的 9.1、9.4、9.5、9.6 和 1.7。
 
 0. **切站前（PLAN §18 第 5 步，和其他 nginx 文件一起）**：
    - `fluxgate-static.conf` 里 `/download/`、`/downloads/` 一律 `return 404`（nginx 自己的 404），主机上 `/var/www/fluxgate/download/` 里现有的旧安装包和 `SHA256SUMS.txt` 留在原处，但再也不会被送出；新安装包不放上去。旧客户端的更新地址也被它挡住：0.6.3（r1–r3）没有内置更新源，从不请求；0.6.4、0.6.5 候选包构建时关闭了更新；文档里写的更新地址是 `https://fluxgate.tech/download/latest.json`，同样是 404（desktop 2026-12-23 答复，security 第 2 条）。用户在自己电脑上用环境变量指向别的更新源，不在服务器的控制范围内。
@@ -336,14 +336,14 @@ nginx 的 error_log 是 crit（QA 7.5），按请求的错误不再写进 error.
    - 我们的服务器和 nginx 里没有任何把登录结果交给 `fluxgate://` 的页面或接口（旧的桌面登录在 new-api 里，切换后 new-api 停用；回调只接受 `http://127.0.0.1:<port>/callback`）。deploy-check 断言 nginx 配置和提示页里没有 `fluxgate://`（security 第 1 条）。
 1. **切站**（PLAN §18 第 7 步）：确认官网和 `/v1` 正常（§7 的站点和流式检查）。
 2. **9.1、9.4、9.6**：按 QA 清单在正式新栈上做（9.1 计费、9.4 nginx 标记复测、9.6 旧格式 key 返回干净的 401），流量切过去之前完成。
-3. **9.5 没有客户端下载**（挡上线）：
+3. **9.5 旧下载地址关闭**（挡上线）：
    ```sh
    sh tools/deploy-check/download-check.sh https://fluxgate.tech
    sh tools/deploy-check/compat-check.sh https://fluxgate.tech
    curl -s -o /dev/null -w '%{http_code}\n' https://fluxgate.tech/download/latest.json   # 必须是 404
    ```
    三项都要满足：
-   - 新站没有客户端下载入口：首页、模型、文档、操练场页面，以及它们加载的 `/site/` 资源里，没有指向 `/download`、`/downloads/`、`#download` 或 `.exe` 的链接（`download-check.sh` 第 2 部分）。官网由 web 修改，这里只检查。
+   - 没发布新客户端时，新站没有客户端下载入口；任何时候，首页、模型、文档、操练场页面，以及它们加载的 `/site/` 资源里，没有指向 `/download`、`/downloads/`、`#download` 或 `.exe` 的链接（`download-check.sh` 第 2 部分）。官网由 web 修改，这里只检查。
    - `/download/` 不提供任何安装包，旧版本也不提供，不返回 `SHA256SUMS.txt`，不返回 `latest.json`：`/download/` 和 `/downloads/` 下的每个路径都是 nginx 自己的 404，不是官网或控制台页面，没有 `Content-Disposition`（`download-check.sh` 第 1 部分；旧客户端的更新地址 `/download/latest.json` 单独再查一次，见上面第三条命令）。
    - 全站爬一遍，没有失效的下载链接，首页、文档和页脚都没有（QA 用自己的爬虫做；`download-check.sh` 覆盖上面列出的页面）。
    - `compat-check OK`：`/oauth/desktop/authorize` 是静态停用提示页（字节和仓库里的一致），`/api/v1/desktop/token` 返回 401。
@@ -374,7 +374,7 @@ nginx 的 error_log 是 crit（QA 7.5），按请求的错误不再写进 error.
 
    四步都对就算通过。任何一步不对，停在那里，把画面截图（遮住密钥）告诉负责人，不要反复试。验收完在 `API 密钥` 页删除 `owner-check`：完整密钥会留在 PowerShell 的命令历史里，删除之前一直有效，删掉之后留下的值就失效了。
 
-5. **失败时**：9.5 不通过时不标记切换完成。`/download/` 送出了文件，说明 nginx 不是本仓库的 `fluxgate-static.conf`，换回后 `nginx -t` 再 reload；页面里还有下载链接，交给 web 改，改完重跑第 3 步。1.7 不通过时按 OWNER-GUIDE C 的说明停下，告诉 coco。不删除任何文件。
+5. **失败时**：9.5 不通过时不标记切换完成。新客户端有问题时用 `publish-client.sh withdraw` 撤下，不影响网站。`/download/` 送出了文件，说明 nginx 不是本仓库的 `fluxgate-static.conf`，换回后 `nginx -t` 再 reload；页面里还有下载链接，交给 web 改，改完重跑第 3 步。1.7 不通过时按 OWNER-GUIDE C 的说明停下，告诉 coco。不删除任何文件。
 6. 切换日 + 30 天（PLAN §16），两条临时规则一起删除，`nginx -t` 后 reload：
    - `fluxgate-sub2api.conf` 里 `location = /api/v1/desktop/token` 的 401；
    - `fluxgate-sub2api.conf` 里 `location = /oauth/desktop/authorize` 的静态停用提示页（`/var/www/fluxgate/compat/desktop-upgrade.html` 可以留着，不再被引用）。
@@ -388,8 +388,8 @@ nginx 的 error_log 是 crit（QA 7.5），按请求的错误不再写进 error.
 | 事项 | 在哪里 | 为什么不在上线前做 |
 | --- | --- | --- |
 | 主机上的旧安装包和 `SHA256SUMS.txt` | `/var/www/fluxgate/download/`（以及 `/var/www/fluxgate/downloads/fluxgate-agent/`，如果有） | nginx 已经一律 404，文件不会被送出；按“不删数据”的规矩留在原处，是否移走或删除由业主决定 |
-| `/download/`、`/downloads/` 的 404 规则 | `deploy/sub2api-cutover/nginx/fluxgate-static.conf` | 保留：它挡住旧客户端的更新地址，也让 9.5 可以检查；业主以后发新客户端时再改 |
+| `/download/`、`/downloads/` 的 404 规则 | `deploy/sub2api-cutover/nginx/fluxgate-static.conf` | 保留：它挡住旧客户端的更新地址，也让 9.5 可以检查；新客户端用 `/client/`，不改这条 |
 | 旧客户端停用提示页和 `/api/v1/desktop/token` 的 401 | `fluxgate-sub2api.conf`、`compat/desktop-upgrade.html`、`qa/front-server.inc` | 旧客户端提示依赖它们，切换日 + 30 天按第 6 步删除 |
 | `^~ /api/v1/desktop/` 的 503、`/api/v1/settings/public` 的旧桌面语义说明、GATE_DESKTOP | `fluxgate-sub2api.conf`、`deploy/sub2api-cutover/ROUTES.md` #18–#19、`scripts/cutover.sh` | 旧客户端的其他请求靠 503 停止；闸门和路由表的整理不影响上线 |
 | 桌面相关的旧文档和契约测试 | `docs/DESKTOP-LOGIN.md`、`tools/contract-check/desktop-contract*.mjs`、`tools/desktop-login-e2e/`、`.github/workflows/new-api.yml` 的 Desktop 测试 | 只针对旧系统 new-api，不进入新系统的部署；删改要动 CI，留到上线后 |
-| 官网上的客户端下载入口 | 官网（web）：`site/src/lib/links.ts`、`site/src/pages/home.tsx`、`site/src/pages/models.tsx`、`site/src/docs/zh.html`、`site/src/docs/en.html` | web 在改，release 不碰官网；9.5 在切换当天检查结果 |
+| 官网上的客户端下载入口 | 官网（web）：`site/src/lib/links.ts`、`site/src/pages/home.tsx`、`site/src/pages/models.tsx`、`site/src/docs/zh.html`、`site/src/docs/en.html` | 旧入口已去掉。新入口只在 `/client/latest.json` 有效时显示（`site/src/lib/client.ts`） |

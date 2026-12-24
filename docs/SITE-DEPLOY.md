@@ -38,13 +38,14 @@ npm run typecheck && npm test && npm run build    # Node 24+
 | `/brand/`、`/favicon.ico` | 静态文件（已有） |
 | `/logo.png`、`/logo.svg` | 返回 `brand/` 里的 Fluxgate 标志，盖住 new-api 和 sub2api 自带的默认标志 |
 | `/api/v1/`、`/v1/` | 转发给 sub2api（已有）。要关闭响应缓冲，Claude Code 的回复才能逐字显示 |
+| `/client/` | Windows 客户端的安装包和 `latest.json`，见下面「客户端下载」。没发布时必须返回 404 |
 | `/login`、`/register`、`/dashboard`、`/keys`、`/usage`、`/profile`、`/assets/` | 转发给 sub2api（已有） |
 
 安全响应头建议放进一个共用的 snippet，三处都 include 它，以后只改一个地方：
 
 ```nginx
 # snippets/fluxgate-site-headers.conf
-add_header Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'" always;
+add_header Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'" always;
 add_header Referrer-Policy "strict-origin-when-cross-origin" always;
 add_header X-Content-Type-Options "nosniff" always;
 ```
@@ -73,6 +74,41 @@ location ^~ /site/ {
 静态资源用 `/site/` 而不用 `/assets/`，因为 `/assets/` 属于 sub2api 控制台。
 
 可以删除：`/plaza/`，`/theme.css`、`/theme.js`、`/docs.js`，`deploy/nginx/fluxgate` 里注入 `gate-v2.js`、`fg-nav.js`、`fg-auth.js` 的 `sub_filter`，以及 `deploy/nginx/fluxgate-public-react-preview.conf`。新站不请求 `/api/pricing` 和 `/api/status`。
+
+## 客户端下载
+
+首页和文档会请求同源的 `/client/latest.json`，内容有效时才显示 Windows 客户端的下载入口。这些文件不在公开站的构建产物里，由 `deploy/sub2api-cutover/nginx/fluxgate-static.conf` 的 `/client/` 规则提供，目录里除下面三种名字以外的文件都是 404：
+
+| 路径 | 发布时 | 没发布时 |
+| --- | --- | --- |
+| `/client/latest.json` | 200，`Content-Type: application/json`，`Cache-Control: no-cache` | 404，不能返回网页 |
+| `/client/Fluxgate-Setup-<version>-x64.exe` | 安装包 | 404 |
+| `/client/SHA256SUMS.txt` | 校验文件 | 404 |
+
+```json
+{ "version": "1.0.0", "file": "Fluxgate-Setup-1.0.0-x64.exe", "sha256": "<64 位小写十六进制>", "size": 264344933, "date": "2026-12-24" }
+```
+
+任何一项不满足，就当作没有发布，页面不显示入口，也不报错：
+
+- `version` 是三段数字，每段 1 到 4 位。
+- `file` 严格等于 `Fluxgate-Setup-<version>-x64.exe`。
+- `sha256` 是 64 位小写十六进制，有大写就不接受。
+- `size` 是字节数，正整数，不超过 4 GiB，不能写成字符串。
+- `date` 是有效日期，格式 `YYYY-MM-DD`。
+- 响应不超过 4 KB，不能重定向到别的域名。
+
+多余的字段会被忽略。下载地址由站点用校验过的 `file` 拼成，不使用清单里的任何网址。发布、撤下和回退都用脚本，它先放安装包和 `SHA256SUMS.txt`，最后放 `latest.json`，不用重载 nginx：
+
+```sh
+sudo bash deploy/sub2api-cutover/scripts/publish-client.sh publish <安装包> <构建时记下的 SHA-256>   # 再发布旧版本就是回退
+sudo bash deploy/sub2api-cutover/scripts/publish-client.sh withdraw                                # 撤下入口，安装包留在原处
+CLIENT=published CLIENT_FULL=1 sh tools/deploy-check/download-check.sh https://fluxgate.tech       # 发布后检查，会下载安装包核对 SHA-256
+```
+
+请求是同源的，CSP 不用改。
+
+没发布时，浏览器控制台会有一条 `/client/latest.json` 404 的记录，这是浏览器自己写的，属于正常情况。
 
 ## sub2api 后台配置
 
@@ -108,9 +144,10 @@ sub2api 控制台的 `payment_enabled` 默认是关闭的，保持关闭即可�
 
 ## 上线后检查
 
-- `/`、`/models.html`、`/docs.html`、`/playground.html` 返回 200，浏览器控制台没有报错。
+- `/`、`/models.html`、`/docs.html`、`/playground.html` 返回 200，浏览器控制台没有报错（没发布客户端时，`/client/latest.json` 的 404 除外）。
 - `/`、各个 `.html` 和任意一个 `/site/` 文件的响应都带有 `Content-Security-Policy` 和 `X-Content-Type-Options: nosniff`。
-- 站内没有客户端下载入口：页面里没有指向 `/download/`、`/#download`、安装包、`SHA256SUMS` 或 `fluxgate://` 的链接。构建后的浏览器检查会爬取全站确认。
+- 没发布客户端时，`/client/latest.json` 返回 404，页面里没有指向 `/client/`、安装包或 `SHA256SUMS` 的链接。发布后，首页和文档显示的版本、大小和 SHA-256 与实际文件一致，两个链接都能下载。
+- 任何时候都没有指向 `/download/`、`/#download` 或 `fluxgate://` 的链接。构建后的浏览器检查会爬取全站确认。
 - 未登录时模型广场能看到价格，并和后台配置的价格核对至少一个模型。
 - 在 `/login` 登录后回到首页，右上角显示账号和余额。
 - `/playground.html` 只显示停用说明；用 Claude Code 和自己的密钥发一条消息，回复逐字出现，`/usage` 里有对应记录。

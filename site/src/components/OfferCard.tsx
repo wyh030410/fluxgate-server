@@ -14,7 +14,11 @@ import {
   type Offer,
   type PlazaModel,
 } from '../lib/plaza.ts'
+import { FAMILY_TEXT, LATEST, parseModel } from '../lib/models.ts'
 import { Copy } from './Copy.tsx'
+import { Icon } from './Icon.tsx'
+
+const EMBLEMS = { fable: 'crown', opus: 'gem', sonnet: 'note', haiku: 'leaf' } as const
 
 const clock = (time: string) => time.replace(/^(\d{2}:\d{2}):00$/, '$1')
 
@@ -22,8 +26,31 @@ function TokenPrices({ offer }: { offer: Offer }) {
   const columns = pricedTiers(offer)
   if (!columns.length) return <p className="muted">暂无价格</p>
   const rows = PRICE_FIELDS.filter(([field]) => columns.some(({ tier }) => tier.prices[field] != null))
+  const single = columns.length === 1 ? columns[0]! : null
   return (
     <>
+      {single ? (
+        <dl className="priceGrid">
+          {rows.map(([field, label]) => (
+            <div key={field}>
+              <dt>{label}</dt>
+              <dd>
+                <b>{formatUsd(single.tier.prices[field])}</b>
+                <small> / 1M</small>
+                <span>
+                  {formatCny(single.tier.prices[field])}
+                  {single.official[field] != null && (
+                    <>
+                      {' '}
+                      · 官方 <s>{formatUsd(single.official[field])}</s>
+                    </>
+                  )}
+                </span>
+              </dd>
+            </div>
+          ))}
+        </dl>
+      ) : (
       <table className="prices">
         <thead>
           <tr>
@@ -50,6 +77,8 @@ function TokenPrices({ offer }: { offer: Offer }) {
           ))}
         </tbody>
       </table>
+      )}
+      {single?.tier.label && <p className="note">适用范围：{single.tier.label} token。</p>}
       {columns.length > 1 && (
         <p className="note">
           {offer.model.long_context_basis === 'marginal'
@@ -110,16 +139,27 @@ interface Props {
 export function OfferCard({ offer, title, picked, pickable, onPick }: Props) {
   const { model, group } = offer
   const discount = discountLabel(discountOf(offer))
+  const known = parseModel(model.name)
   return (
-    <article className={picked ? 'offer picked' : 'offer'}>
+    <article className={`offer ${known?.family ?? 'other'}${picked ? ' picked' : ''}`}>
       <div className="offerHead">
-        <h3>{title === 'model' ? <code>{model.name}</code> : group.name}</h3>
-        {title === 'model' && <Copy value={model.name} name={model.name} />}
-        <label className="pick">
-          <input type="checkbox" checked={picked} disabled={!picked && !pickable} onChange={onPick} />
-          对比
-        </label>
+        <span className="emblem">
+          <Icon name={known ? EMBLEMS[known.family] : 'terminal'} />
+        </span>
+        <div>
+          <h3>
+            {title === 'group' ? group.name : (known?.title ?? model.name)}
+            {title === 'model' && LATEST.includes(model.name) && <span className="new">最新</span>}
+          </h3>
+          {title === 'model' && (
+            <p className="offerId">
+              <code>{model.name}</code>
+              <Copy value={model.name} name={model.name} />
+            </p>
+          )}
+        </div>
       </div>
+      {title === 'model' && known && <p className="offerAbout">{FAMILY_TEXT[known.family]}</p>}
       <p className="tags">
         {model.platform !== group.platform && <span>{platformName(model.platform)}</span>}
         {discount && <span className="discount">{discount}</span>}
@@ -127,6 +167,10 @@ export function OfferCard({ offer, title, picked, pickable, onPick }: Props) {
       </p>
       {billingMode(model) === 'token' ? <TokenPrices offer={offer} /> : <UnitPrices offer={offer} />}
       <Surcharges model={model} />
+      <label className="pick">
+        <input type="checkbox" checked={picked} disabled={!picked && !pickable} onChange={onPick} />
+        加入对比
+      </label>
     </article>
   )
 }

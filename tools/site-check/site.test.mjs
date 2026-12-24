@@ -29,6 +29,10 @@ const sources = [
     .filter((name) => /\.(tsx?|css|html)$/.test(name)),
 ].map((name) => ({ name, text: read("site", name) }));
 
+const siteText = [...sources, { name: "README.md", text: read("site/README.md") }];
+const linesMatching = (pattern, files) =>
+  files.flatMap(({ name, text }) => text.split("\n").flatMap((line, i) => (pattern.test(line) ? [`${name}:${i + 1}: ${line.trim().slice(0, 120)}`] : [])));
+
 test("the public pages exist and are all built", () => {
   for (const page of ["home.html", "models.html", "docs.html", "playground.html"]) assert.ok(pageFiles.includes(page), page);
   const config = read("site/vite.config.ts");
@@ -105,21 +109,32 @@ test("nothing refers to the retired new-api site or to online payment", () => {
   assert.deepEqual(found, []);
 });
 
-test("the site has no client download and no desktop login", () => {
-  // The desktop client is discontinued. Any program can register fluxgate://, so a login must never be handed to it.
-  const client = /\/downloads?\/|#download|\.exe\b|sha256sums|latest\.json|fluxgate:|oauth\/desktop|desktop\/token|客户端|desktop client|windows (?:client|版)|安装包|installer|\sdownload(?=[\s=>])/i;
-  for (const bad of ['<a href="/download/a.zip">', '<a href="/#download">', "<a href={url} download>", "fluxgate://callback", "下载 Windows 版"]) assert.match(bad, client);
-  const found = [...sources, { name: "README.md", text: read("site/README.md") }].flatMap(({ name, text }) =>
-    text.split("\n").flatMap((line, i) => (client.test(line) ? [`${name}:${i + 1}: ${line.trim().slice(0, 120)}`] : [])),
-  );
-  assert.deepEqual(found, []);
+test("the site has no old client download and no desktop login", () => {
+  // Any program can register fluxgate://, so a login must never be handed to it.
+  const retired = /\/downloads?\/|#download|fluxgate:|oauth\/desktop|desktop\/token|\sdownload(?=[\s=>])/i;
+  for (const bad of ['<a href="/download/a.zip">', '<a href="/#download">', "<a href={url} download>", "fluxgate://callback"]) assert.match(bad, retired);
+  assert.deepEqual(linesMatching(retired, siteText), []);
+});
+
+test("the client is offered only by the component that needs a valid manifest", () => {
+  // Without /client/latest.json nothing may mention a client. site/scripts/screenshots.mjs checks the pages themselves.
+  const offer = /\/client\/|\.exe\b|sha256sums|latest\.json|客户端|desktop client|windows (?:client|版)|安装包|installer/i;
+  for (const bad of ['<a href="/client/a">', "下载 Windows 版", "SHA256SUMS.txt"]) assert.match(bad, offer);
+  const allowed = ["src/lib/client.ts", "src/components/ClientDownload.tsx", "README.md"];
+  assert.deepEqual(linesMatching(offer, siteText.filter(({ name }) => !allowed.includes(name))), []);
+
+  // The version and file name come from the manifest only.
+  const fixed = /setup-\d|(?<![\d.])\d+\.\d+\.\d+(?![\d.])/i;
+  for (const bad of ["Fluxgate-Setup-1.0.0-x64.exe", "1.0.0"]) assert.match(bad, fixed);
+  assert.deepEqual(linesMatching(fixed, siteText.filter(({ name }) => allowed.includes(name))), []);
+  assert.doesNotMatch(read("site/src/components/ClientDownload.tsx"), /innerHTML\s*=|dangerouslySetInnerHTML/);
 });
 
 test("only clients that work with the Claude group are offered", () => {
   // The site sells Claude models only. Bring a client back together with a group that serves it.
-  // plaza.ts is left out: it names every platform sub2api can report.
+  // Left out: plaza.ts names every platform sub2api can report, and models.ts the other models in the test results.
   const unsupported = /codex|gemini|responses api|\/v1\/responses|responses 接口/i;
-  assert.deepEqual(sources.filter(({ name, text }) => name !== "src/lib/plaza.ts" && unsupported.test(text)).map(({ name }) => name), []);
+  assert.deepEqual(sources.filter(({ name, text }) => !["src/lib/plaza.ts", "src/lib/models.ts"].includes(name) && unsupported.test(text)).map(({ name }) => name), []);
 });
 
 test("the site sends nobody to an interface the Claude Code only group refuses", () => {
@@ -224,4 +239,10 @@ test("every response field the site reads is sent by sub2api", () => {
     assert.ok(fields.length, name);
     for (const field of fields) assert.ok(struct.has(field), `${name}.${field} is not in the sub2api response`);
   }
+});
+
+test("the heading font has every character of the site", () => {
+  const glyphs = new Set(read("site/src/assets/heading-glyphs.txt"));
+  const missing = new Set(sources.filter(({ name }) => /^src\/.*\.(tsx?|html)$/.test(name)).flatMap(({ text }) => [...text].filter((c) => c > "\u2000" && !glyphs.has(c))));
+  assert.deepEqual([...missing], [], "run site/scripts/subset-font.py");
 });

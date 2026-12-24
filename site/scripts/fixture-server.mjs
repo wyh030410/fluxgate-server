@@ -3,10 +3,11 @@ import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs'
 import http from 'node:http'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { CLIENT } from '../test/client-fixtures.ts'
 
 const DIST = fileURLToPath(new URL('../dist/', import.meta.url))
 const fixture = (name) => readFileSync(new URL(`../../tools/site-check/fixtures/${name}`, import.meta.url), 'utf8')
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon' }
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.ico': 'image/x-icon' }
 
 // Pages and /site/ files get the shared headers that docs/SITE-DEPLOY.md prescribes, so the checks also cover the CSP.
 const note = readFileSync(new URL('../../docs/SITE-DEPLOY.md', import.meta.url), 'utf8').replaceAll('\r\n', '\n')
@@ -41,8 +42,10 @@ export function launchPlaza(rate) {
 
 /** `state` can be changed between page loads; `requests` lists the calls made with a login token or a key. */
 export async function startServer() {
-  const state = { plazaStatus: 200, plaza: fixture('model-plaza.json'), keys, failure: null }
+  const state = { plazaStatus: 200, plaza: fixture('model-plaza.json'), keys, failure: null, client: null }
   const requests = []
+  /** Requests that followed the redirect to another origin. */
+  const redirected = []
   const server = http.createServer((request, response) => {
     const url = new URL(request.url, 'http://fixture')
     const json = (status, body) => {
@@ -50,6 +53,22 @@ export async function startServer() {
       response.end(typeof body === 'string' ? body : JSON.stringify(body))
     }
     const pathname = url.pathname
+
+    // state.client: null (nothing published), or an answer such as those in BAD_CLIENTS.
+    if (pathname === '/client/latest.json' && state.client) {
+      const { status = 200, type = 'application/json', body, redirect } = state.client
+      if (redirect) {
+        response.writeHead(302, { location: `http://localhost:${server.address().port}/other-origin.json` })
+        return response.end()
+      }
+      response.writeHead(status, { 'content-type': type, 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox" })
+      return response.end(body)
+    }
+    if (pathname === '/other-origin.json') {
+      redirected.push(request.headers.host)
+      response.writeHead(200, { 'content-type': 'application/json', 'access-control-allow-origin': '*' })
+      return response.end(JSON.stringify(CLIENT))
+    }
 
     if (pathname === '/api/v1/settings/public') return json(200, fixture('settings-public.json'))
     if (pathname === '/api/v1/model-plaza') {
@@ -90,5 +109,5 @@ export async function startServer() {
     createReadStream(file).pipe(response)
   })
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
-  return { origin: `http://127.0.0.1:${server.address().port}`, state, requests, close: () => server.close() }
+  return { origin: `http://127.0.0.1:${server.address().port}`, state, requests, redirected, close: () => server.close() }
 }
