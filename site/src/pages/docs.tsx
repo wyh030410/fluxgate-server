@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ClientDownload, clientTitle, useClientRelease } from '../components/ClientDownload.tsx'
+import { Icon } from '../components/Icon.tsx'
 import { Pet } from '../components/Pet.tsx'
 import { mount } from '../mount.tsx'
 import chinese from '../docs/zh.html?raw'
@@ -213,7 +214,10 @@ function Docs() {
             {text.other}
           </button>
         </div>
-        <h1>{text.title}</h1>
+        <h1 className="withIcon">
+          <Icon name="book" />
+          {text.title}
+        </h1>
         <p className="lede">{text.lede}</p>
         {sections.map((section) => (
           <Article key={section.id} section={section} query={query} />

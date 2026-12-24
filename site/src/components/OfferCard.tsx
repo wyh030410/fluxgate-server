@@ -14,7 +14,11 @@ import {
   type Offer,
   type PlazaModel,
 } from '../lib/plaza.ts'
+import { FAMILY_TEXT, LATEST, parseModel } from '../lib/models.ts'
 import { Copy } from './Copy.tsx'
+import { Icon } from './Icon.tsx'
+
+const EMBLEMS = { fable: 'crown', opus: 'gem', sonnet: 'note', haiku: 'leaf' } as const
 
 const clock = (time: string) => time.replace(/^(\d{2}:\d{2}):00$/, '$1')
 
@@ -135,16 +139,27 @@ interface Props {
 export function OfferCard({ offer, title, picked, pickable, onPick }: Props) {
   const { model, group } = offer
   const discount = discountLabel(discountOf(offer))
+  const known = parseModel(model.name)
   return (
-    <article className={picked ? 'offer picked' : 'offer'}>
+    <article className={`offer ${known?.family ?? 'other'}${picked ? ' picked' : ''}`}>
       <div className="offerHead">
-        <h3>{title === 'model' ? <code>{model.name}</code> : group.name}</h3>
-        {title === 'model' && <Copy value={model.name} name={model.name} />}
-        <label className="pick">
-          <input type="checkbox" checked={picked} disabled={!picked && !pickable} onChange={onPick} />
-          对比
-        </label>
+        <span className="emblem">
+          <Icon name={known ? EMBLEMS[known.family] : 'terminal'} />
+        </span>
+        <div>
+          <h3>
+            {title === 'group' ? group.name : (known?.title ?? model.name)}
+            {title === 'model' && LATEST.includes(model.name) && <span className="new">最新</span>}
+          </h3>
+          {title === 'model' && (
+            <p className="offerId">
+              <code>{model.name}</code>
+              <Copy value={model.name} name={model.name} />
+            </p>
+          )}
+        </div>
       </div>
+      {title === 'model' && known && <p className="offerAbout">{FAMILY_TEXT[known.family]}</p>}
       <p className="tags">
         {model.platform !== group.platform && <span>{platformName(model.platform)}</span>}
         {discount && <span className="discount">{discount}</span>}
@@ -152,6 +167,10 @@ export function OfferCard({ offer, title, picked, pickable, onPick }: Props) {
       </p>
       {billingMode(model) === 'token' ? <TokenPrices offer={offer} /> : <UnitPrices offer={offer} />}
       <Surcharges model={model} />
+      <label className="pick">
+        <input type="checkbox" checked={picked} disabled={!picked && !pickable} onChange={onPick} />
+        加入对比
+      </label>
     </article>
   )
 }

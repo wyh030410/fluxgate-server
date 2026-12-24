@@ -132,9 +132,9 @@ test("the client is offered only by the component that needs a valid manifest", 
 
 test("only clients that work with the Claude group are offered", () => {
   // The site sells Claude models only. Bring a client back together with a group that serves it.
-  // plaza.ts is left out: it names every platform sub2api can report.
+  // Left out: plaza.ts names every platform sub2api can report, and models.ts the other models in the test results.
   const unsupported = /codex|gemini|responses api|\/v1\/responses|responses 接口/i;
-  assert.deepEqual(sources.filter(({ name, text }) => name !== "src/lib/plaza.ts" && unsupported.test(text)).map(({ name }) => name), []);
+  assert.deepEqual(sources.filter(({ name, text }) => !["src/lib/plaza.ts", "src/lib/models.ts"].includes(name) && unsupported.test(text)).map(({ name }) => name), []);
 });
 
 test("the site sends nobody to an interface the Claude Code only group refuses", () => {

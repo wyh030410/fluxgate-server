@@ -2,14 +2,18 @@ import { useMemo, useState } from 'react'
 import { Compare } from '../components/Compare.tsx'
 import { Copy } from '../components/Copy.tsx'
 import { ClientHint } from '../components/ClientDownload.tsx'
+import { Icon, Mascot } from '../components/Icon.tsx'
 import { Pet } from '../components/Pet.tsx'
+import { Benchmarks } from '../components/Benchmarks.tsx'
+import { Featured } from '../components/Featured.tsx'
 import { OfferCard } from '../components/OfferCard.tsx'
 import { useDiscountDescription } from '../description.ts'
 import { ApiError } from '../lib/api.ts'
 import { apiOrigin, consolePaths, pages } from '../lib/links.ts'
 import {
-  discountLabel, formatCny, formatUsd, offersOf, paidTiers, plazaDiscount, platformName, type Offer, type Plaza, type PlazaGroup,
+  discountLabel, formatCny, formatUsd, newestFirst, offersOf, paidTiers, plazaDiscount, platformName, type Offer, type Plaza, type PlazaGroup,
 } from '../lib/plaza.ts'
+import { parseModel } from '../lib/models.ts'
 import { CNY_PER_USD } from '../lib/price.ts'
 import { mount } from '../mount.tsx'
 import { useSite } from '../session.tsx'
@@ -46,7 +50,11 @@ function lowestInput(offer: Offer): number {
 }
 
 function Catalog({ plaza }: { plaza: Plaza }) {
-  const offers = useMemo(() => offersOf(plaza), [plaza])
+  const offers = useMemo(() => {
+    const all = offersOf(plaza)
+    const order = newestFirst(all.map(({ model }) => model.name))
+    return all.sort((a, b) => order.indexOf(a.model.name) - order.indexOf(b.model.name))
+  }, [plaza])
   const [query, setQuery] = useState('')
   const [platform, setPlatform] = useState('')
   const [view, setView] = useState<'group' | 'model'>('group')
@@ -58,7 +66,7 @@ function Catalog({ plaza }: { plaza: Plaza }) {
   const visible = offers.filter(
     ({ model, group }) =>
       (!platform || model.platform === platform) &&
-      (!needle || model.name.toLowerCase().includes(needle) || group.name.toLowerCase().includes(needle)),
+      (!needle || model.name.toLowerCase().includes(needle) || parseModel(model.name)?.title.toLowerCase().includes(needle) || group.name.toLowerCase().includes(needle)),
   )
 
   const sections = new Map<string, Offer[]>()
@@ -100,6 +108,13 @@ function Catalog({ plaza }: { plaza: Plaza }) {
           ))}
         </div>
       </section>
+      <section className="featuredModels">
+        <h2 className="withIcon">
+          <Icon name="crown" />
+          主推模型
+        </h2>
+        <Featured plaza={plaza} />
+      </section>
       <div className="filters centered" id="prices">
         <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索模型或分组" aria-label="搜索模型或分组" />
         {platforms.length > 1 && (
@@ -121,7 +136,7 @@ function Catalog({ plaza }: { plaza: Plaza }) {
           </button>
         </div>
       </div>
-      {!visible.length && <p className="state">没有匹配的模型。</p>}
+      {!visible.length && <p className="state"><Mascot mood="sad" />没有匹配的模型。</p>}
       {[...sections].map(([key, list]) => (
         <section className="offerGroup" key={`${view}:${key}`}>
           {view === 'group' ? (
@@ -190,8 +205,8 @@ function PlazaState() {
       </>
     )
   }
-  if (!error) return <p className="state" role="status">正在读取模型价格…</p>
-  if (error instanceof ApiError && error.status === 404) return <p className="state">模型广场暂未开放。</p>
+  if (!error) return <p className="state" role="status"><Mascot mood="work" />正在读取模型价格…</p>
+  if (error instanceof ApiError && error.status === 404) return <p className="state"><Mascot mood="sleep" />模型广场暂未开放。</p>
   if (error instanceof ApiError && error.status === 401) {
     return (
       <p className="state">
@@ -201,6 +216,7 @@ function PlazaState() {
   }
   return (
     <p className="state" role="alert">
+      <Mascot mood="sad" />
       模型价格读取失败{error instanceof ApiError && error.status ? `（HTTP ${error.status}）` : ''}。
       <button type="button" className="button small" onClick={reloadPlaza}>
         重试
@@ -212,7 +228,10 @@ function PlazaState() {
 function Models() {
   return (
     <main className="page">
-      <h1>模型广场</h1>
+      <h1 className="withIcon">
+        <Icon name="price" />
+        模型广场
+      </h1>
       <p className="lede">
         价格以美元计，已包含分组倍率。人民币价按 1 美元余额 = {CNY_PER_USD} 元人民币折算。可用模型取决于密钥所在的分组，实际扣费以控制台的使用记录为准。
       </p>
@@ -223,6 +242,13 @@ function Models() {
       </p>
       <ClientHint />
       <PlazaState />
+      <section className="bench" id="bench">
+        <h2 className="withIcon">
+          <Icon name="trophy" />
+          跑分对比
+        </h2>
+        <Benchmarks />
+      </section>
       <section className="endpoints">
         <h2>API 接口地址</h2>
         <dl>

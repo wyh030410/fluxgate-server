@@ -1,6 +1,9 @@
 import { useState } from 'react'
 import { ClientButton, ClientDownload, ClientLine, MockTitle, useClientRelease } from '../components/ClientDownload.tsx'
 import { Copy } from '../components/Copy.tsx'
+import { Benchmarks } from '../components/Benchmarks.tsx'
+import { Featured } from '../components/Featured.tsx'
+import { Icon } from '../components/Icon.tsx'
 import { Pet } from '../components/Pet.tsx'
 import { useDiscountDescription } from '../description.ts'
 import { apiOrigin, consolePaths, pages } from '../lib/links.ts'
@@ -86,12 +89,15 @@ function Hero() {
               模型：Claude <i>切换</i>
             </span>
             <p className="fromUser">帮我把这段会议记录整理成三条要点。</p>
-            <div className="fromBot">
-              <small>Claude</small>
-              <p>好的，整理如下：</p>
-              <p>1. 确定了下季度的上线时间。</p>
-              <p>2. 设计稿周五前交付。</p>
-              <p>3. 测试环境由运维同事负责。</p>
+            <div className="botTurn">
+              <span className="botFace" />
+              <div className="fromBot">
+                <small>Claude</small>
+                <p>好的，整理如下：</p>
+                <p>1. 确定了下季度的上线时间。</p>
+                <p>2. 设计稿周五前交付。</p>
+                <p>3. 测试环境由运维同事负责。</p>
+              </div>
             </div>
             <span className="appInput">
               <span>输入消息…</span>
@@ -99,6 +105,12 @@ function Hero() {
             </span>
           </div>
         </div>
+      </div>
+      <div className="town" aria-hidden="true">
+        <span className="cloud one" />
+        <span className="cloud two" />
+        <span className="cloud three" />
+        <span className="train" />
       </div>
     </section>
   )
@@ -110,24 +122,51 @@ function Steps() {
       <h2>三步上手</h2>
       <ol className="steps">
         <li>
+          <Icon name="envelope" />
           <h3>注册账号</h3>
           <p>
             用邮箱<a href={consolePaths.register}>注册</a>，已有账号就直接<a href={consolePaths.login}>登录</a>。
           </p>
         </li>
         <li>
+          <Icon name="key" />
           <h3>创建 API 密钥</h3>
           <p>
             在控制台的 <a href={consolePaths.keys}>API 密钥</a>页新建一把密钥，分组选 Claude 模型所在的分组。
           </p>
         </li>
         <li>
+          <Icon name="terminal" />
           <h3>开始使用</h3>
           <p>
             按<a href="/docs.html#claude">文档</a>把密钥填进 Claude Code，运行 <code>claude</code> 就能开始对话。
           </p>
         </li>
       </ol>
+    </section>
+  )
+}
+
+function Models() {
+  const { plaza } = useSite()
+  return (
+    <section className="section" id="models">
+      <h2>主推模型</h2>
+      <Featured plaza={plaza} />
+      <p>
+        <a className="accentLink" href={pages.models}>
+          查看全部模型和价格 →
+        </a>
+      </p>
+    </section>
+  )
+}
+
+function Bench() {
+  return (
+    <section className="section" id="bench">
+      <h2>Claude 有多强</h2>
+      <Benchmarks />
     </section>
   )
 }
@@ -140,23 +179,27 @@ function Features() {
       <h2>用 Fluxgate 能得到什么</h2>
       <div className="cards four">
         <article>
+          <Icon name="coin" />
           <h3>用多少付多少</h3>
           <p>按实际使用的 token 计费，没有月费。</p>
           {discount && <span className="tag">全部模型{discount}</span>}
         </article>
         <article>
+          <Icon name="price" />
           <h3>价格写清楚</h3>
           <p>
             <a href={pages.models}>模型广场</a>列出每个模型的价格，旁边就是官方价和人民币价。
           </p>
         </article>
         <article>
+          <Icon name="receipt" />
           <h3>每次扣费可查</h3>
           <p>
             在控制台的<a href={consolePaths.usage}>使用记录</a>里，能看到每次请求的用量和实际扣费。
           </p>
         </article>
         <article>
+          <Icon name="jar" />
           <h3>支持提示缓存</h3>
           <p>连续处理同一个项目时，重复的内容按更低的缓存读取价计费。</p>
         </article>
@@ -171,9 +214,9 @@ function Client() {
 }
 
 const EXAMPLES = [
-  ['读长文档', '一份项目交付说明和几条想确认的问题。', '请它整理', '交付项、截止时间和对应原文小节，标出文档里没写清的地方。'],
-  ['改代码', '一段 CSV 导入函数、带空行的输入和报错。', '请它写出', '一份修复建议和覆盖空行的回归测试草稿。'],
-  ['拆解复杂问题', '两周上线期限、团队人手和三项功能的依赖。', '请它列出', '可先交付的范围、任务顺序和需要确认的风险。'],
+  ['book', '读长文档', '一份项目交付说明和几条想确认的问题。', '请它整理', '交付项、截止时间和对应原文小节，标出文档里没写清的地方。'],
+  ['wrench', '改代码', '一段 CSV 导入函数、带空行的输入和报错。', '请它写出', '一份修复建议和覆盖空行的回归测试草稿。'],
+  ['puzzle', '拆解复杂问题', '两周上线期限、团队人手和三项功能的依赖。', '请它列出', '可先交付的范围、任务顺序和需要确认的风险。'],
 ] as const
 
 function Claude() {
@@ -181,8 +224,9 @@ function Claude() {
     <section className="section" id="claude">
       <h2>用 Claude 做什么</h2>
       <div className="cards three filled">
-        {EXAMPLES.map(([title, input, verb, output]) => (
+        {EXAMPLES.map(([icon, title, input, verb, output]) => (
           <article key={title}>
+            <Icon name={icon} />
             <h3>{title}</h3>
             <p>
               <strong>给它</strong> {input}
@@ -297,10 +341,12 @@ function Faq() {
 
 function Home() {
   useLinkedSection()
-  useReveal('.section > h2, .steps > li, .cards > *, .split > div, .numbered > li, .faq details')
+  useReveal('.section > h2, .steps > li, .cards > *, .featured > *, .benchMain, .benchTasks > *, .split > div, .numbered > li, .faq details')
   return (
     <main>
       <Hero />
+      <Models />
+      <Bench />
       <Steps />
       <Client />
       <Features />

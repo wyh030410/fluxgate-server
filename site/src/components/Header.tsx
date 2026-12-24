@@ -15,64 +15,6 @@ const NAV = [
 const isCurrent = (href: string) =>
   location.pathname === href || (href === pages.home && location.pathname === '/home.html')
 
-const THEMES = {
-  system: { label: '跟随系统', next: 'light', icon: 'M4 5h16v11H4zM9 20h6M12 16v4' },
-  light: { label: '浅色', next: 'dark', icon: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4' },
-  dark: { label: '深色', next: 'system', icon: 'M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5Z' },
-} as const
-type Theme = keyof typeof THEMES
-
-// Same key as the sub2api console, so both follow one choice. Like there, no value means the system setting.
-function savedTheme(): Theme {
-  try {
-    const value = localStorage.getItem('theme')
-    return value === 'light' || value === 'dark' ? value : 'system'
-  } catch {
-    return 'system'
-  }
-}
-
-function ThemeButton() {
-  const [theme, setTheme] = useState(savedTheme)
-  useEffect(() => {
-    const system = matchMedia('(prefers-color-scheme: dark)')
-    const apply = () => {
-      document.documentElement.dataset.theme = theme === 'system' ? (system.matches ? 'dark' : 'light') : theme
-    }
-    apply()
-    system.addEventListener('change', apply)
-    return () => system.removeEventListener('change', apply)
-  }, [theme])
-  useEffect(() => {
-    // Changed in another tab, or in the console before coming back to this page.
-    const follow = () => setTheme(savedTheme())
-    window.addEventListener('storage', follow)
-    window.addEventListener('pageshow', follow)
-    return () => {
-      window.removeEventListener('storage', follow)
-      window.removeEventListener('pageshow', follow)
-    }
-  }, [])
-  const { label, next, icon } = THEMES[theme]
-  const change = () => {
-    setTheme(next)
-    try {
-      if (next === 'system') localStorage.removeItem('theme')
-      else localStorage.setItem('theme', next)
-    } catch {
-      // Storage may be blocked; the switch still applies to this page.
-    }
-  }
-  const title = `外观：${label}，点击切换到${THEMES[next].label}`
-  return (
-    <button type="button" className="iconButton" onClick={change} aria-label={title} title={title}>
-      <svg viewBox="0 0 24 24" aria-hidden="true" key={theme}>
-        <path d={icon} />
-      </svg>
-    </button>
-  )
-}
-
 function Account() {
   const { session, settings } = useSite()
   const menu = useRef<HTMLDetailsElement>(null)
@@ -158,7 +100,6 @@ export function Header() {
             </a>
           ))}
         </nav>
-        <ThemeButton />
         <Account />
         <button
           type="button"

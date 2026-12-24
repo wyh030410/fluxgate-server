@@ -2,7 +2,7 @@
 GET	/	200	sub2api	Fluxgate	static home (public site, PR #46); mode header repeated in location = /
 GET	/models.html	200	-	Fluxgate	static public site (PR #46)
 GET	/docs.html	200	-	-	static
-GET	/site/theme-1.js	200	-	hdr:^x-content-type-options: *nosniff	public site assets under /site/ with nosniff (B1)
+GET	/site/theme-3.js	200	-	hdr:^x-content-type-options: *nosniff	public site assets under /site/ with nosniff (B1)
 GET	/	200	-	hdr:^content-security-policy:.*default-src 'none'	site CSP on every page (B1)
 GET	/	200	-	hdr:^x-content-type-options: *nosniff	nosniff on every page (B1)
 GET	/home.html	200	-	hdr:^content-security-policy:.*default-src 'none'	site CSP on every page (B1)
