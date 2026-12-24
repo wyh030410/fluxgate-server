@@ -17,6 +17,8 @@ GET	/playground.html	200	-	Fluxgate	playground page served statically (PR #48), 
 GET	/download/Fluxgate-Setup-latest-x64.exe	404	-	-	no client download (owner 2026-12-23, QA 9.5): nginx 404 even if the file is on disk
 GET	/logo.png	200	-	hdr:^content-type: *image/png	Fluxgate logo, not the SPA
 GET	/logo.svg	200	-	aria-label="Fluxgate"	Fluxgate logo, not sub2api's built-in one
+GET	/logo.svg	200	-	hdr:^content-security-policy: default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; sandbox	SVG served inert: sandbox CSP (coco and security 2026-12-24)
+GET	/brand/logo.svg	200	-	hdr:^x-content-type-options: *nosniff	brand files: nosniff with the same sandbox CSP
 GET	/pricing	404	-	-	old /pricing page gone: 404, no redirect (QA 2026-12-22)
 GET	/console	302	sub2api	-	legacy console -> /dashboard
 GET	/console/topup	302	sub2api	-	legacy -> /purchase
