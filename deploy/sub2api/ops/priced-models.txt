@@ -1,6 +1,8 @@
-# The 9 models sold at launch (PLAN section 11). Every one must be priced; nothing else may be
+# The 11 models sold at launch (PLAN section 11). Every one must be priced; nothing else may be
 # enabled in any channel or upstream account (gateway launch condition: an unpriced model
 # passes the eligibility check with no limit). Checked by ops/check-models.sh.
+# Opus 5.6 and Sonnet 5.6 were added by the owner on 2026-12-23. Their IDs come only from gateway;
+# while a line is PENDING_GATEWAY_..., admin-config.sh stops and deploy-check fails.
 claude-opus-4-8
 claude-opus-5-5
 claude-sonnet-5
@@ -10,3 +12,5 @@ claude-opus-4-6
 claude-opus-4-7
 claude-haiku-4-5-20251001
 claude-haiku-5-5
+PENDING_GATEWAY_OPUS_5_6_ID
+PENDING_GATEWAY_SONNET_5_6_ID

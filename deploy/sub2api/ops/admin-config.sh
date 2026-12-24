@@ -45,6 +45,11 @@ if ! printf '%s' "$rate" | grep -Eqx '[0-9]+(\.[0-9]+)?' || ! awk -v r="$rate" '
   echo "GROUP_RATE_MULTIPLIER in ops/owner-decisions.env is '${rate:-missing}': not a decided value; stopping" >&2; exit 1
 fi
 models=$(grep -v '^#' "$here/priced-models.txt" | grep . | jq -R . | jq -sc 'map({(.): .}) | add')
+# Opus 5.6 and Sonnet 5.6 (owner 2026-12-23): IDs, prices and card form come only from gateway;
+# stop before any request while a placeholder is left here or in the model list
+if grep -v '^#' "$here/priced-models.txt" | grep -q PENDING_GATEWAY || grep -v '^ *#' "${BASH_SOURCE[0]}" | grep -q 'PENDING_GATEWAY_[A-Z_0-9]*"'; then
+  echo "a model ID or price from gateway is still PENDING_GATEWAY (priced-models.txt or the price cards here); stopping" >&2; exit 1
+fi
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT; trap 'exit 129' HUP INT TERM   # the proxy list holds credentials
 
 api() { # method path [body-file] -> response on stdout; exits on HTTP or API error
@@ -121,11 +126,19 @@ echo '{"enabled":true,"cooldown_minutes":1}' > "$work/oc.put"
 echo "overload cooldown: $(cat "$work/oc.before") -> enabled, 1 minute"
 jq -e '.enabled == true and .cooldown_minutes == 1' "$work/oc.before" > /dev/null || write PUT /api/v1/admin/settings/overload-cooldown "$work/oc.put" "overload cooldown"
 
-# 4. the sold group (row 6): rate from ops/owner-decisions.env, empty description, Sonnet 5 card
+# 4. the sold group (row 6): rate from ops/owner-decisions.env, empty description, the Sonnet 5,
+# Opus 5.6 and Sonnet 5.6 cards (PLAN section 11; the last two wait for gateway's values)
 gfields=$(jq -nc --argjson r "$rate" '{description: "", platform: "anthropic", rate_multiplier: $r, claude_code_only: false,
   subscription_type: "standard", long_context_pricing_enabled: true,
   model_pricing: [{platform: "anthropic", models: ["claude-sonnet-5"], billing_mode: "token",
-    input_price: 0.000002, output_price: 0.00001, cache_read_price: 0.0000002, cache_write_price: 0.0000025, cache_write_1h_price: 0.000004}]}')
+    input_price: 0.000002, output_price: 0.00001, cache_read_price: 0.0000002, cache_write_price: 0.0000025, cache_write_1h_price: 0.000004},
+   {platform: "anthropic", models: ["PENDING_GATEWAY_OPUS_5_6_ID"], billing_mode: "token",
+    input_price: "PENDING_GATEWAY_PRICE", output_price: "PENDING_GATEWAY_PRICE", cache_read_price: "PENDING_GATEWAY_PRICE", cache_write_price: "PENDING_GATEWAY_PRICE", cache_write_1h_price: "PENDING_GATEWAY_PRICE"},
+   {platform: "anthropic", models: ["PENDING_GATEWAY_SONNET_5_6_ID"], billing_mode: "token",
+    input_price: "PENDING_GATEWAY_PRICE", output_price: "PENDING_GATEWAY_PRICE", cache_read_price: "PENDING_GATEWAY_PRICE", cache_write_price: "PENDING_GATEWAY_PRICE", cache_write_1h_price: "PENDING_GATEWAY_PRICE"}]}' |
+  # a card whose model is not in priced-models.txt is left out: taking a model off the list on switch
+  # day (RUNBOOK section 7, real upstream row) also takes its card off the group
+  jq -c --argjson m "$models" '.model_pricing |= map(select(all(.models[]; . as $x | $m | has($x))))')
 api GET /api/v1/admin/groups/all > "$work/g.all"
 gid=$(jq -r --arg n "$GROUP" '[.data | (if type == "object" then .items else . end)[] | select(.name == $n)] | if length == 1 then .[0].id elif length == 0 then "" else "many" end' "$work/g.all")
 [ "$gid" = many ] && { echo "more than one group named $GROUP; stopping" >&2; exit 1; }
@@ -145,7 +158,7 @@ else
   write PUT "/api/v1/admin/groups/$gid" "$work/g.put" "group $GROUP"
 fi
 
-# 5. the channel (row 8): the 9 models, linked to the group, Sonnet 4.5 interval card (section 11)
+# 5. the channel (row 8): the 11 models, linked to the group, Sonnet 4.5 interval card (section 11)
 cfields() { jq -nc --argjson g "${1:-0}" --argjson m "$models" '{description: "", status: "active", group_ids: [$g],
   model_mapping: {anthropic: $m}, billing_model_source: "requested", restrict_models: false,
   model_pricing: [{platform: "anthropic", models: ["claude-sonnet-4-5-20250929"], billing_mode: "token",
@@ -167,7 +180,7 @@ else
   write PUT "/api/v1/admin/channels/$cid" "$work/ch.put" "channel $CHANNEL"
 fi
 
-# 6. the upstream account(s) the owner entered (row 7): only this group, the 9-model allow-list,
+# 6. the upstream account(s) the owner entered (row 7): only this group, the 11-model allow-list,
 # proxy s-old-socks5.
 # The response has the secrets removed; sending the rest back keeps the stored secrets
 # (service.MergePreservingSensitiveCreds), so no credential passes through this script.

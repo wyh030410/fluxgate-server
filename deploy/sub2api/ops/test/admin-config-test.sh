@@ -14,6 +14,7 @@
 # C9 proxy created from the 0600 file (fallback none) and the file deleted; its values are never printed
 # C10 no upstream account yet: exit 3 after the probe
 # C11 an account whose proxy is not s-old-socks5: stops, the account is not changed
+# C12 a model ID from gateway still PENDING_GATEWAY in priced-models.txt: stops before any request
 set -uo pipefail
 ops=$(cd "$(dirname "$0")/.." && pwd)
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
@@ -153,6 +154,12 @@ STUB_ACCOUNTS=accounts-none run apply 0.5 compliance-ok 600; rc=$?
 STUB_ACCOUNT7=account-7-direct run apply 0.5 compliance-ok 600; rc=$?
 [ "$rc" = 1 ] && ! grep -q '^PUT /api/v1/admin/accounts' "$work/calls.log" && grep -q 'may have gone direct' "$work/out.log" \
   && ok "C11 account not on s-old-socks5: stops, not filled in" || no "C11 rc=$rc $(tail -1 "$work/out.log")"
+
+cp "$work/ops/priced-models.txt" "$work/pm.keep"; echo PENDING_GATEWAY_TEST_ID >> "$work/ops/priced-models.txt"
+run apply 0.5 compliance-ok 600; rc=$?
+[ "$rc" = 1 ] && [ ! -s "$work/calls.log" ] && grep -q 'still PENDING_GATEWAY' "$work/out.log" \
+  && ok "C12 PENDING_GATEWAY model: stops before any request" || no "C12 rc=$rc calls=$(wc -l < "$work/calls.log")"
+cp "$work/pm.keep" "$work/ops/priced-models.txt"
 
 echo "passed $pass, failed $failn"
 [ "$failn" = 0 ]
