@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Compare } from '../components/Compare.tsx'
 import { Copy } from '../components/Copy.tsx'
-import { Landscape } from '../components/Landscape.tsx'
 import { ClientHint } from '../components/ClientDownload.tsx'
 import { Pet } from '../components/Pet.tsx'
 import { OfferCard } from '../components/OfferCard.tsx'
@@ -85,16 +84,18 @@ function Catalog({ plaza }: { plaza: Plaza }) {
         <h2>{platforms.length} 家厂商 · {new Set(offers.map(({ model }) => model.name)).size} 个模型</h2>
         <p className="muted">选好模型，看分组和价格</p>
         <div className="stageCards">
-          {platforms.map((name, index) => (
+          {platforms.map((name) => (
             <a className="vendorCard" key={name} href="#prices" onClick={() => {
               setQuery('')
               setPlatform(platforms.length > 1 ? name : '')
             }}>
-              <Landscape />
-              <span>{String(index + 1).padStart(2, '0')}</span>
-              <b>{platformName(name)}</b>
-              <small>{new Set(offers.filter(({ model }) => model.platform === name).map(({ model }) => model.name)).size} 个模型</small>
-              {discount && <em>{discount}</em>}
+              <span className="cardPet" aria-hidden="true" />
+              <span className="cardPetals" aria-hidden="true" />
+              <span className="cardText">
+                <b>{platformName(name)}</b>
+                <small>{new Set(offers.filter(({ model }) => model.platform === name).map(({ model }) => model.name)).size} 个模型</small>
+                {discount && <em>{discount}</em>}
+              </span>
             </a>
           ))}
         </div>

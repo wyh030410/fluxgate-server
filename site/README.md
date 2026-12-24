@@ -27,6 +27,7 @@ npm run screenshots -- /path/to/output          # drives Chrome against fixture 
 - The theme is shared with the console through the `theme` key in `localStorage`. Without it, the system setting applies.
 - Headings use `src/assets/heading.woff2`, Noto Serif SC (SIL Open Font License 1.1) reduced to the characters in `src/`. After adding text, `tools/site-check` may ask you to run `scripts/subset-font.py`.
 - The pixel pet (`src/components/Pet.tsx`) is on the home, model and docs pages, not on the playground, which handles a key. Visitors can hide it.
+- `scripts/draw-card.py` (needs Pillow) draws the pixel backdrop and petals of the provider cards on the model page.
 - Animations stop when the system asks for reduced motion.
 - The playground handles the user's API key. Keep replies as plain text, and keep only the selected key in memory. Changes to it need a security review.
 - Fixtures are in `tools/site-check/fixtures/`. `tools/site-check/` compares them, the types and the console links with `src/sub2api`, so run it after updating sub2api.
