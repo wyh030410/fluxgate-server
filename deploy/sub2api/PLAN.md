@@ -163,14 +163,28 @@ S-old 残留清理清单（恢复副本只读核对的结果）。原则是能�
   - `total_cost` 先按分组 `model_pricing` 计算，没有则用渠道 `model_pricing`，再没有则用基础价；
   - `actual_cost = total_cost × 分组倍率`。
   - 只有在基础价就是官方价、折扣用分组倍率、没有覆盖、也没有用户专属倍率时，"官方价与实收"两列才有原生意义。
-- 上线范围（coco 决定，2026-12-22）：上架 **9 个模型**，都按官方美元基础价：
+- 上线范围（coco 决定，2026-12-22；业主 2026-12-23 加上 Opus 5.6 和 Sonnet 5.6，§19）：上架 **11 个模型**，都按官方美元基础价，分组倍率 0.3：
   - 8 个有官方价的模型用 0.2.31 自带的官方价（含官方长上下文档位）：claude-opus-4-8、claude-opus-5-5、claude-sonnet-4-5-20250929、claude-opus-4-5-20251101、claude-opus-4-6、claude-opus-4-7、claude-haiku-4-5-20251001、claude-haiku-5-5。
-  - claude-sonnet-5 用分组同名 token 价卡，按供应商公布价：输入 2、输出 10、缓存读 0.2、5 分钟写 2.5、1 小时写 4（美元/百万 token）。来源 https://platform.claude.com/docs/en/models/sonnet-5/overview（网关 `pricing-and-groups.json`）。
+  - claude-sonnet-5 用分组同名 token 价卡（另由下面的官方价文件给官方平价），按供应商公布价：输入 2、输出 10、缓存读 0.2、5 分钟写 2.5、1 小时写 4（美元/百万 token）。来源 https://platform.claude.com/docs/en/models/sonnet-5/overview（网关 `pricing-and-groups.json`）。
   - claude-sonnet-4-5-20250929 另加渠道区间价卡（做法一，coco 定；网关按 0.2.31 源码确认形式）：(0, 200000] 为 3 / 15 / 0.3 / 3.75 / 6，(200000, 不限] 为 6 / 22.5 / 0.6 / 7.5 / 12（输入、输出、缓存读、5 分钟写、1 小时写，美元/百万 token），基础字段同第一档。原因：0.2.31 对 Sonnet 4.5 不自动套用长档，隔离核对时超过 200k 的请求按短档计费。
   - **Sonnet 4.5 超过 200k 不开放**（coco 定）：保持 sub2api 默认 Beta 策略，对 Sonnet 4.x 剥掉 context-1m，不加放行规则。区间价卡只作保险。
+  - claude-opus-5-6 和 claude-sonnet-5-6（业主 2026-12-23 决定，coco 转达；ID、价格和形式都按 gateway 给的值，来源是 Anthropic 的模型页，见 gateway `sub2api-initial-config/NEW-MODELS-5-6.md`；这两款没有带日期的快照 ID）：和 Sonnet 5 一样用分组同名 token 价卡，官方价（美元/百万 token，输入、输出、缓存读、5 分钟写、1 小时写）：
+    - claude-opus-5-6：4、20、0.2、5、8；按 0.3 实收 1.2、6、0.06、1.5、2.4；人民币（× 7，§19）8.4、42、0.42、10.5、16.8。
+    - claude-sonnet-5-6：2、10、0.1、2.5、4；按 0.3 实收 0.6、3、0.03、0.75、1.2；人民币 4.2、21、0.21、5.25、8.4。Sonnet 5.6 的缓存读是 0.1（两款都是输入的 0.05 倍），不是 0.2。
+    - 两款都没有长上下文档位，整个 100 万窗口同一个价；旧站没有这两款的价格，无法对照。
+  - 官方价文件 `pricing/claude-flat-prices.json`（gateway 的文件，原样放进仓库，sha256 由 `ops/check-models.sh` 核对）：0.2.31 自带的价目里没有 claude-opus-5-6、claude-sonnet-5-6 和 claude-sonnet-5，文件给这三款设官方平价、长上下文倍数为 1。没有它时，Sonnet 5 超过 200k 的请求可能经 Sonnet 4 的兜底按 2 倍 / 1.5 倍计费，广场的官方价也会显示成 3 / 15。其他 8 个模型不受影响。compose 把 `pricing/` 只读挂到 `/etc/sub2api/pricing`，用 `PRICING_OVERRIDE_FILE` 指向这个文件；第一次设置要重建应用容器，以后同一路径的内容改动约 10 分钟内重新加载（日志 `Custom pricing files changed, reloaded`）；JSON 无效时保留旧数据，文件不在时这一层被清空。生产上它随第 0 步的部署一起到位。
+  - 渠道 `fluxgate-anthropic-standard` 和每个服务这个分组的上游账号的模型映射里，两款都是映射到自己（`admin-config.sh` 按 `ops/priced-models.txt` 写）；分组的模型白名单（`model_allowlist`）是关闭的，不用加；Beta 策略保持默认，白名单外的模型照旧返回 404。
+  - 已知限制（coco 接受，都不阻塞上线；gateway 2026-12-23）：
+    - Opus 5.6 和 Sonnet 5.6 经 /v1/chat/completions 且带 reasoning_effort 的请求，0.2.31 走通用 thinking 分支；如果上游不接受手动 thinking 预算，这类请求会失败。普通对话和原生 /v1/messages 不受影响。
+    - /v1/chat/completions 未指定输出上限时默认 8192 token，需要更长输出时客户端要显式指定。
+    - Opus 5.6 要求上游组织满足 Anthropic 的 30 天数据保留要求或零数据保留资格，否则上游返回 400；切换当天实测，失败则该款不进白名单，其余照常上线。
+    - Opus 5.5 支持 fast mode：在 /v1/messages 请求里加 "speed": "fast"，按官方 fast 价计费，输入 8、输出 40 美元/百万（缓存金额同样加倍），乘 0.3 后实收 2.4 / 12，人民币 16.8 / 84；上游回报按标准速度处理时按标准价。/v1/chat/completions 不传 speed，总是标准速度和标准价。
+    - Opus 5.6 的 fast mode 在我们使用的第一方 Claude API 上不提供，带 speed: "fast" 的请求会被上游拒绝。其余 9 款没有 fast 档。
+    - 所以任何 Opus 价卡都不能把 `fast_multiplier` 设成 1；留空即官方的 2 倍。`ops/check-models.sh` 检查分组和渠道里每张 Opus 价卡的 `fast_multiplier` 是空或 2。
+  - 切换当天任一个新模型在真实上游账号上失败，按 RUNBOOK §7 去掉它，其余模型照常上线（coco 决定，§19）。
   - 不上架：Mythos 5.2、Opus 5、Sonnet 5.5、Sonnet 4.6。N-old 恢复副本里这 4 个和 Sonnet 5 都没有任何成功计费记录（12-09 至 12-21 共 485 次计费，全部来自 Haiku 4.5、Haiku 5.5、Opus 5.5、Opus 4.6）。以后要上架，由业主在后台按完整模型名建分组 token 价卡，核对实际扣费后再加入白名单。
   - 绝不使用零价或空价卡，不导入 new-api 的兜底价。
-  - 白名单在上游账号的 `model_mapping` 里（9 个），渠道列出同样的 9 个；不在白名单的模型返回 404。**启动条件（gateway）**：每个启用的渠道和上游账号的白名单只能是这 9 个定了价的模型，因为没定价的模型能通过资格检查且没有额度限制。切换前用 `ops/check-models.sh` 检查（RUNBOOK §7），和“每个启用的模型都有价格”同一行。隔离栈已核对：账号 1 和渠道 1 都正好是这 9 个，广场里 9 个都有价格、没有别的模型。渠道的 `restrict_models` 保持关闭：打开后只允许渠道价卡里列出的模型，而渠道价卡只有 Sonnet 4.5 一张，其余 8 个会被拒绝。
+  - 白名单在上游账号的 `model_mapping` 里（11 个），渠道列出同样的 11 个；不在白名单的模型返回 404。**启动条件（gateway）**：每个启用的渠道和上游账号的白名单只能是这 11 个定了价的模型，因为没定价的模型能通过资格检查且没有额度限制。切换前用 `ops/check-models.sh` 检查（RUNBOOK §7），和“每个启用的模型都有价格”同一行。隔离栈已核对（9 个模型时，2026-12-22）：账号 1 和渠道 1 都正好是当时的 9 个，广场里 9 个都有价格、没有别的模型；加上两个新模型后按 RUNBOOK §9 再核对一次。渠道的 `restrict_models` 保持关闭：打开后只允许渠道价卡里列出的模型，而渠道价卡只有 Sonnet 4.5 一张，其余 10 个会被拒绝。
 - 分组倍率：**0.3**，即实收 = 官方美元价 × 0.3。这是业主本人 2026-12-22 定的“三折”，取代 coco 早先定的 0.275（§19）。网关文件里的占位「待业主定」且 `importable=false`，不直接导入；倍率由 `ops/admin-config.sh` 按 `ops/owner-decisions.env` 设置。业主可以随时在后台改，改了要同时提交一行 `owner-decisions.env`（OWNER-GUIDE）。
 - 价格变化：
   - Haiku 4.5 现在按官方价的 2 倍（输入）和 4 倍（输出）卖，缓存按输入计费；上线后按官方价，缓存读写分开计费；
@@ -184,18 +198,19 @@ S-old 残留清理清单（恢复副本只读核对的结果）。原则是能�
   - 逐模型对照表见网关的 `sub2api-initial-config/PRICE-CHANGES.md` 和 `pricing-and-groups.json`。
   - 价目表在上线前交给业主，不阻塞本方案和隔离验收；切换时间由所有者在新系统验收后定（注明时区；2026-12-22，§18）。
 - **隔离栈计费核对结果**（2026-12-22，mock 上游，倍率 0.275，证据在 `F:\fluxgate-build-tmp\sub2api-fresh\reports\billing\`；上线倍率 0.3 只换 `actual_cost` 的系数，公式相同）：
-  - 9 个模型、流式和非流式：官方价 × 用量 = `total_cost`；`total_cost` × 0.275 = `actual_cost`；钱包扣款等于 `actual_cost` 之和；广场显示价 × 用量 = `total_cost`。
+  - 9 个模型（加入 Opus 5.6、Sonnet 5.6 之前）、流式和非流式：官方价 × 用量 = `total_cost`；`total_cost` × 0.275 = `actual_cost`；钱包扣款等于 `actual_cost` 之和；广场显示价 × 用量 = `total_cost`。
   - Haiku 4.5 缓存读（0.1）和缓存写（5 分钟 1.25、1 小时 2）分开按官方价计费。
   - Opus 5.5 和 Haiku 5.5 按完整官方价，1 小时写是 5 分钟写的 1.6 倍；Haiku 5.5 超过 100k 按官方长档。
   - Sonnet 4.5 加区间卡后：C05（21 万输入含缓存）$1.05 / 实收 $0.28875，C06 $1.4025 / $0.3856875；边界 200000 输入 $0.615，200001 输入 $1.222506。`long_context_billing_applied` 即使命中长档也是 false，不能用来验收。
   - 白名单外的 Sonnet 4.6、Mythos 5.2 返回 404，不计费。
   - 余额为负：余额 0.60（高于 0.50 预留）时一次大请求扣 0.6875，余额到 -0.0875；下一次请求返回 403 insufficient balance（§12）。
-- **上线阻断检查（18 次调用 + 1 次长上下文）**：
+- **上线阻断检查（22 次调用 + 1 次长上下文）**：
   - 时机：生产新栈配置完、管理员设置完成之后，DNS/nginx 切流量之前。
   - 账号：专用测试用户，放在 `fluxgate-anthropic`，用小额余额作为花费上限。key 在切换当天创建，只通过 0600 的 qa-access 文件交给 QA。
-  - 内容：QA 对 9 个模型各做 1 次流式和 1 次非流式调用，只做这 18 次。每次记录状态码、响应里的 model、usage 记录，并核对 `total_cost`、`actual_cost` 与官方价。
+  - 内容：QA 对 11 个模型各做 1 次流式和 1 次非流式调用，只做这 22 次。每次记录状态码、响应里的 model、usage 记录，并核对 `total_cost`、`actual_cost` 与官方价。
+  - 另对 claude-opus-5-6 和 claude-sonnet-5-6 各发 1 次带 reasoning_effort 的 `/v1/chat/completions`，再用 claude-opus-5-5 发 1 次带 `"speed": "fast"` 的 `/v1/messages`（记录 `usage.speed`、`total_cost`、`actual_cost`，预期是同样 token 标准价的 2 倍）；这 3 次只记录结果（已知限制，不阻塞，coco 定）。
   - 另发 1 次 Sonnet 4.5 超过 200k 的请求，记录真实上游是接受还是拒绝。按 coco 的决定，**预期被上游拒绝，这不算失败**；如果被接受，核对是否按区间卡长档计费，并报告。
-  - 18 次全部通过后才切流量。用完把 key **停用**（不删除）。
+  - 22 次全部通过后才切流量。例外（coco 决定，2026-12-23）：Opus 5.6 或 Sonnet 5.6 在真实上游账号上失败时，只把这个模型从白名单去掉，其余模型照常上线，不阻塞切换；报告 coco，由 coco 告诉业主（RUNBOOK §7）。用完把 key **停用**（不删除）。
 
 ## 12. 余额为负与售价（coco 决定，不再阻塞上线）
 
@@ -208,7 +223,7 @@ S-old 残留清理清单（恢复副本只读核对的结果）。原则是能�
    - 每把 key 的并发：上游没有单 key 的并发上限，只有用户可以自己设的 USD 额度和 5h/1d/7d 限额（默认 0，即不限），所以并发由每个用户的上限约束。
    - 隔离测试（mock 上游返回固定 usage，小余额、并发请求加一个流式请求）在管理员解锁后运行，用来记录实际的透支幅度。
    - **已知风险：每个用户最多透支多少**（gateway `sub2api-initial-config/MAX-OVERDRAFT.md`）。下面是按一批估算，不是硬上限，并发 3。**金额先按倍率 1 算，作为上限示例**；括号里是按上线倍率 0.3 算的精确值：
-     - 最坏的模型是 claude-opus-4-6、4-7、4-8（100 万输入、12.8 万输出，5 / 25 美元每百万 token）。单个最坏请求：普通输入 $8.20（$2.46），输入全是 1 小时缓存写时 $13.20（$3.96）。一批 3 个：$24.60（$7.38），最坏 $39.60（$11.88）。
+     - 最坏的模型是 claude-opus-4-6、4-7、4-8（100 万输入、12.8 万输出，5 / 25 美元每百万 token）。单个最坏请求：普通输入 $8.20（$2.46），输入全是 1 小时缓存写时 $13.20（$3.96）。一批 3 个：$24.60（$7.38），最坏 $39.60（$11.88）。Opus 5.6（4 / 20）和 Sonnet 5.6（2 / 10）的上下文和输出上限与此相同（100 万、12.8 万，见官方价文件），单价更低，所以不改变这个最坏值。
      - 普通的 Claude Code 调用约 $0.03–0.07（$0.009–0.021），一批 3 个约 $0.08–0.21（$0.024–0.063）。
      - 为什么不是上限：结算是异步的，可能放进不止一批；鉴权快照最多滞后 300 秒；第一个在途请求不检查；没定价的模型、Redis 故障和 simple 模式都是放行；用户专属并发会改变批的大小；以上数字随分组倍率线性变化（业主以后在后台改倍率，实际金额按比例跟着变）。
      - QA 实测（隔离栈，余额从 $0.01 开始，并发 3，默认预留）：两次分别到 -$3.268 和 -$9.824；排队请求的两轮（6 个、10 个并发）都停在 -$9.81 左右，多出来的排队请求被拒绝。
@@ -235,9 +250,9 @@ S-old 残留清理清单（恢复副本只读核对的结果）。原则是能�
 | 3 | `channel_monitor_hide_user_ranking` | worker | true |
 | 4 | `payment_enabled` | worker（保持） | 保持 false（默认） |
 | 5 | `subscription_enabled` | worker | **改为 false**（默认是开启的，会留下一个点了没用的"续费"按钮） |
-| 6 | 分组 | worker（倍率取自 `ops/owner-decisions.env`） | `fluxgate-anthropic`，**描述留空**（广场对所有人显示；切换前 `check-models.sh` 检查），anthropic，倍率 **0.3**（业主本人定的“三折”，§19；业主可以随时在后台改）：写在 `ops/owner-decisions.env` 的 `GROUP_RATE_MULTIPLIER`，`ops/admin-config.sh` 按它设置；文件里是 `PENDING_OWNER` 或无效值，或分组倍率和它不同，切换前 `check-models.sh` 就失败，`claude_code_only=false`，长上下文计价开启，Sonnet 5 同名价卡（§11），不设用户专属倍率。业主建的分组「内测」保持原样，用途待业主说明 |
-| 7 | 上游账号 | **业主**录入凭据；worker 挂分组、设白名单 | 业主在后台录入（OAuth 授权），代理选 `s-old-socks5`（§8）；worker 经管理 API 对代理探测一次（失败就停，不改直连），再把账号挂到这个分组、设好 9 个模型的白名单，凭据不经过 worker；切换前检查每个启用账号都用 `s-old-socks5` |
-| 8 | 渠道和价卡 | worker | 渠道 `fluxgate-anthropic-standard` 关联这个分组，列出 9 个模型；只有 Sonnet 4.5 一张区间价卡（§11），其余用官方基础价，不加覆盖 |
+| 6 | 分组 | worker（倍率取自 `ops/owner-decisions.env`） | `fluxgate-anthropic`，**描述留空**（广场对所有人显示；切换前 `check-models.sh` 检查），anthropic，倍率 **0.3**（业主本人定的“三折”，§19；业主可以随时在后台改）：写在 `ops/owner-decisions.env` 的 `GROUP_RATE_MULTIPLIER`，`ops/admin-config.sh` 按它设置；文件里是 `PENDING_OWNER` 或无效值，或分组倍率和它不同，切换前 `check-models.sh` 就失败，`claude_code_only=false`，长上下文计价开启，Sonnet 5、Opus 5.6、Sonnet 5.6 三张同名价卡（§11），不设用户专属倍率。业主建的分组「内测」保持原样，用途待业主说明 |
+| 7 | 上游账号 | **业主**录入凭据；worker 挂分组、设白名单 | 业主在后台录入（OAuth 授权），代理选 `s-old-socks5`（§8）；worker 经管理 API 对代理探测一次（失败就停，不改直连），再把账号挂到这个分组、设好 11 个模型的白名单，凭据不经过 worker；切换前检查每个启用账号都用 `s-old-socks5` |
+| 8 | 渠道和价卡 | worker | 渠道 `fluxgate-anthropic-standard` 关联这个分组，列出 11 个模型；只有 Sonnet 4.5 一张区间价卡（§11），其余用官方基础价，不加覆盖 |
 | 9 | `model_plaza_enabled` / `model_plaza_require_auth` | worker | true / false |
 | 10 | Google 登录 | **业主**（可选，含 client secret） | 回调 `https://fluxgate.tech/api/v1/auth/oauth/google/callback`（可选） |
 | 11 | 站名和 logo | worker | `Fluxgate`，`https://fluxgate.tech/brand/logo.svg?v=2` |
@@ -366,7 +381,7 @@ S-old 残留清理清单（恢复副本只读核对的结果）。原则是能�
 | 0 | 业主生成备份密钥并交出公钥（OWNER-GUIDE）；合并本 PR；在生产机部署新栈（RUNBOOK §1）；首次备份；设置工作站的定时拉取 | 业主同意 |
 | 1 | 业主本人接受合规承诺、改管理员密码、录入上游账号、给 worker 建管理密钥；worker 用 `ops/admin-config.sh` 完成 §14 其余配置；业主撤销密钥（RUNBOOK §1“第 1 步”） | 业主本人；worker |
 | 2 | 跑余额测试和计费核对（隔离栈），以及 §17 的切换前检查 | 1 |
-| 3 | **18 次真实上游调用检查**（§11），全部通过；另发 1 次 Sonnet 4.5 超过 200k 的请求，记录上游接受还是拒绝（预期拒绝，不算失败）；再经 nginx 在 `https://fluxgate.tech/v1` 上做 1 次长的流式回复，用 `curl -N` 记录首字节时间和总时间，各块陆续到达、不是最后一次性到达才算通过（mock 只回 "ok"，隔离栈没法验证；RUNBOOK §7）；还要用 claude-sonnet-5 在 `/v1/chat/completions` 上做 1 次非流式和 1 次长的流式请求：响应是 Chat Completions 格式（choices、message 或 delta、finish_reason、usage，SSE 以 `data: [DONE]` 结束），经 nginx 逐块到达（`curl -N` 记录首字节和总时间），计费和 `/v1/messages` 用同一张 Sonnet 5 价卡。操练场依赖这个接口，**不通过就不能上线** | 1、2 |
+| 3 | **22 次真实上游调用检查**（§11，11 个模型各 1 次流式、1 次非流式），全部通过（Opus 5.6、Sonnet 5.6 失败时去掉该模型，不阻塞，§11）；另对两个新模型各发 1 次带 reasoning_effort 的 `/v1/chat/completions`、用 Opus 5.5 发 1 次 fast 请求，只记录结果，不阻塞；另发 1 次 Sonnet 4.5 超过 200k 的请求，记录上游接受还是拒绝（预期拒绝，不算失败）；再经 nginx 在 `https://fluxgate.tech/v1` 上做 1 次长的流式回复，用 `curl -N` 记录首字节时间和总时间，各块陆续到达、不是最后一次性到达才算通过（mock 只回 "ok"，隔离栈没法验证；RUNBOOK §7）；还要用 claude-sonnet-5 在 `/v1/chat/completions` 上做 1 次非流式和 1 次长的流式请求：响应是 Chat Completions 格式（choices、message 或 delta、finish_reason、usage，SSE 以 `data: [DONE]` 结束），经 nginx 逐块到达（`curl -N` 记录首字节和总时间），计费和 `/v1/messages` 用同一张 Sonnet 5 价卡。操练场依赖这个接口，**不通过就不能上线** | 1、2 |
 | 4 | 官网和操练场：从 main c12875c 构建并上传（PR #53 当天合并后重新构建） | B1 已在真实 nginx 上验证 |
 | 5 | 网关配置（nginx 站点文件和 snippet，`nginx -t`） | 4 |
 | 6 | 不发布客户端（业主 2026-12-23）：`/download/` 和 `/downloads/` 随步骤 5 的 nginx 文件一律 404；旧客户端停用提示页随步骤 5 放好（RUNBOOK §10 第 0 步） | 和步骤 5 同时生效 |
@@ -382,12 +397,14 @@ S-old 残留清理清单（恢复副本只读核对的结果）。原则是能�
 - 老用户不带入新系统，按全新部署；告知和人工补余额的安排（2026-12-22，经 coco 转达；§10，NOTICE-AND-REFUNDS.md）。
 - 业主本人在隔离栈上接受了 sub2api 的管理员合规承诺（2026-12-22，v2026.06.10）。
 - 客户端去掉媒体创作功能。（历史，已被 2026-12-23 砍掉客户端项目取代。）
+- **上线加卖 Opus 5.6 和 Sonnet 5.6**：2026-12-23（coco 转达，coco 第 168 项），上架模型从 9 个变为 11 个，同样按官方美元价和分组倍率 0.3（§11）。
 - **砍掉客户端项目**：2026-12-23，新系统不带客户端上线，官网不提供客户端下载，业主以后另做新客户端（coco 转达，msg_1fbd9b55884b；§16）。
 - 客户端的充值按钮弹出提示，请用户通过微信联系开发者。
 - 价格跟随官网模型广场，在网页后台管理；用量记录并列显示官方美元价和折后金额。
 - 客户端里的个人 API key 可以在其他工具里使用，退出登录后仍然有效，可以在网页上查看和复制。
 - 分组倍率交给 coco 决定：2026-12-22 业主在 fluxgate 群里回复 coco 的两个待定问题，原话“不知道啊 你做决定”（群消息 41cf3f27）。业主没有选数字。（历史，已被下一条取代。）
-- **分组倍率三折**：2026-12-22 业主在 fluxgate 群里说“然后定价全部按美元换人民币 然后三折 比如 10美元就是15人民币 三折写清楚”（群消息 560f5e93）。coco 把“三折”理解为分组倍率 0.3（官方美元价 × 0.3），写在 `ops/owner-decisions.env`。例子里的 15 元和三折对不上，coco 在问业主；这只影响 1 美元额度卖多少人民币和页面怎么写，不影响倍率。
+- **分组倍率三折**：2026-12-22 业主在 fluxgate 群里说“然后定价全部按美元换人民币 然后三折 比如 10美元就是15人民币 三折写清楚”（群消息 560f5e93）。coco 把“三折”理解为分组倍率 0.3（官方美元价 × 0.3），写在 `ops/owner-decisions.env`。例子里的 15 元和三折对不上，coco 问了业主，答案见下一条；它不影响倍率。
+- **人民币汇率 7**：2026-12-23 业主选约 7 元人民币每美元（coco 第 150 项），coco 定为正好 7。1 美元额度 = 7 元；模型的人民币价 = 官方美元价 × 0.3 × 7，即官方价 × 2.1。唯一来源是官网 `site/src/lib/price.ts` 的 `CNY_PER_USD = 7`（main，PR 66）；其他地方写人民币价都按它算，汇率改了以它为准。
 
 **分组倍率 0.275 由 coco 定**（历史：2026-12-22 依据业主“你做决定”那一条；同一天被业主本人定的三折 0.3 取代）：实收 = 官方美元价 × 0.275。理由：这是业主现在给最新、用得最多的 Opus 5.5 和 Haiku 5.5 的折扣；隔离栈计费核对用的就是这个值；它只是一个后台设置，业主可以随时改（改了要同时提交一行 `ops/owner-decisions.env`，OWNER-GUIDE）。
 
@@ -397,10 +414,11 @@ S-old 残留清理清单（恢复副本只读核对的结果）。原则是能�
 | --- | --- |
 | 余额为负 | 接受上游语义，不打补丁；预留用上游默认值，在途预留和无法定价即拒绝开启，并发 3；每天负余额告警，按 RUNBOOK §8 处理（§12） |
 | 令牌有效期 | 访问令牌 15 分钟，刷新令牌 7 天；固定的 TOTP 密钥是启动条件（§1、RUNBOOK §7）。隔离栈实测（2026-12-22，按 71c0eb3 的 compose 重建应用后）：登录返回 `expires_in=900`，旧访问令牌第 16 分钟在 `/api/v1/auth/me` 上是 401；开着的浏览器标签在约 13 分钟时自己刷新，16 分钟后仍是登录状态，页内跳转和刷新页面都正常（`reports\jwt-live.log`） |
-| 售价 | 9 个模型按官方美元价上架（Sonnet 5 按公布价的分组价卡，Sonnet 4.5 加区间卡）；Mythos 5.2、Opus 5、Sonnet 5.5、Sonnet 4.6 不上架；Sonnet 4.5 超过 200k 不开放；价目表在上线前交给业主（§11；切换时间由所有者定，见 §18） |
+| 售价 | 11 个模型按官方美元价上架（Sonnet 5、Opus 5.6、Sonnet 5.6 用分组价卡加官方价文件，Sonnet 4.5 加区间卡；新模型的 ID 和价格按 gateway 给的值）；Mythos 5.2、Opus 5、Sonnet 5.5、Sonnet 4.6 不上架；Sonnet 4.5 超过 200k 不开放；价目表在上线前交给业主（§11；切换时间由所有者定，见 §18） |
 | 注册 | 开启，和现网一样；新用户余额为 0 |
 | 告警 | 发到 release bot 的 Orca webhook，由协调人转发（§5） |
 | 备份异机副本和私钥 | 都放在业主工作站 F:；私钥带口令，第二份在密码管理器或 U 盘；每季度演练（§4）；第 8 项为通过，附已知风险 |
+| 新模型在真实上游失败 | 2026-12-23（coco 第 168 项）：切换当天 Opus 5.6 或 Sonnet 5.6 在真实上游账号上失败，就把这个模型留在白名单外，其余模型照常上线，不阻塞切换；报告 coco，由 coco 告诉业主（§11，RUNBOOK §7） |
 | 旧栈保留 | 停机后保留 30 天，到期后的清理另行确认 |
 | 桌面 | 不带客户端上线（业主 2026-12-23，§16）；此前 coco 定的“只保存 key”作废 |
 | 每次请求的用量 | 在网页 `/usage` 查看 |
@@ -413,7 +431,6 @@ S-old 残留清理清单（恢复副本只读核对的结果）。原则是能�
 | 事项 | 选项 |
 | --- | --- |
 | 切换时间 | 所有者在新系统验收后定，注明时区（2026-12-22 决定，§18） |
-| 美元额度换人民币的价格 | coco 在问业主（不影响倍率 0.3，§19） |
 
 其他待办（不是业主的决定）：
 

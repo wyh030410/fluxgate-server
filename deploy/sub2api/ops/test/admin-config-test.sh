@@ -14,6 +14,8 @@
 # C9 proxy created from the 0600 file (fallback none) and the file deleted; its values are never printed
 # C10 no upstream account yet: exit 3 after the probe
 # C11 an account whose proxy is not s-old-socks5: stops, the account is not changed
+# C12 claude-sonnet-5-6 taken off priced-models.txt (switch-day failure): its group card goes too,
+#     the Sonnet 5 and Opus 5.6 cards stay, and the channel and account lose the model
 set -uo pipefail
 ops=$(cd "$(dirname "$0")/.." && pwd)
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
@@ -39,7 +41,7 @@ r settings "$(jq -nc '{code: 0, data: ({registration_enabled: true, default_bala
       .["auth_source_default_\($s)_balance"] = 0 | .["auth_source_default_\($s)_concurrency"] = 3)))}')"
 r cooldown '{"code":0,"data":{"enabled":true,"cooldown_minutes":1}}'
 r groups-all '{"code":0,"data":[{"id":1,"name":"default"},{"id":3,"name":"fluxgate-anthropic"}]}'
-r group-3 '{"code":0,"data":{"id":3,"name":"fluxgate-anthropic","description":"","platform":"anthropic","rate_multiplier":0.5,"claude_code_only":false,"subscription_type":"standard","long_context_pricing_enabled":true,"model_pricing":[{"platform":"anthropic","models":["claude-sonnet-5"],"billing_mode":"token","input_price":2e-6,"output_price":1e-5,"cache_read_price":2e-7,"cache_write_price":2.5e-6,"cache_write_1h_price":4e-6}]}}'
+r group-3 '{"code":0,"data":{"id":3,"name":"fluxgate-anthropic","description":"","platform":"anthropic","rate_multiplier":0.5,"claude_code_only":false,"subscription_type":"standard","long_context_pricing_enabled":true,"model_pricing":[{"platform":"anthropic","models":["claude-sonnet-5"],"billing_mode":"token","input_price":2e-6,"output_price":1e-5,"cache_read_price":2e-7,"cache_write_price":2.5e-6,"cache_write_1h_price":4e-6},{"platform":"anthropic","models":["claude-opus-5-6"],"billing_mode":"token","input_price":4e-6,"output_price":2e-5,"cache_read_price":2e-7,"cache_write_price":5e-6,"cache_write_1h_price":8e-6},{"platform":"anthropic","models":["claude-sonnet-5-6"],"billing_mode":"token","input_price":2e-6,"output_price":1e-5,"cache_read_price":1e-7,"cache_write_price":2.5e-6,"cache_write_1h_price":4e-6}]}}'
 r channels '{"code":0,"data":{"items":[{"id":1,"name":"fluxgate-anthropic-standard"}]}}'
 r channel-1 "$(jq -nc --argjson m "$models" '{code: 0, data: {id: 1, name: "fluxgate-anthropic-standard", description: "old text", status: "active",
   group_ids: [3], model_mapping: {anthropic: $m}, billing_model_source: "requested", restrict_models: false,
@@ -89,6 +91,8 @@ case "$method $path" in
     touch "$STUB_DIR/created"; f=$R/write-ok.json ;;
   "POST /api/v1/admin/proxies/5/test") f=$R/${STUB_PROBE:-probe-ok}.json ;;
   "GET /api/v1/admin/accounts/7") f=$R/${STUB_ACCOUNT7:-account-7}.json ;;
+  "PUT /api/v1/admin/groups/3") for x in "$@"; do case $x in @*) cp "${x#@}" "$STUB_DIR/group-body.json" ;; esac; done
+    f=$R/write-ok.json ;;
   PUT*|POST*) f=$R/write-ok.json ;;
   *) printf 404; exit 0 ;;
 esac
@@ -153,6 +157,17 @@ STUB_ACCOUNTS=accounts-none run apply 0.5 compliance-ok 600; rc=$?
 STUB_ACCOUNT7=account-7-direct run apply 0.5 compliance-ok 600; rc=$?
 [ "$rc" = 1 ] && ! grep -q '^PUT /api/v1/admin/accounts' "$work/calls.log" && grep -q 'may have gone direct' "$work/out.log" \
   && ok "C11 account not on s-old-socks5: stops, not filled in" || no "C11 rc=$rc $(tail -1 "$work/out.log")"
+
+cp "$work/ops/priced-models.txt" "$work/pm.keep"
+
+grep -vx 'claude-sonnet-5-6' "$work/pm.keep" > "$work/ops/priced-models.txt"
+run apply 0.5 compliance-ok 600; rc=$?
+w=$(grep -v '^GET ' "$work/calls.log" | tr '\n' ';')
+if [ "$rc" = 0 ] && [ "$w" = "POST /api/v1/admin/proxies/5/test;PUT /api/v1/admin/groups/3;PUT /api/v1/admin/channels/1;PUT /api/v1/admin/accounts/7;" ] &&
+   jq -e '[.model_pricing[].models[]] == ["claude-sonnet-5", "claude-opus-5-6"]' "$work/group-body.json" > /dev/null; then
+  ok "C12 model taken off the list: its card, channel entry and account entry go; the other cards stay"
+else no "C12 rc=$rc writes=[$w] cards=$(jq -c '[.model_pricing[]?.models[]]' "$work/group-body.json" 2>/dev/null)"; fi
+cp "$work/pm.keep" "$work/ops/priced-models.txt"
 
 echo "passed $pass, failed $failn"
 [ "$failn" = 0 ]

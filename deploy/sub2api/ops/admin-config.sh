@@ -121,11 +121,20 @@ echo '{"enabled":true,"cooldown_minutes":1}' > "$work/oc.put"
 echo "overload cooldown: $(cat "$work/oc.before") -> enabled, 1 minute"
 jq -e '.enabled == true and .cooldown_minutes == 1' "$work/oc.before" > /dev/null || write PUT /api/v1/admin/settings/overload-cooldown "$work/oc.put" "overload cooldown"
 
-# 4. the sold group (row 6): rate from ops/owner-decisions.env, empty description, Sonnet 5 card
+# 4. the sold group (row 6): rate from ops/owner-decisions.env, empty description, the Sonnet 5,
+# Opus 5.6 and Sonnet 5.6 cards (PLAN section 11; gateway's official prices, USD per token; the same
+# values are in pricing/claude-flat-prices.json, which sets the official price and the flat long context)
 gfields=$(jq -nc --argjson r "$rate" '{description: "", platform: "anthropic", rate_multiplier: $r, claude_code_only: false,
   subscription_type: "standard", long_context_pricing_enabled: true,
   model_pricing: [{platform: "anthropic", models: ["claude-sonnet-5"], billing_mode: "token",
-    input_price: 0.000002, output_price: 0.00001, cache_read_price: 0.0000002, cache_write_price: 0.0000025, cache_write_1h_price: 0.000004}]}')
+    input_price: 0.000002, output_price: 0.00001, cache_read_price: 0.0000002, cache_write_price: 0.0000025, cache_write_1h_price: 0.000004},
+   {platform: "anthropic", models: ["claude-opus-5-6"], billing_mode: "token",
+    input_price: 0.000004, output_price: 0.00002, cache_read_price: 0.0000002, cache_write_price: 0.000005, cache_write_1h_price: 0.000008},
+   {platform: "anthropic", models: ["claude-sonnet-5-6"], billing_mode: "token",
+    input_price: 0.000002, output_price: 0.00001, cache_read_price: 0.0000001, cache_write_price: 0.0000025, cache_write_1h_price: 0.000004}]}' |
+  # a card whose model is not in priced-models.txt is left out: taking a model off the list on switch
+  # day (RUNBOOK section 7, real upstream row) also takes its card off the group
+  jq -c --argjson m "$models" '.model_pricing |= map(select(all(.models[]; . as $x | $m | has($x))))')
 api GET /api/v1/admin/groups/all > "$work/g.all"
 gid=$(jq -r --arg n "$GROUP" '[.data | (if type == "object" then .items else . end)[] | select(.name == $n)] | if length == 1 then .[0].id elif length == 0 then "" else "many" end' "$work/g.all")
 [ "$gid" = many ] && { echo "more than one group named $GROUP; stopping" >&2; exit 1; }
@@ -145,7 +154,7 @@ else
   write PUT "/api/v1/admin/groups/$gid" "$work/g.put" "group $GROUP"
 fi
 
-# 5. the channel (row 8): the 9 models, linked to the group, Sonnet 4.5 interval card (section 11)
+# 5. the channel (row 8): the 11 models, linked to the group, Sonnet 4.5 interval card (section 11)
 cfields() { jq -nc --argjson g "${1:-0}" --argjson m "$models" '{description: "", status: "active", group_ids: [$g],
   model_mapping: {anthropic: $m}, billing_model_source: "requested", restrict_models: false,
   model_pricing: [{platform: "anthropic", models: ["claude-sonnet-4-5-20250929"], billing_mode: "token",
@@ -167,7 +176,7 @@ else
   write PUT "/api/v1/admin/channels/$cid" "$work/ch.put" "channel $CHANNEL"
 fi
 
-# 6. the upstream account(s) the owner entered (row 7): only this group, the 9-model allow-list,
+# 6. the upstream account(s) the owner entered (row 7): only this group, the 11-model allow-list,
 # proxy s-old-socks5.
 # The response has the secrets removed; sending the rest back keeps the stored secrets
 # (service.MergePreservingSensitiveCreds), so no credential passes through this script.
