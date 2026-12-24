@@ -182,7 +182,7 @@ button:disabled, select:disabled { opacity: 0.55; cursor: not-allowed; }
 .fromUser { align-self: flex-end; max-width: 88%; margin: 0; padding: 10px 14px; background: var(--panel-hover); transform-origin: right bottom; animation: pop 0.5s var(--ease) 1s backwards; }
 .botTurn { display: flex; align-items: end; gap: 8px; }
 /* The head of the pet's first frame. */
-.botFace { flex: none; width: 54px; height: 42px; background: url('./assets/pet.png') -3px -9px / 240px 740px; image-rendering: pixelated; animation: pop 0.5s var(--ease) 1.6s backwards; }
+.botFace { flex: none; display: grid; place-items: center; width: 34px; height: 34px; animation: pop 0.5s var(--ease) 1.6s backwards; }
 .fromBot { min-width: 0; padding: 10px 14px; border: 1px solid var(--line); animation: pop 0.5s var(--ease) 1.8s backwards; transform-origin: left bottom; }
 .fromBot small { color: var(--accent); }
 .fromBot p { margin: 0; animation: write 0.6s linear backwards; }
@@ -206,11 +206,12 @@ button:disabled, select:disabled { opacity: 0.55; cursor: not-allowed; }
 .section { max-width: 1120px; margin: auto; padding: 88px 28px 0; }
 .section h3 { font: 500 22px/1.3 var(--serif); }
 .eyebrow { margin: 0 0 12px; color: var(--muted); font-size: 14px; letter-spacing: 0.06em; }
-.steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px; margin: 28px 0 0; padding: 0; list-style: none; counter-reset: step; }
+.steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 32px; margin: 28px 0 0; padding: 0; list-style: none; counter-reset: step; }
 .steps li { position: relative; padding-top: 22px; border-top: 2px dashed var(--line-strong); counter-increment: step; transition: border-color 0.3s; }
 .steps .icon { margin-bottom: 14px; }
 .steps li:hover { border-color: var(--brand); }
 .steps li::before { content: '0' counter(step); position: absolute; right: 0; color: var(--accent); font: 700 20px var(--mono); }
+.steps button { display: block; margin-top: 10px; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
 .steps p, .numbered p { margin: 8px 0 0; color: var(--muted); font-size: 15px; }
 .cards { display: grid; gap: 18px; margin: 28px 0 0; }
 .cards.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -519,7 +520,7 @@ button:disabled, select:disabled { opacity: 0.55; cursor: not-allowed; }
   .appBody { grid-template-columns: minmax(0, 1fr); min-height: 300px; }
   .appSide { display: none; }
   .hero .actions .primary { width: 100%; }
-  .hero .actions .button:not(.primary) { flex: 1; }
+  .hero .actions .button:not(.primary) { flex: 1 1 40%; }
 }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }

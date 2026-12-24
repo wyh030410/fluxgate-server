@@ -5,12 +5,12 @@ import { test } from 'node:test'
 import { colorRules } from '../scripts/console-colors.mjs'
 
 const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url))
-const own = (name: string) => read(`public/site/console-2/${name}`).toString()
+const own = (name: string) => read(`public/site/console-3/${name}`).toString()
 const sub2api = (path: string) => read(`../src/sub2api/frontend/src/${path}`).toString()
 
 test('the pictures of the console are those of the site', () => {
   for (const name of ['dusk.png', 'pet.png', 'cloud-1.png', 'card-petals.png']) {
-    assert.ok(read(`public/site/console-2/${name}`).equals(read(`src/assets/${name}`)), `${name}: copy it to a new console directory`)
+    assert.ok(read(`public/site/console-3/${name}`).equals(read(`src/assets/${name}`)), `${name}: copy it to a new console directory`)
   }
 })
 
@@ -40,6 +40,11 @@ test('the cache hit rate uses the formula and the figures of the console', () =>
   assert.ok(sub2api('components/charts/TokenUsageTrend.vue').includes('d.input_tokens + d.cache_read_tokens + d.cache_creation_tokens'))
   assert.ok(sub2api('api/usage.ts').includes("'/usage/dashboard/stats'"))
   for (const name of ['total_input_tokens', 'total_cache_creation_tokens', 'total_cache_read_tokens', 'today_cache_read_tokens']) assert.ok(sub2api('api/usage.ts').includes(name), name)
+})
+
+test('the first steps use figures the console asks for itself', () => {
+  assert.ok(sub2api('api/auth.ts').includes("'/auth/me'"))
+  for (const name of ['total_requests', 'total_api_keys']) assert.ok(sub2api('api/usage.ts').includes(name), name)
 })
 
 test('colours: only the console\'s own hues change, and late stylesheets stay below ours', () => {

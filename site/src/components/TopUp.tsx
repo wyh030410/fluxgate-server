@@ -7,13 +7,13 @@ import { createPortal } from 'react-dom'
 /** How to top up. Online payment is not offered. */
 export const CONTACT = '请联系开发者 微信：wyh17808353591'
 
-export function TopUp() {
+export function TopUp({ label = '充值' }: { label?: string }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const discount = discountLabel(plazaDiscount(useSite().plaza))
   return (
     <>
       <button type="button" onClick={() => dialog.current?.showModal()}>
-        充值
+        {label}
       </button>
       {createPortal(
         // The dialog itself has no padding, so a click whose target is the dialog is on the backdrop.

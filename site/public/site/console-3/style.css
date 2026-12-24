@@ -209,6 +209,23 @@ fieldset[data-tour='key-form-provider'] label:has(input:disabled) { display: non
 .fg-cache p { margin: 12px 0 0; color: #c9c0bd; font-size: 13px; }
 @media (max-width: 480px) { .fg-cache { padding: 20px; } .fg-cache dl { gap: 10px 22px; } }
 
+/* First steps for a new customer, above the figures that are still empty. */
+.fg-guide { margin: 2px 2px 26px; padding: 22px 26px 26px; background: #24231f; color: #faf9f5; box-shadow: 0 -2px 0 #80606a, 0 2px 0 #80606a, -2px 0 0 #80606a, 2px 0 0 #80606a; }
+.fg-guide h2 { font-size: 20px; font-weight: 700; }
+.fg-guide ol { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px; margin: 16px 0 0; padding: 0; list-style: none; }
+.fg-guide li { display: flex; gap: 14px; padding: 16px; background: #1a1917; box-shadow: inset 0 0 0 2px #3f3a3c; }
+.fg-guide li.next { background: #33222f; box-shadow: inset 0 0 0 2px #e08a6b; }
+.fg-guide li > b { flex: none; display: grid; place-items: center; width: 32px; height: 32px; background: #3f3a3c; font-size: 16px; }
+.fg-guide li.next > b { background: #e08a6b; color: #1a1917; }
+.fg-guide li.done > b { background: #4f7a4a; }
+.fg-guide h3 { font-size: 16px; font-weight: 700; }
+.fg-guide p { margin: 4px 0 12px; color: #c9c0bd; font-size: 14px; line-height: 1.6; }
+.fg-guide li.done p { margin-bottom: 0; }
+.fg-guide :is(a, button) { display: inline-block; padding: 7px 14px; background: transparent; color: #faf9f5; font-size: 14px; font-weight: 600; box-shadow: inset 0 0 0 2px #80606a; cursor: pointer; }
+.fg-guide li.next :is(a, button) { background: #e08a6b; color: #1a1917 !important; box-shadow: 0 4px 0 #9c4d30; }
+.fg-guide :is(a, button):hover { filter: brightness(1.1); }
+.fg-guide :is(a, button):focus-visible { outline: 2px solid #faf9f5; outline-offset: 3px; }
+
 .fg-contact { border: 0; padding: 0; margin: auto; max-width: min(400px, calc(100vw - 32px)); overflow: visible; background: #24231f; color: #faf9f5; box-shadow: var(--fg-pixels), 0 6px 0 var(--fg-frame); }
 .fg-contact::backdrop { background: #000a; }
 .fg-contact > div { padding: 24px 26px 22px; }
