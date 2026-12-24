@@ -84,9 +84,29 @@ export const offersOf = (plaza: Plaza): Offer[] =>
     (group.models ?? []).map((model) => ({ key: `${group.id}:${model.platform}:${model.name}`, group, model })),
   )
 
+const FAMILIES = ['opus', 'sonnet', 'haiku']
+
+/** Family and version in a model ID: claude-opus-4-5-20251101 is Opus 4.5. Null when the ID has another form. */
+function familyVersion(name: string): { family: number; version: number } | null {
+  const [, family, major, minor] = /^claude-(opus|sonnet|haiku)-(\d{1,2})(?:-(\d{1,2}))?(?:-\d{8})?$/.exec(name) ?? []
+  return family ? { family: FAMILIES.indexOf(family), version: Number(major) * 100 + Number(minor ?? 0) } : null
+}
+
+/** The newest model of each family, then the others from new to old, then IDs with no known version as they came. */
+function newestFirst(names: string[]): string[] {
+  const known = names
+    .flatMap((name) => {
+      const parsed = familyVersion(name)
+      return parsed ? [{ name, ...parsed }] : []
+    })
+    .sort((a, b) => b.version - a.version || a.family - b.family)
+  const latest = known.filter((entry) => known.find(({ family }) => family === entry.family) === entry)
+  return [...new Set([...latest, ...known].map(({ name }) => name).concat(names))]
+}
+
 /** Model names for the sample command. Others are left out: users paste the command into a shell. */
 export const sampleModels = (plaza: Plaza): string[] =>
-  [...new Set(offersOf(plaza).map(({ model }) => model.name))].filter((name) => /^[A-Za-z0-9._:/-]+$/.test(name)).slice(0, 6)
+  newestFirst(offersOf(plaza).map(({ model }) => model.name).filter((name) => /^[A-Za-z0-9._:/-]+$/.test(name))).slice(0, 6)
 
 export const PRICE_FIELDS = [
   ['input_price', '输入'],
