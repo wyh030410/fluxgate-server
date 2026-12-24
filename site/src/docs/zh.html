@@ -1,72 +1,32 @@
-<h2 id="start">零基础 API 快速入门</h2>
-<p>把 API 想成外卖下单。服务地址是店铺地址，模型是你点的那道菜，API 密钥像一张和你账户绑定的付款卡。你把问题写进订单发过去，服务就把模型的回答送回来。谁拿到你的密钥，谁就可能用你的账户产生费用。</p>
-
-<h3>1. 登录，进入控制台</h3>
+<h2 id="start">快速入门</h2>
+<p>Fluxgate 目前<b>只支持 Claude Code</b>。原因见<a href="#why">为什么只支持 Claude Code</a>。</p>
 <ol>
   <li>没有账号就先用邮箱<a href="/register">注册</a>，已有账号就直接<a href="/login">登录</a>。</li>
-  <li>登录后打开<a href="/dashboard">控制台</a>。如果只想和 Claude 对话，不需要写程序，创建密钥后看<a href="#playground">在操练场里对话</a>。</li>
+  <li>打开<a href="/keys">API 密钥</a>，点「创建密钥」。起一个好认的名字，选择分组，按需设置额度和有效期，然后保存。</li>
+  <li>在新密钥那一行点「复制到剪贴板」，保留开头的 <code>sk-</code>。不要把密钥贴进聊天、网页、截图或代码仓库。如果泄露，在 API 密钥页禁用或删除它，再创建一个。</li>
+  <li>按 <a href="#claude">Claude Code 与 CC Switch</a> 填好地址和密钥，运行 <code>claude</code>，发一句「你好」。收到回复就接好了。</li>
 </ol>
 
-<h3>2. 创建密钥，复制服务地址</h3>
-<ol>
-  <li>打开<a href="/keys">API 密钥</a>，点「创建密钥」。起一个方便在使用记录里认出来的名字，比如「第一次 API 测试」，选择分组，按需设置额度和有效期，然后保存。</li>
-  <li>在新密钥那一行点「复制到剪贴板」。保留开头的 <code>sk-</code>，把完整密钥存进自己的密码管理器。避免把密钥贴进聊天、网页表单、截图或代码仓库。如果泄露，在 API 密钥页禁用或删除旧密钥，重新创建一个。</li>
-  <li>服务地址是 <code>https://fluxgate.tech/v1</code>，下面用 <code>BASE_URL</code> 表示它。</li>
-</ol>
-
-<h2 id="playground">在操练场里对话</h2>
-<p><a href="/playground.html">操练场</a>是网页，登录后就能用，费用从账户余额扣除。</p>
-<ol>
-  <li>选择一把密钥，再选择模型。没有可用的密钥时，先到 <a href="/keys">API 密钥</a>页创建一把。</li>
-  <li>在下面写一句话，点「发送」。</li>
-</ol>
-<p>操练场不保存对话，刷新页面后清空。每次请求的明细在<a href="/usage">使用记录</a>页查看。</p>
-
-<h2 id="first">发第一个请求</h2>
-<p>想在自己的电脑上发请求，推荐用 <a href="https://www.usebruno.com/downloads">Bruno 桌面版</a>。下面只需点按钮、填几项，无需写程序。示例里的 <code>BASE_URL</code> 换成上面的服务地址，<code>MODEL_ID</code> 换成你要用的模型。</p>
-
-<h3>3. 用同一把密钥查模型</h3>
-<ol>
-  <li>安装并打开 Bruno，点标签栏的「+」新建临时请求，选 HTTP。请求方法选 <code>GET</code>，地址填 <code>BASE_URL/models</code>。</li>
-  <li>打开「Auth」，选「Bearer」，在 Token 框贴入完整密钥。工具会自动加上 <code>Bearer</code>。密钥只填在这个本地请求里，操作完关闭临时标签，别保存或导出带密钥的请求。</li>
-  <li>点「Send」。返回的 <code>data</code> 是这把密钥能看到的列表。选一个同时在<a href="/models.html">模型广场</a>支持对话的模型，原样复制其 <code>id</code>，包括大小写和符号。如果列表为空或找不到对话模型，先核对密钥所在的分组。</li>
-</ol>
-
-<h3>4. 发一句短消息</h3>
-<ol>
-  <li>继续用同一个请求标签，保留 Auth 设置，把方法改成 <code>POST</code>，地址改成 <code>BASE_URL/chat/completions</code>。</li>
-  <li>打开「Body」，选择「JSON」，粘贴下面的内容，把 <code>MODEL_ID</code> 换成刚复制的 <code>id</code>，保留外面的双引号。JSON 请求使用 <code>Content-Type: application/json</code>，可在 Headers（请求头）里核对。</li>
-  <li>点一次「Send」，等右侧返回结果。</li>
-</ol>
-<div class="code"><b>JSON</b><pre>{
-  "model": "MODEL_ID",
-  "messages": [
-    {
-      "role": "user",
-      "content": "请回复一句你好"
-    }
-  ]
-}</pre></div>
-
-<h3>5. 看懂结果</h3>
-<p>看到 <code>200 OK</code> 后，在返回的 JSON 里展开 <code>choices</code> 的第一项，再展开 <code>message</code>，<code>content</code> 就是回复文字。写成一行就是 <code>choices[0].message.content</code>。如果返回了 <code>usage</code>，其中的 <code>prompt_tokens</code> 和 <code>completion_tokens</code> 分别是输入和输出的用量，单位是 token（模型处理文字的小单位）。实际扣费请看<a href="#billing">计费和用量</a>。有报错时先看<a href="#errors">常见错误</a>。</p>
-
-<details>
-  <summary>备选：用终端发送（macOS / Linux 的 Bash 或 Zsh）</summary>
-  <p>打开终端，先执行下面整行。出现提示后粘贴密钥并按回车。输入时不会回显。</p>
-  <div class="code"><b>终端</b><pre>printf "请输入 API 密钥："; read -rs FLUXGATE_API_KEY; printf "\n"</pre></div>
-  <p>替换 <code>BASE_URL</code> 后执行下面的命令，从 <code>data</code> 里选择可用的对话模型并复制它的 <code>id</code>。</p>
-  <div class="code"><b>终端</b><pre>printf 'Authorization: Bearer %s\n' "$FLUXGATE_API_KEY" |
-  curl -sS -i -H @- "BASE_URL/models"</pre></div>
-  <p>再替换下方的 <code>BASE_URL</code> 和 <code>MODEL_ID</code>，执行整段。第一行响应显示请求状态，下面的 JSON 里可查看回复。用完关闭终端，或运行 <code>unset FLUXGATE_API_KEY</code> 清掉这次输入的密钥。</p>
-  <div class="code"><b>终端</b><pre>printf 'Authorization: Bearer %s\n' "$FLUXGATE_API_KEY" |
-  curl -sS -i -H @- "BASE_URL/chat/completions" \
-    -H "Content-Type: application/json" \
-    -d '{"model":"MODEL_ID","messages":[{"role":"user","content":"请回复一句你好"}]}'</pre></div>
-</details>
+<h2 id="why">为什么只支持 Claude Code</h2>
+<p><b>简单说：为了不让少数异常请求影响所有人。</b></p>
+<p>网上有一些网站提供「一键检测」或自动探针，填入地址和密钥就会自动发送一批测试请求。其中有些会伪造请求头，冒充 Claude Code，并编造会话 ID 和请求 ID。</p>
+<p>这类请求和正常使用差别很大，容易被上游判定为异常，导致上游账号受限甚至停用。Fluxgate 的用户共用上游账号，一旦停用，受影响的是所有人，不只是发起测试的那一位。所以我们只接受来自 Claude Code 的请求，并拒绝请求头或 ID 明显不对的请求。</p>
+<h3>哪些能用，哪些不能用</h3>
+<ul>
+  <li><b>能用：</b>Claude Code，包括用 CC Switch 切换配置的 Claude Code。</li>
+  <li><b>不能用：</b>网页操练场、Cherry Studio 等聊天软件、OpenAI 兼容接口、自己写的脚本或 SDK 程序，以及各类一键检测网站。</li>
+</ul>
+<h3>请不要用一键检测网站测试</h3>
+<ul>
+  <li>检测请求会被拒绝，所以网站显示「不可用」不代表你的密钥有问题。</li>
+  <li>把密钥填进别人的网站，等于把密钥交给对方，对方可以用它消费你的余额。已经填过的，请到 <a href="/keys">API 密钥</a>页删除那把密钥，换一把新的。</li>
+  <li>想确认能不能用，直接在 Claude Code 里发一句「你好」，再到<a href="/usage">使用记录</a>里看有没有这条请求。</li>
+</ul>
+<h3>正常使用却被拒绝了</h3>
+<p>先把 Claude Code 更新到最新版再试。还是不行，请把请求时间、Claude Code 版本和错误信息发给站点管理员，不要发送密钥。自动检查不可能完全准确，误拦的情况我们会处理。</p>
 
 <h2 id="models">可用模型</h2>
-<p>在<a href="/models.html">模型广场</a>查看模型和标价。要确认自己的密钥可以选哪些模型，按<a href="#first">第 3 步</a>发送 <code>GET /v1/models</code>，使用返回列表里的 <code>id</code>。</p>
+<p>在<a href="/models.html">模型广场</a>查看模型和标价。在 Claude Code 里填写模型名时，原样复制那里的名称，包括大小写和符号。</p>
 
 <h2 id="billing">计费和用量</h2>
 <p>发请求前，在<a href="/models.html">模型广场</a>查看对应模型和分组的当前标价，单位是美元 / 每百万 token，旁边是人民币价，按 1 美元余额 = {{cnyRate}} 元人民币折算。{{discount}}输入和输出分别计费，支持缓存的模型另计缓存读取和写入，部分模型在长上下文时按更高的档位计价。请求后打开控制台的<a href="/usage">使用记录</a>，按时间、模型和密钥找那条记录，查看用量和实际扣费。在使用记录页，把鼠标停在金额旁边的小图标上，可以看到官方原价（显示为「原始」）；导出的表格里，Original Cost 是官方原价，Billed Cost 是实收金额。余额在<a href="/dashboard">控制台</a>查看。要充值，登录后点本站右上角的账号，选「充值」，按提示联系开发者，充值同样按 1 美元余额 = {{cnyRate}} 元人民币折算。</p>
@@ -74,40 +34,14 @@
 <h2 id="errors">常见错误</h2>
 <p>先看 HTTP 状态码（工具显示的三位数字），再读返回里的 <code>error.message</code>（如果有）。</p>
 <ul>
-  <li><b>400</b>：核对 Body 选的是 JSON，且 <code>model</code>、<code>messages</code> 和双引号都在。</li>
-  <li><b>401</b>：确认密钥完整、未过期或禁用，开头的 <code>sk-</code> 还在，Auth 类型是 Bearer。</li>
-  <li><b>403</b>：按错误信息检查账号余额、分组和 IP 限制。</li>
-  <li><b>404 或返回网页</b>：核对复制的 API 地址，以及 <code>/v1</code> 是否只出现一次。发对话用 <code>POST /v1/chat/completions</code>，查模型用 <code>GET /v1/models</code>。</li>
+  <li><b>400</b>：请求内容有误，或者请求头、会话 ID 不像 Claude Code 发出的。先更新 Claude Code 再试，见<a href="#why">为什么只支持 Claude Code</a>。</li>
+  <li><b>401</b>：密钥不对。确认密钥完整、没有被禁用或删除，开头的 <code>sk-</code> 还在。</li>
+  <li><b>403</b>：按错误信息检查账号余额、密钥有没有过期、分组和 IP 限制。用 OpenAI 兼容接口时也会返回 403，因为这个接口没有开放。</li>
+  <li><b>404 或返回网页</b>：核对地址。Claude Code 里填 <code>https://fluxgate.tech</code>，不要在后面加 <code>/v1</code>。如果提示不支持这个模型，从<a href="/models.html">模型广场</a>重新复制模型名。</li>
+  <li><b>503，并提到 only allows Claude Code clients</b>：这个请求不是 Claude Code 发出的，换成 Claude Code 就可以。</li>
   <li><b>429</b>：请求过于频繁，或这把密钥的额度已用完。先看错误信息，再决定稍后重试还是调整密钥额度。</li>
-  <li><b>5xx 或超时</b>：先去使用记录确认有没有扣费，再过一会儿试一次。反复失败时，将请求时间、模型和脱敏后的错误信息发给站点管理员。</li>
+  <li><b>其他 5xx 或超时</b>：先去使用记录确认有没有扣费，再过一会儿试一次。反复失败时，将请求时间、模型和脱敏后的错误信息发给站点管理员。</li>
 </ul>
-
-<h2 id="sdk">用 SDK 调用</h2>
-<p>Fluxgate 提供 OpenAI 兼容的 Chat Completions 接口，可调用 Claude 模型。下面用 <code>openai</code> 库调用这个接口，初始化时指定接口地址。</p>
-<div class="code"><b>Python</b><pre>from openai import OpenAI
-
-client = OpenAI(
-    base_url="https://fluxgate.tech/v1",
-    api_key="sk-你的密钥",
-)
-
-reply = client.chat.completions.create(
-    model="模型名称",
-    messages=[{"role": "user", "content": "你好"}],
-)
-print(reply.choices[0].message.content)</pre></div>
-<div class="code"><b>Node.js</b><pre>import OpenAI from "openai";
-
-const client = new OpenAI({
-  baseURL: "https://fluxgate.tech/v1",
-  apiKey: "sk-你的密钥",
-});
-
-const reply = await client.chat.completions.create({
-  model: "模型名称",
-  messages: [{ role: "user", content: "你好" }],
-});
-console.log(reply.choices[0].message.content);</pre></div>
 
 <h2 id="claude">Claude Code 与 CC Switch</h2>
 <p>Claude Code 使用 Anthropic 兼容接口。请使用你自己的 Fluxgate API Key，不要使用管理员账号或任何内部渠道密钥。CC Switch 不是必需的；它只是在多个供应商之间切换时更方便。</p>
@@ -119,7 +53,7 @@ $env:ANTHROPIC_DEFAULT_OPUS_MODEL = "claude-opus-4-6"
 $env:ENABLE_PROMPT_CACHING_1H = "1"
 
 claude</pre></div>
-<p>示例里的模型名可以换。可用模型以<a href="/models.html">模型广场</a>或 <code>GET /v1/models</code> 返回的为准。</p>
+<p>示例里的模型名可以换。可用模型以<a href="/models.html">模型广场</a>为准。</p>
 <p>在 CC Switch 中添加“自定义 Anthropic 兼容接口”时，填 <code>https://fluxgate.tech</code> 作为 Base URL，并填入个人 API Key。请勿在公开仓库、截图或前端网页中暴露密钥。</p>
 
 <h3>让 Claude Code 更快：开启 1 小时提示缓存</h3>
@@ -131,14 +65,6 @@ claude</pre></div>
   <li><b>什么时候不一定省：</b>只问一次就结束的小问题，第一次需要先写入缓存，未必更便宜。</li>
 </ul>
 <p>在控制台的<a href="/usage">使用记录</a>里可以看到每次请求的缓存读取用量；大于 0 就说明这次请求命中了缓存。</p>
-
-<h2 id="cherry">Cherry Studio</h2>
-<p>Cherry Studio 通过 Anthropic 兼容接口接入，和 Claude Code 用的是同一个接口。</p>
-<ol>
-  <li>打开「设置」→「模型服务」，点「添加服务商」，新建自定义提供商，名称可以填 Fluxgate。</li>
-  <li>在「API 密钥」填入你的密钥。在「端点设置」的 Anthropic 一栏填 <code>https://fluxgate.tech</code>，请求路径应显示为 <code>https://fluxgate.tech/v1/messages</code>。其他端点留空。</li>
-  <li>保存后点「获取模型列表」，或手动添加模型 ID，然后发一条简短消息测试。</li>
-</ol>
 
 <h2 id="memory">让 Claude Code 记住你的项目（小白教程）</h2>
 <p><b>先放心：</b>记忆保存在你自己的电脑和项目文件夹里，不会因为大家共用同一个 API 服务，就把你的项目内容告诉别人。每个人在自己的项目里设置一次即可。</p>
@@ -164,14 +90,3 @@ claude</pre></div>
 <h3>千万不要写进记忆的内容</h3>
 <p>不要把 API Key、密码、银行卡信息、身份证照片、公司机密或客户隐私写入 <code>CLAUDE.md</code> 或自动记忆。记忆文件是普通文本文件，别人拿到你的电脑或项目文件就可能看到它。</p>
 <p><b>一句话总结：</b>在每个项目里运行一次 <code>/init</code>，需要长期记住的规则就告诉 Claude；要让它自动积累经验，就输入 <code>/memory</code> 开启自动记忆。</p>
-
-<h2 id="stream">流式输出</h2>
-<p>在请求里加上 <code>"stream": true</code>，回复会一段一段返回，不用等整段生成完。</p>
-<div class="code"><b>Python</b><pre>stream = client.chat.completions.create(
-    model="模型名称",
-    messages=[{"role": "user", "content": "你好"}],
-    stream=True,
-)
-for chunk in stream:
-    if chunk.choices and chunk.choices[0].delta.content:
-        print(chunk.choices[0].delta.content, end="")</pre></div>

@@ -13,7 +13,7 @@ Commands marked **local** were run while writing this document (see [Verificatio
 | sub2api (S-old) | `src/sub2api/Dockerfile` (unmodified upstream) | `SUB2API_IMAGE`. The default is the upstream digest in `deploy/sub2api/s-old/docker-compose.yml`. Upstream version: `src/sub2api/backend/cmd/server/VERSION` (0.2.25). | `/home/ubuntu/sub2api/` with the base Compose file and `docker-compose.override.yml` |
 | Nginx site | `deploy/nginx/fluxgate`, `deploy/nginx/fluxgate-public.conf` | git commit only | `/etc/nginx/sites-enabled/fluxgate`, `/etc/nginx/snippets/fluxgate-public.conf` |
 | Static site | `site/` (React, PR #46; `web/` until it merges) | Build: `cd site && npm ci && npm run typecheck && npm test && npm run build` (Node 24+), output `site/dist/`. | Upload `site/` and `brand/` first, then the HTML, into `/var/www/fluxgate/`; roll back by rebuilding and uploading the previous commit (`docs/SITE-DEPLOY.md`) |
-| Fluxgate Agent installer (built in `fluxgate_agent`). **Not released: the owner dropped the client on 2026-12-23; after the sub2api switch `/download/` and `/downloads/` answer 404 (`deploy/sub2api/RUNBOOK.md` §10).** | `tools/package-win/build.mjs` in that repo, which writes `Fluxgate-Setup-<version>-x64.exe` | `version` in `apps/desktop/package.json` there (0.6.3 on `origin/main`; root `package.json` is 0.6.2) | `/var/www/fluxgate/download/` served by the `location ^~ /download/` block in `deploy/nginx/fluxgate`; `web/home.html` links `/download/Fluxgate-Setup-latest-x64.exe` |
+| Fluxgate Agent installer (built in `fluxgate_agent`). **Published separately under `/client/` with `deploy/sub2api-cutover/scripts/publish-client.sh` (owner 2026-12-24, `docs/SITE-DEPLOY.md`). The old addresses stay closed: after the sub2api switch `/download/` and `/downloads/` answer 404 (`deploy/sub2api/RUNBOOK.md` §10).** | `tools/package-win/build.mjs` in that repo, which writes `Fluxgate-Setup-<version>-x64.exe` | `version` in `apps/desktop/package.json` there (0.6.3 on `origin/main`; root `package.json` is 0.6.2) | `/var/www/fluxgate/download/` served by the `location ^~ /download/` block in `deploy/nginx/fluxgate`; `web/home.html` links `/download/Fluxgate-Setup-latest-x64.exe` |
 
 Pinned upstream images, as recorded when the repository was created:
 
@@ -158,7 +158,7 @@ ssh fluxgate 'sudo cp /etc/nginx/sites-enabled/fluxgate /tmp/fluxgate.nginx.bak 
 
 ### Agent installer
 
-Old new-api site only. After the sub2api switch there is no client download: `/download/` is a 404 whatever is on disk (owner 2026-12-23, `deploy/sub2api/RUNBOOK.md` §10).
+Old new-api site only. After the sub2api switch the new client is under `/client/` (`docs/SITE-DEPLOY.md`), and `/download/` is a 404 whatever is on disk (owner 2026-12-23, `deploy/sub2api/RUNBOOK.md` §10).
 
 `/download/Fluxgate-Setup-latest-x64.exe` is a fixed name. Keep each versioned file `Fluxgate-Setup-<version>-x64.exe` next to it, and roll back by copying the previous versioned file over `latest`. Also restore the version text in `web/home.html` if it changed. Nginx sends `Cache-Control: max-age=300`, so expect up to 5 minutes of stale downloads.
 

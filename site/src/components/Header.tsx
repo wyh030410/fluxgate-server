@@ -9,38 +9,11 @@ const NAV = [
   ['首页', pages.home],
   ['模型广场', pages.models],
   ['文档', pages.docs],
-  ['操练场', pages.playground],
   ['控制台', consolePaths.dashboard],
 ] as const
 
 const isCurrent = (href: string) =>
   location.pathname === href || (href === pages.home && location.pathname === '/home.html')
-
-function ThemeButton() {
-  const [light, setLight] = useState(document.documentElement.dataset.theme === 'light')
-  const toggle = () => {
-    const theme = light ? 'dark' : 'light'
-    document.documentElement.dataset.theme = theme
-    // Same key as the sub2api console, so both follow one choice.
-    try {
-      localStorage.setItem('theme', theme)
-    } catch {
-      // Storage may be blocked; the switch still applies to this page.
-    }
-    setLight(!light)
-  }
-  return (
-    <button type="button" className="iconButton" onClick={toggle} aria-label={light ? '切换到深色' : '切换到浅色'}>
-      <svg viewBox="0 0 24 24" aria-hidden="true">
-        {light ? (
-          <path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5Z" />
-        ) : (
-          <path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
-        )}
-      </svg>
-    </button>
-  )
-}
 
 function Account() {
   const { session, settings } = useSite()
@@ -69,7 +42,7 @@ function Account() {
       <span className="account">
         <a href={consolePaths.login}>登录</a>
         {settings?.registration_enabled !== false && (
-          <a className="button small" href={consolePaths.register}>
+          <a className="button accent small" href={consolePaths.register}>
             注册
           </a>
         )}
@@ -106,8 +79,15 @@ function Account() {
 
 export function Header() {
   const [open, setOpen] = useState(false)
+  const [scrolled, setScrolled] = useState(false)
+  useEffect(() => {
+    const update = () => setScrolled(window.scrollY > 8)
+    update()
+    window.addEventListener('scroll', update, { passive: true })
+    return () => window.removeEventListener('scroll', update)
+  }, [])
   return (
-    <header className="siteHeader">
+    <header className={scrolled ? 'siteHeader scrolled' : 'siteHeader'}>
       <div className="headerInner">
         <a className="brand" href={pages.home}>
           <img src="/brand/logo.svg?v=2" alt="" />
@@ -120,7 +100,6 @@ export function Header() {
             </a>
           ))}
         </nav>
-        <ThemeButton />
         <Account />
         <button
           type="button"

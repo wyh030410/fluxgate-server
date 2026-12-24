@@ -62,6 +62,7 @@ case "$sql" in
   "select jsonb_object_keys(coalesce(model_mapping, '{}'::jsonb)) from channels"*) echo anthropic ;;
   *"model_mapping->'anthropic'"*) models ;;
   "select rate_multiplier from groups"*) echo 0.3000 ;;
+  "select claude_code_only, coalesce(fallback_group_id"*) echo "${STUB_CC_ONLY:-t|none}" ;;
   *overload_cooldown_settings*) echo '{"enabled":true,"cooldown_minutes":1}' ;;
   *"from groups g, jsonb_array_elements"*) echo 0 ;;
   *"from channel_model_pricing"*) echo "${STUB_FAST_CHANNEL:-0}" ;;
@@ -115,6 +116,12 @@ run "$all" "$all" "$(plaza "$all" '(.data.groups[0].models[] | select(.name == "
 
 STUB_FAST_CHANNEL=1 run "$all" "$all" "$(plaza "$all")"; rc=$?
 [ "$rc" = 1 ] && grep -q 'FAIL fast mode' "$work/out.log" && ok "M6 Opus card with fast_multiplier 1: FAIL" || no "M6 rc=$rc"
+
+for v in 'f|none' 't|2'; do
+  STUB_CC_ONLY=$v run "$all" "$all" "$(plaza "$all")"; rc=$?
+  [ "$rc" = 1 ] && grep -q "FAIL group fluxgate-anthropic: Claude Code only|fallback group is '$v'" "$work/out.log" \
+    && ok "M7 Claude Code only|fallback $v: FAIL" || no "M7 $v rc=$rc"
+done
 
 echo "passed $pass, failed $failn"
 [ "$failn" = 0 ]

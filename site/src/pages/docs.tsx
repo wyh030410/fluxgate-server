@@ -1,4 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { ClientDownload, clientTitle, useClientRelease } from '../components/ClientDownload.tsx'
+import { Icon } from '../components/Icon.tsx'
+import { Pet } from '../components/Pet.tsx'
 import { mount } from '../mount.tsx'
 import chinese from '../docs/zh.html?raw'
 import english from '../docs/en.html?raw'
@@ -20,23 +23,25 @@ const LANGUAGE_KEY = 'fluxgate-docs-lang'
 const TEXT = {
   zh: {
     title: '文档',
-    lede: 'Fluxgate 提供 Anthropic 兼容接口，以及 OpenAI 兼容的 Chat Completions 接口，都可调用 Claude 模型。创建个人 API Key 后，即可在操练场、Claude Code、Cherry Studio 或自己的程序中使用。',
+    lede: 'Fluxgate 让你在 Claude Code 里按用量使用 Claude 模型。目前只支持 Claude Code，原因见下面的说明。',
     search: '搜索文档',
     toc: '本页目录',
     empty: '没有匹配的内容。',
     copy: '复制',
     copied: '已复制',
     other: 'English',
+    pet: ['报错了？看看「常见错误」。', '密钥要保密，别贴到聊天里。', '把我拎起来试试？'],
   },
   en: {
     title: 'Documentation',
-    lede: 'Fluxgate serves Claude models through an Anthropic-compatible API and an OpenAI-compatible Chat Completions API. Create a personal API key, then use it in the playground, Claude Code, Cherry Studio, or your own code.',
+    lede: 'Fluxgate lets you use Claude models in Claude Code and pay for what you use. Only Claude Code is supported; the reason is explained below.',
     search: 'Search the docs',
     toc: 'On this page',
     empty: 'Nothing matches your search.',
     copy: 'Copy',
     copied: 'Copied',
     other: '中文',
+    pet: ['Something failed? See “Common errors”.', 'Keep your key to yourself.', 'Try picking me up!'],
   },
 } as const
 
@@ -128,6 +133,9 @@ function Docs() {
   const [search, setSearch] = useState('')
   const text = TEXT[language]
   const query = search.trim().toLowerCase()
+  const published = useClientRelease()
+  const release = published && clientTitle(language).toLowerCase().includes(query) ? published : null
+  const releaseId = language === 'en' ? 'en-client' : 'client'
   const sections = useMemo(
     () => articles[language].filter((section) => section.text.includes(query)),
     [articles, language, query],
@@ -151,6 +159,21 @@ function Docs() {
     window.addEventListener('hashchange', reveal)
     return () => window.removeEventListener('hashchange', reveal)
   }, [])
+
+  // Marks the section being read in the table of contents.
+  const [reading, setReading] = useState('')
+  useEffect(() => {
+    const update = () => {
+      const headings = [...document.querySelectorAll('.docsBody h2[id], .docsBody > section[id]')]
+      // The last section is often too short to reach the top of the window.
+      const atEnd = window.scrollY > 0 && window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2
+      const current = atEnd ? headings.at(-1) : headings.filter((heading) => heading.getBoundingClientRect().top < 140).at(-1)
+      setReading(current?.id ?? '')
+    }
+    update()
+    window.addEventListener('scroll', update, { passive: true })
+    return () => window.removeEventListener('scroll', update)
+  }, [sections, release])
 
   const switchLanguage = () => {
     const next = language === 'zh' ? 'en' : 'zh'
@@ -178,10 +201,11 @@ function Docs() {
     <main className="page docs">
       <nav className="toc" aria-label={text.toc}>
         {sections.map((section) => (
-          <a key={section.id} href={`#${section.id}`}>
+          <a key={section.id} href={`#${section.id}`} aria-current={reading === section.id ? 'true' : undefined}>
             {section.title}
           </a>
         ))}
+        {release && <a href={`#${releaseId}`} aria-current={reading === releaseId ? 'true' : undefined}>{clientTitle(language)}</a>}
       </nav>
       <div className="docsBody" onClick={(event) => void copyCode(event)}>
         <div className="filters">
@@ -190,13 +214,19 @@ function Docs() {
             {text.other}
           </button>
         </div>
-        <h1>{text.title}</h1>
+        <h1 className="withIcon">
+          <Icon name="book" />
+          {text.title}
+        </h1>
         <p className="lede">{text.lede}</p>
         {sections.map((section) => (
           <Article key={section.id} section={section} query={query} />
         ))}
-        {!sections.length && <p className="state">{text.empty}</p>}
+        {/* Outside the articles, whose text goes through innerHTML. Last, so that it does not move a linked heading when it appears. */}
+        {release && <ClientDownload release={release} language={language} id={releaseId} />}
+        {!sections.length && !release && <p className="state">{text.empty}</p>}
       </div>
+      <Pet lines={text.pet} language={language} />
     </main>
   )
 }

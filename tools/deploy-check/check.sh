@@ -234,19 +234,31 @@ for loc in 'location /brand/ {' 'location = /logo.svg {'; do
   grep -A8 -F "$loc" "$ROOT/deploy/sub2api-cutover/nginx/fluxgate-static.conf" | grep -qF 'add_header X-Content-Type-Options "nosniff" always;' || bad "fluxgate-static.conf: $loc needs the sandbox CSP and nosniff"
 done
 grep -q '倍率 1，' "$ROOT/deploy/sub2api/PLAN.md" && bad "PLAN: the production multiplier is owner-decisions.env (0.3), not 1"
-# launch models (owner 2026-12-23, coco item 168): 11 distinct models (a switch-day drop changes
+# launch models (owner 2026-12-23, coco item 168; Sonnet 4.5 off and Fable 5.2 on since 2026-12-24): 11 distinct models (a switch-day drop changes
 # this count in the follow-up commit, RUNBOOK section 7), a group card for each new model on the list,
 # 22 calls in switch-day 9.1 and coco's rule that a failing new model is left off without blocking
 PM="$ROOT/deploy/sub2api/ops/priced-models.txt"
 pm=$(grep -v '^#' "$PM" | grep .)
 [ "$(printf '%s\n' "$pm" | wc -l)" = 11 ] && [ "$(printf '%s\n' "$pm" | sort -u | wc -l)" = 11 ] || bad "priced-models.txt: exactly 11 distinct models"
+printf '%s\n' "$pm" | grep -q sonnet-4-5 && bad "priced-models.txt: Sonnet 4.5 was retired by Anthropic on 2026-11-30"
 for m in $(printf '%s\n' "$pm" | grep -Ex 'claude-(opus|sonnet)-5-6'); do
   grep -qF "models: [\"$m\"]" "$ROOT/deploy/sub2api/ops/admin-config.sh" || bad "admin-config.sh: no group price card for $m"
 done
 RBF="$ROOT/deploy/sub2api/RUNBOOK.md"
-grep -q '11 个模型各 1 次流式、1 次非流式 `/v1/messages`，共 22 次' "$RBF" && grep -q '| ① 22 次都是 200' "$RBF" || bad "RUNBOOK section 7: the real-upstream row must make 22 calls (11 models, streaming and not)"
+grep -q '11 个模型各用真的 Claude Code 发 1 次.*共 11 次' "$RBF" && grep -q '| ① 11 次都有正常回复' "$RBF" || bad "RUNBOOK section 7: the real-upstream row must make 11 calls with Claude Code (one per model)"
 grep -q 'Opus 5.6 或 Sonnet 5.6 失败\*\*（coco 决定，2026-12-23）：这个模型留在白名单外，其余模型照常上线，不阻塞切换' "$RBF" || bad "RUNBOOK section 7: coco's rule for a failing Opus 5.6 or Sonnet 5.6 is missing"
-grep -q '只做这 22 次' "$ROOT/deploy/sub2api/PLAN.md" || bad "PLAN section 11: the blocking check is 22 calls"
+grep -q '只做这 11 次' "$ROOT/deploy/sub2api/PLAN.md" || bad "PLAN section 11: the blocking check is 11 calls with Claude Code"
+# Claude Code only (owner 2026-12-24): group switch, forged-client rules, and nothing that would lift them unnoticed
+grep -q 'claude_code_only: true' "$ROOT/deploy/sub2api/ops/admin-config.sh" || bad "admin-config.sh: the sold group must be Claude Code only"
+grep -q 'claude_code_only' "$CM" || bad "check-models.sh must check claude_code_only"
+grep -q '^map .* \$fg_forged_client {' "$CUT/nginx/fluxgate-limits.conf" || bad "fluxgate-limits.conf: the forged-client map is missing"
+for l in /v1/messages /v1/messages/count_tokens; do
+ccl=$(awk -v s="    location = $l {" '$0 == s {p=1} p {print} p && /^    }/ {exit}' "$CUT/nginx/fluxgate-sub2api.conf")
+for want in 'limit_req zone=fg_api burst=40 nodelay;' 'if ($fg_forged_client) {' 'return 400 ' 'include snippets/fluxgate-sub2api-proxy.conf;'; do
+  printf '%s' "$ccl" | grep -qF -- "$want" || bad "fluxgate-sub2api.conf: location = $l lacks: $want"
+done
+done
+printf '%s\n' "$(awk '/^## 7\./{p=1; next} /^## 8\./{p=0} p' "$RBF")" | grep -q 'client-check.sh https://fluxgate.tech' || bad "RUNBOOK section 7: the Claude Code only check is missing"
 grep -Eq '18 次|9 个模型的白名单|列出 9 个模型' "$ROOT/deploy/sub2api/PLAN.md" "$RBF" "$ROOT/deploy/sub2api/OWNER-GUIDE.md" && bad "PLAN, RUNBOOK or OWNER-GUIDE still names 9 models or 18 calls"
 # price override (gateway 2026-12-23): gateway's file byte for byte, pinned in check-models.sh,
 # mounted read only and named by PRICING_OVERRIDE_FILE; exactly the three flat-priced models
@@ -258,8 +270,6 @@ jq -e 'all(.[]; .long_context_input_cost_multiplier == 1 and .long_context_outpu
 [ "$(appenv PRICING_OVERRIDE_FILE)" = /etc/sub2api/pricing/claude-flat-prices.json ] || bad "fresh compose: PRICING_OVERRIDE_FILE must be /etc/sub2api/pricing/claude-flat-prices.json"
 printf '%s\n' "$nsr" | grep -A4 'source: .*/deploy/sub2api/pricing$' | grep -q 'target: /etc/sub2api/pricing' && printf '%s\n' "$nsr" | grep -A4 'source: .*/deploy/sub2api/pricing$' | grep -q 'read_only: true' || bad "fresh compose: pricing/ must be mounted read only at /etc/sub2api/pricing"
 RB7=$(awk '/^## 7\./{p=1; next} /^## 8\./{p=0} p' "$RBF")
-printf '%s\n' "$RB7" | grep -q '④ claude-opus-5-6 和 claude-sonnet-5-6 在 `/v1/chat/completions` 上各 1 次带 `reasoning_effort` 的请求（只观察）' || bad "RUNBOOK section 7: the reasoning_effort observation for the two new models is missing"
-printf '%s\n' "$RB7" | grep -q '⑤ claude-opus-5-5 在 `/v1/messages` 上 1 次带 `"speed": "fast"` 的请求（只观察，coco 定）' || bad "RUNBOOK section 7: the Opus 5.5 fast observation is missing"
 # fast mode (gateway 2026-12-23): no card may sell Opus fast at the standard price; check-models
 # asserts it on the database and admin-config.sh never sets the field
 grep -q 'fast_multiplier' "$ROOT/deploy/sub2api/ops/admin-config.sh" && bad "admin-config.sh must not set fast_multiplier (empty is the official 2x)"
@@ -305,8 +315,7 @@ grep -Eq '0847a287|Fluxgate-Setup-0\.6\.6|Get-FileHash|SHA256SUMS' "$ROOT/deploy
 grep -Eq '0847a287|Get-FileHash|owner-install-note' "$ROOT/deploy/sub2api/RUNBOOK.md" && bad "RUNBOOK: the client install note must be gone"
 for f in OWNER-GUIDE.md RUNBOOK.md; do
   grep -q '1\.7 业主验收（网页流程' "$ROOT/deploy/sub2api/$f" || bad "$f: the website acceptance (QA 1.7) is missing"
-  grep -q 'curl.exe -sS https://fluxgate.tech/v1/messages' "$ROOT/deploy/sub2api/$f" || bad "$f: the Windows curl.exe line of the acceptance is missing"
-  grep -q '首选：操练场。.*https://fluxgate.tech/playground.html' "$ROOT/deploy/sub2api/$f" || bad "$f: the playground must be the first choice of acceptance step 3"
+  grep -q '用 Claude Code 发一次请求。' "$ROOT/deploy/sub2api/$f" && grep -q 'claude -p "你好" --model claude-sonnet-5 ' "$ROOT/deploy/sub2api/$f" || bad "$f: acceptance step 3 must use Claude Code (the group refuses everything else)"
 done
 og_acc=$(awk '/^用时：/{p=1} /^## B\./{p=0} p' "$ROOT/deploy/sub2api/OWNER-GUIDE.md")
 rb_acc=$(awk '/^   用时：/{p=1} /^5\. \*\*失败时\*\*/{p=0} p' "$ROOT/deploy/sub2api/RUNBOOK.md" | sed 's/^   //')
@@ -362,6 +371,9 @@ for p in / /home.html /models.html /docs.html /playground.html; do
   grep -qF "GET	$p	200	-	hdr:^x-content-type-options: *nosniff	" "$ROOT/tools/deploy-check/cutover-urls.tsv" || bad "cutover-urls.tsv: no nosniff row for $p (B1)"
 done
 grep -q "^GET	/site/[^	]*	200	-	hdr:^x-content-type-options: \\*nosniff	" "$ROOT/tools/deploy-check/cutover-urls.tsv" || bad "cutover-urls.tsv: no nosniff row for a /site/ asset (B1)"
+for p in $(sed -n 's/^GET	\(\/site\/[^	]*\)	200	.*/\1/p' "$ROOT/tools/deploy-check/cutover-urls.tsv"); do
+  [ -f "$ROOT/site/public$p" ] || bad "cutover-urls.tsv: $p is not in site/public"
+done
 # Keys responses are never cached (security, improvement to B1); the location keeps the mode header.
 grep -A3 'location \^~ /api/v1/keys {' "$CUT/nginx/fluxgate-sub2api.conf" | grep -q 'add_header Cache-Control "no-store" always;' || bad "fluxgate-sub2api.conf: /api/v1/keys without Cache-Control no-store"
 grep -A4 'location \^~ /api/v1/keys {' "$CUT/nginx/fluxgate-sub2api.conf" | grep -q 'add_header X-Fluxgate-Mode "sub2api" always;' || bad "fluxgate-sub2api.conf: /api/v1/keys must repeat X-Fluxgate-Mode"
@@ -447,7 +459,7 @@ docker run --rm \
   -v "$le2:/etc/letsencrypt:ro" \
   "$NGINX_IMAGE" nginx -t -q
 
-echo "== no client downloads (owner 2026-12-23, QA 9.5, security items 2 and 3): real nginx, files on disk"
+echo "== old client downloads closed (QA 9.5, security items 2 and 3), /client/ (owner 2026-12-24): real nginx, files on disk"
 for l in 'location ^~ /download/ { return 404; }' 'location ^~ /downloads/ { return 404; }' 'location = /download { return 404; }' 'location = /downloads { return 404; }'; do
   grep -qxF "$l" "$CUT/nginx/fluxgate-static.conf" || { echo "fluxgate-static: '$l' missing" >&2; exit 1; }
 done
@@ -475,6 +487,37 @@ dlrc=0; UPDATE_PATHS=/download/fg-update-probe.json sh "$ROOT/tools/deploy-check
 printf '<!doctype html><a href="/#download">下载</a>\n' > "$DL/www/docs.html"
 sh "$ROOT/tools/deploy-check/download-check.sh" "http://127.0.0.1:$dlport" >/dev/null 2>&1 && { echo "download-check passed with a #download link on a page (negative case)" >&2; dlrc=1; }
 cp "$DL/www/home.html" "$DL/www/docs.html"
+# the Windows client under /client/: publish-client.sh writes the files, the real nginx serves them
+PUB="$CUT/scripts/publish-client.sh"; CD="$DL/www/client"; dlc_url="http://127.0.0.1:$dlport"
+pub() { CLIENT_DIR="$CD" bash "$PUB" "$@"; }
+dcheck() { sh "$ROOT/tools/deploy-check/download-check.sh" "$dlc_url" >/dev/null 2>&1; }
+CLIENT=none dcheck || { echo "download-check failed with nothing published" >&2; dlrc=1; }
+CLIENT=published dcheck && { echo "download-check CLIENT=published passed with nothing published (negative case)" >&2; dlrc=1; }
+mkdir -p "$DL/in"; e1="$DL/in/Fluxgate-Setup-9.8.7-x64.exe"; e2="$DL/in/Fluxgate-Setup-9.8.6-x64.exe"
+printf 'MZ fixture 1' > "$e1"; printf 'MZ fixture two' > "$e2"; cp "$e1" "$DL/in/Fluxgate-Setup-9.8.7-qa-1-x64.exe"; cp "$e1" "$DL/in/Fluxgate-Setup-9.8.5-x64.exe"; printf 'text' > "$DL/in/Fluxgate-Setup-9.8.4-x64.exe"
+h() { sha256sum "$1" | cut -d' ' -f1; }
+pub publish "$e1" "$(h "$e2")" >/dev/null 2>&1 && { echo "publish-client accepted a wrong SHA-256" >&2; dlrc=1; }
+pub publish "$DL/in/Fluxgate-Setup-9.8.7-qa-1-x64.exe" "$(h "$e1")" >/dev/null 2>&1 && { echo "publish-client accepted a test build" >&2; dlrc=1; }
+pub publish "$DL/in/Fluxgate-Setup-9.8.4-x64.exe" "$(h "$DL/in/Fluxgate-Setup-9.8.4-x64.exe")" >/dev/null 2>&1 && { echo "publish-client accepted a file that is not a program" >&2; dlrc=1; }
+pub publish "$e1" "$(h "$e1")" 2026-02-30 >/dev/null 2>&1 && { echo "publish-client accepted a date that does not exist" >&2; dlrc=1; }
+[ -z "$(ls -A "$CD" 2>/dev/null)" ] || { echo "a refused publish left files behind: $(ls -A "$CD")" >&2; dlrc=1; }
+pub publish "$e1" "$(h "$e1")" 2026-12-24 >/dev/null || dlrc=1
+CLIENT=published CLIENT_FULL=1 sh "$ROOT/tools/deploy-check/download-check.sh" "$dlc_url" || dlrc=1
+CLIENT=none dcheck && { echo "download-check CLIENT=none passed with a published client (negative case)" >&2; dlrc=1; }
+pub publish "$e2" "$(h "$e2")" 2026-12-25 >/dev/null && CLIENT=published CLIENT_FULL=1 dcheck || { echo "publishing another version failed" >&2; dlrc=1; }
+[ "$(wc -l < "$CD/SHA256SUMS.txt")" = 2 ] || { echo "SHA256SUMS.txt must list both installers" >&2; dlrc=1; }
+printf 'MZ changed' > "$DL/in/again"; mkdir -p "$DL/in/b"; mv "$DL/in/again" "$DL/in/b/Fluxgate-Setup-9.8.7-x64.exe"
+pub publish "$DL/in/b/Fluxgate-Setup-9.8.7-x64.exe" "$(h "$DL/in/b/Fluxgate-Setup-9.8.7-x64.exe")" >/dev/null 2>&1 && { echo "publish-client replaced a published installer" >&2; dlrc=1; }
+# a file that does not match its manifest, and names that are never served
+cp "$CD/Fluxgate-Setup-9.8.6-x64.exe" "$DL/in/keep"; printf 'x' >> "$CD/Fluxgate-Setup-9.8.6-x64.exe"
+dcheck && { echo "download-check passed with a changed installer (negative case)" >&2; dlrc=1; }
+cp "$DL/in/keep" "$CD/Fluxgate-Setup-9.8.6-x64.exe"
+printf 'x' > "$CD/notes.txt"; printf 'MZ' > "$CD/Fluxgate-Setup-latest-x64.exe"; printf 'MZ' > "$CD/Fluxgate-Setup-0.7.0-qa-1-x64.exe"
+for n in notes.txt Fluxgate-Setup-latest-x64.exe Fluxgate-Setup-0.7.0-qa-1-x64.exe ../download/latest.json; do
+  [ "$(curl -s --path-as-is -o /dev/null -w '%{http_code}' "$dlc_url/client/$n")" = 404 ] || { echo "/client/$n is served" >&2; dlrc=1; }
+done
+rm -f "$CD/notes.txt" "$CD/Fluxgate-Setup-latest-x64.exe" "$CD/Fluxgate-Setup-0.7.0-qa-1-x64.exe"
+pub withdraw >/dev/null && CLIENT=none dcheck || { echo "withdraw did not remove the client" >&2; dlrc=1; }
 printf 'const w={href:"/download/Fluxgate-Setup-0.6.3-r3-x64.exe"};\n' > "$DL/www/site/app.js"
 sh "$ROOT/tools/deploy-check/download-check.sh" "http://127.0.0.1:$dlport" >/dev/null 2>&1 && { echo "download-check passed with an installer reference in site JS (negative case)" >&2; dlrc=1; }
 printf 'const a="/register";\n' > "$DL/www/site/app.js"
@@ -518,7 +561,7 @@ grep -q '^    /api/v1/settings/email-unsubscribe 0;' "$CUT/nginx/fluxgate-limits
 CW="$WORK/compat"; mkdir -p "$CW/www/compat" "$CW/www/brand" "$CW/stub"; cp "$CUT/compat/desktop-upgrade.html" "$CW/www/compat/"; chmod -R a+rX "$CW"
 # stand-in for sub2api on 127.0.0.1:18090 inside the container, so proxied paths answer 200 (no 502
 # lines in error_log) and the log assertion sees only what nginx itself writes
-printf 'server {\n    listen 127.0.0.1:18090;\n    access_log off;\n    location / { default_type text/html; return 200 "<html>stub</html>"; }\n    location = /api/v1/fg-force-502 { return 444; }\n    location = /login { add_header Content-Security-Policy "default-src '"'"'self'"'"'; script-src '"'"'self'"'"' '"'"'nonce-stub'"'"' https://static.airwallex.com" always; default_type text/html; return 200 "<html>stub login</html>"; }\n}\n' > "$CW/stub/zz-stub-upstream.conf"
+printf 'server {\n    listen 127.0.0.1:18090;\n    access_log off;\n    location / { default_type text/html; return 200 "<html>stub</html>"; }\n    location = /api/v1/fg-force-502 { return 444; }\n    location = /login { add_header Content-Security-Policy "default-src '"'"'self'"'"'; script-src '"'"'self'"'"' '"'"'nonce-stub'"'"' https://static.airwallex.com" always; default_type text/html; return 200 "<html><head></head>stub login</html>"; }\n}\n' > "$CW/stub/zz-stub-upstream.conf"
 mkfifo "$CW/www/brand/fg-test-fifo"   # request-scoped crit message, the known residual
 cc=$(docker run -d -p 127.0.0.1::443 \
   -v "$CW/stub/zz-stub-upstream.conf:/etc/nginx/conf.d/zz-stub-upstream.conf:ro" \
@@ -534,6 +577,8 @@ cc=$(docker run -d -p 127.0.0.1::443 \
   -v "$le2:/etc/letsencrypt:ro" -v "$CW/www:/var/www/fluxgate:ro" "$NGINX_IMAGE")
 sleep 2; ccport=$(docker port "$cc" 443/tcp | head -1 | sed 's/.*://')
 ccrc=0; LOGIN_LIMIT_TEST=1 NGINX_LOGS_CMD="docker logs $cc" FORCE_502_PATH=/api/v1/fg-force-502 FIFO_PATH=/brand/fg-test-fifo sh "$ROOT/tools/deploy-check/compat-check.sh" https://fluxgate.tech -k --connect-to "fluxgate.tech:443:127.0.0.1:$ccport" || ccrc=1
+curl -sk --max-time 20 --connect-to "fluxgate.tech:443:127.0.0.1:$ccport" https://fluxgate.tech/login | grep -qF '<link rel="stylesheet" href="/site/console-1/style.css"></head>' || { echo "/login: nginx did not add the stylesheet of the sign-in pages" >&2; ccrc=1; }
+bash "$ROOT/tools/deploy-check/client-check.sh" https://fluxgate.tech 200 -k --connect-to "fluxgate.tech:443:127.0.0.1:$ccport" || ccrc=1
 docker logs "$cc" 2>&1 | grep -q 'QA4-CANARY' && { echo "error log recorded a refused credential query" >&2; ccrc=1; }
 # admin tunnel listener, from inside the container (it listens on the container's loopback only)
 tunnel_check() { # container label -> sets ccrc=1 on failure

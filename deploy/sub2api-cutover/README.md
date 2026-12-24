@@ -23,7 +23,7 @@
 | [REHEARSAL.md](REHEARSAL.md) | 备份恢复演练和交接 / 回滚演练记录 |
 | [RESTORE-S-OLD.md](RESTORE-S-OLD.md) | S-old 恢复清单（脱敏） |
 | `target/` | T 的 compose 和 `.env.example`（只有键名） |
-| `scripts/` | `cutover.sh`（分阶段、可续跑）、`drain-proof.sh`、`backup-db.sh`、`restore-drill.sh`、`reconcile.sh`、`rollback.sh`、`switch-site.sh`、`lib.sh` |
+| `scripts/` | `cutover.sh`（分阶段、可续跑）、`drain-proof.sh`、`backup-db.sh`、`restore-drill.sh`、`reconcile.sh`、`rollback.sh`、`switch-site.sh`、`publish-client.sh`（发布和撤下 `/client/` 的 Windows 客户端）、`lib.sh` |
 | `nginx/` | 候选 nginx：`fluxgate-sub2api.conf`（切流后）、`fluxgate-maintenance.conf`（冻结）、`pool.hardened.conf` / `pool.maintenance.conf`（管理域名）、`fluxgate-limits.conf`、snippets（含 `fluxgate-sub2api-rootapi.conf`）、`fluxgate-admin-allow.conf.example` |
 | `sql/` | 只输出计数、合计和内容指纹（md5）的对账 SQL，以及回滚后半段的逐用户账（邮箱只以 md5 出现），不输出行和个人信息 |
 | `drill/` | 本地隔离演练（compose、种子数据、导入替身 `fake-import.sh`、反向追平替身 `fake-reverse.sh`、`run-drill.sh`、脱敏证据） |
@@ -398,7 +398,7 @@ N-old 的用户、key、余额全部来自 N-old 账本；**同一笔钱不会�
 ## §12 网站检查（web/ 迁到 sub2api 之后）
 
 - 静态页 `/`、`/models.html`、`/docs.html`：200，sha256 等于钉死的制品。
-- `/plaza/*`、`/brand/*`：200 或 206。`/download/*`、`/downloads/*`：404，不送出任何安装包和 `SHA256SUMS.txt`（业主 2026-12-23 不带客户端上线，`download-check.sh`，deploy/sub2api/RUNBOOK §10 第 3 步）。
+- `/plaza/*`、`/brand/*`：200 或 206。`/download/*`、`/downloads/*`：404，不送出任何安装包和 `SHA256SUMS.txt`（旧下载地址关闭，`download-check.sh`，deploy/sub2api/RUNBOOK §10 第 3 步）。
 - 首页不再请求 `/api/status`、`/api/user/*`。gate 和 fg-auth 要等 `GATE_WEB_AUTH` 关闭后才切到新版本（ROUTES #1）。
 - 无头浏览器打开 `/`、`/models.html`、`/login`：控制台无 CSP 报错，模型数与价格接口一致。
 - 访问日志里没有查询串。

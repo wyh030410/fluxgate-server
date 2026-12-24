@@ -16,6 +16,7 @@
 # C11 an account whose proxy is not s-old-socks5: stops, the account is not changed
 # C12 claude-sonnet-5-6 taken off priced-models.txt (switch-day failure): its group card goes too,
 #     the Sonnet 5 and Opus 5.6 cards stay, and the channel and account lose the model
+# C13 a channel that still has a retired model and its price card: apply removes both
 set -uo pipefail
 ops=$(cd "$(dirname "$0")/.." && pwd)
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
@@ -41,15 +42,11 @@ r settings "$(jq -nc '{code: 0, data: ({registration_enabled: true, default_bala
       .["auth_source_default_\($s)_balance"] = 0 | .["auth_source_default_\($s)_concurrency"] = 3)))}')"
 r cooldown '{"code":0,"data":{"enabled":true,"cooldown_minutes":1}}'
 r groups-all '{"code":0,"data":[{"id":1,"name":"default"},{"id":3,"name":"fluxgate-anthropic"}]}'
-r group-3 '{"code":0,"data":{"id":3,"name":"fluxgate-anthropic","description":"","platform":"anthropic","rate_multiplier":0.5,"claude_code_only":false,"subscription_type":"standard","long_context_pricing_enabled":true,"model_pricing":[{"platform":"anthropic","models":["claude-sonnet-5"],"billing_mode":"token","input_price":2e-6,"output_price":1e-5,"cache_read_price":2e-7,"cache_write_price":2.5e-6,"cache_write_1h_price":4e-6},{"platform":"anthropic","models":["claude-opus-5-6"],"billing_mode":"token","input_price":4e-6,"output_price":2e-5,"cache_read_price":2e-7,"cache_write_price":5e-6,"cache_write_1h_price":8e-6},{"platform":"anthropic","models":["claude-sonnet-5-6"],"billing_mode":"token","input_price":2e-6,"output_price":1e-5,"cache_read_price":1e-7,"cache_write_price":2.5e-6,"cache_write_1h_price":4e-6}]}}'
+r group-3 '{"code":0,"data":{"id":3,"name":"fluxgate-anthropic","description":"","platform":"anthropic","rate_multiplier":0.5,"claude_code_only":true,"subscription_type":"standard","long_context_pricing_enabled":true,"model_pricing":[{"platform":"anthropic","models":["claude-sonnet-5"],"billing_mode":"token","input_price":2e-6,"output_price":1e-5,"cache_read_price":2e-7,"cache_write_price":2.5e-6,"cache_write_1h_price":4e-6},{"platform":"anthropic","models":["claude-opus-5-6"],"billing_mode":"token","input_price":4e-6,"output_price":2e-5,"cache_read_price":2e-7,"cache_write_price":5e-6,"cache_write_1h_price":8e-6},{"platform":"anthropic","models":["claude-sonnet-5-6"],"billing_mode":"token","input_price":2e-6,"output_price":1e-5,"cache_read_price":1e-7,"cache_write_price":2.5e-6,"cache_write_1h_price":4e-6}]}}'
 r channels '{"code":0,"data":{"items":[{"id":1,"name":"fluxgate-anthropic-standard"}]}}'
 r channel-1 "$(jq -nc --argjson m "$models" '{code: 0, data: {id: 1, name: "fluxgate-anthropic-standard", description: "old text", status: "active",
   group_ids: [3], model_mapping: {anthropic: $m}, billing_model_source: "requested", restrict_models: false,
-  model_pricing: [{platform: "anthropic", models: ["claude-sonnet-4-5-20250929"], billing_mode: "token",
-    input_price: 0.000003, output_price: 0.000015, cache_read_price: 0.0000003, cache_write_price: 0.00000375, cache_write_1h_price: 0.000006,
-    intervals: [
-      {min_tokens: 0, max_tokens: 200000, tier_label: "<=200K", input_price: 0.000003, output_price: 0.000015, cache_read_price: 0.0000003, cache_write_price: 0.00000375, cache_write_1h_price: 0.000006, sort_order: 0},
-      {min_tokens: 200000, max_tokens: null, tier_label: ">200K", input_price: 0.000006, output_price: 0.0000225, cache_read_price: 0.0000006, cache_write_price: 0.0000075, cache_write_1h_price: 0.000012, sort_order: 1}]}]}}')"
+  model_pricing: []}}')"
 r accounts '{"code":0,"data":{"items":[{"id":7,"platform":"anthropic","status":"active"}]}}'
 r accounts-none '{"code":0,"data":{"items":[]}}'
 r account-7-direct "$(jq -nc --argjson m "$models" '{code: 0, data: {id: 7, platform: "anthropic", status: "active", group_ids: [3],
@@ -92,6 +89,8 @@ case "$method $path" in
   "POST /api/v1/admin/proxies/5/test") f=$R/${STUB_PROBE:-probe-ok}.json ;;
   "GET /api/v1/admin/accounts/7") f=$R/${STUB_ACCOUNT7:-account-7}.json ;;
   "PUT /api/v1/admin/groups/3") for x in "$@"; do case $x in @*) cp "${x#@}" "$STUB_DIR/group-body.json" ;; esac; done
+    f=$R/write-ok.json ;;
+  "PUT /api/v1/admin/channels/1") for x in "$@"; do case $x in @*) cp "${x#@}" "$STUB_DIR/channel-body.json" ;; esac; done
     f=$R/write-ok.json ;;
   PUT*|POST*) f=$R/write-ok.json ;;
   *) printf 404; exit 0 ;;
@@ -168,6 +167,14 @@ if [ "$rc" = 0 ] && [ "$w" = "POST /api/v1/admin/proxies/5/test;PUT /api/v1/admi
   ok "C12 model taken off the list: its card, channel entry and account entry go; the other cards stay"
 else no "C12 rc=$rc writes=[$w] cards=$(jq -c '[.model_pricing[]?.models[]]' "$work/group-body.json" 2>/dev/null)"; fi
 cp "$work/pm.keep" "$work/ops/priced-models.txt"
+
+cp "$work/resp/channel-1.json" "$work/ch.keep"
+jq -c '.data.model_mapping.anthropic["claude-retired"] = "claude-retired" | .data.model_pricing = [{platform: "anthropic", models: ["claude-retired"], billing_mode: "token", input_price: 0.000003, output_price: 0.000015}]' "$work/ch.keep" > "$work/resp/channel-1.json"
+run apply 0.5 compliance-ok 600; rc=$?
+if [ "$rc" = 0 ] && jq -e --argjson m "$models" '.model_mapping.anthropic == $m and .model_pricing == []' "$work/channel-body.json" > /dev/null; then
+  ok "C13 a model no longer on the list and its channel price card are removed"
+else no "C13 rc=$rc body=$(jq -c '{model_mapping, model_pricing}' "$work/channel-body.json" 2>/dev/null)"; fi
+cp "$work/ch.keep" "$work/resp/channel-1.json"
 
 echo "passed $pass, failed $failn"
 [ "$failn" = 0 ]
