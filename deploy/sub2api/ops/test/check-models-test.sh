@@ -6,6 +6,7 @@
 # M1 the 11 launch models: check-models OK
 # M2 switch-day fallback (RUNBOOK section 7): claude-sonnet-5-6 taken off priced-models.txt and, by
 #    admin-config.sh, off the allow-lists and the plaza; the pinned override still has its key: OK with 10
+#    and one skip line for that key (M2b: the same with claude-opus-5-6)
 # M3 the same, but the plaza still lists claude-sonnet-5-6: FAIL (extra model)
 # M4 the stack copy of the override differs by one byte: FAIL (sha256)
 # M5 the plaza price of claude-opus-5-6 differs from the override: FAIL
@@ -91,8 +92,12 @@ run "$all" "$all" "$(plaza "$all")"; rc=$?
 
 run "$ten" "$ten" "$(plaza "$ten")"; rc=$?
 [ "$rc" = 0 ] && grep -q 'exactly the 10 priced models' "$work/out.log" && [ "$(grep -c 'are the flat prices, no intervals' "$work/out.log")" = 2 ] \
-  && ! grep -q 'claude-sonnet-5-6' "$work/out.log" \
-  && ok "M2 claude-sonnet-5-6 taken off: check-models OK with 10, its override key skipped" || no "M2 rc=$rc $(grep FAIL "$work/out.log" | tr '\n' ';')"
+  && [ "$(grep -c 'claude-sonnet-5-6' "$work/out.log")" = 1 ] && grep -q '^skip price override: claude-sonnet-5-6 is in the pinned file but not in priced-models.txt' "$work/out.log" \
+  && ok "M2 claude-sonnet-5-6 taken off: check-models OK with 10, one skip line for its override key" || no "M2 rc=$rc $(grep -E 'FAIL|skip' "$work/out.log" | tr '\n' ';')"
+nine=$(printf '%s\n' "$all" | grep -vx claude-opus-5-6)
+run "$nine" "$nine" "$(plaza "$nine")"; rc=$?
+[ "$rc" = 0 ] && grep -q 'exactly the 10 priced models' "$work/out.log" && grep -q '^skip price override: claude-opus-5-6' "$work/out.log" \
+  && ok "M2b claude-opus-5-6 taken off: check-models OK with 10, one skip line" || no "M2b rc=$rc $(grep -E 'FAIL|skip' "$work/out.log" | tr '\n' ';')"
 
 run "$ten" "$ten" "$(plaza "$all")"; rc=$?
 [ "$rc" = 1 ] && grep -q 'FAIL plaza group fluxgate-anthropic: extra=\[claude-sonnet-5-6\]' "$work/out.log" \

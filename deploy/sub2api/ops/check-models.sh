@@ -80,6 +80,9 @@ ovin=/etc/sub2api/pricing/claude-flat-prices.json
 [ "$("${DC[@]}" exec -T sub2api env 2>/dev/null | sed -n 's/^PRICING_OVERRIDE_FILE=//p' | tr -d '\r')" = "$ovin" ] && ok "price override: the app is started with PRICING_OVERRIDE_FILE=$ovin" || no "price override: the app does not have PRICING_OVERRIDE_FILE=$ovin (recreate it from compose.yml)"
 [ "$("${DC[@]}" exec -T sub2api sha256sum "$ovin" 2>/dev/null | cut -d' ' -f1)" = "$FLAT_SHA" ] && ok "price override: the app's copy has the pinned sha256" || no "price override: the app's copy of $ovin is missing or differs from the pinned sha256"
 if [ -f "$ovf" ]; then
+  for m in $(jq -r 'keys[]' "$ovf" | grep -Fvx -f <(printf '%s\n' "$want")); do
+    echo "skip price override: $m is in the pinned file but not in priced-models.txt (left off); not checked"
+  done
   # only models on the list: a model taken off on switch day (RUNBOOK section 7) keeps its key in the
   # pinned file, which only sets a price and opens no route (security review of fd274b9)
   for m in $(jq -r 'keys[]' "$ovf" | grep -Fx -f <(printf '%s\n' "$want")); do

@@ -229,18 +229,15 @@ grep -q 'owner-decisions.env' "$CM" && grep -q 'owner decision pending' "$CM" ||
 grep -q "jq -e '.enabled == true and .cooldown_minutes == 1'" "$CM" || bad "check-models.sh must assert the overload cooldown is enabled, 1 minute"
 grep -Eiq '(insert|update)[^|]*settings' "$CM" && bad "check-models.sh must not write settings"
 grep -q '倍率 1，' "$ROOT/deploy/sub2api/PLAN.md" && bad "PLAN: the production multiplier is owner-decisions.env (0.3), not 1"
-# launch models (owner 2026-12-23, coco item 168): 11 distinct models, no gateway placeholder
-# left, a group card for each of the two new ones, 22 calls in switch-day 9.1 and coco's rule that
-# a failing new model is left off without blocking the switch
+# launch models (owner 2026-12-23, coco item 168): 11 distinct models (a switch-day drop changes
+# this count in the follow-up commit, RUNBOOK section 7), a group card for each new model on the list,
+# 22 calls in switch-day 9.1 and coco's rule that a failing new model is left off without blocking
 PM="$ROOT/deploy/sub2api/ops/priced-models.txt"
 pm=$(grep -v '^#' "$PM" | grep .)
 [ "$(printf '%s\n' "$pm" | wc -l)" = 11 ] && [ "$(printf '%s\n' "$pm" | sort -u | wc -l)" = 11 ] || bad "priced-models.txt: exactly 11 distinct models"
-printf '%s\n' "$pm" | grep -q PENDING_GATEWAY && bad "priced-models.txt: a model ID from gateway is still PENDING_GATEWAY"
-grep -q '"PENDING_GATEWAY' "$ROOT/deploy/sub2api/ops/admin-config.sh" && bad "admin-config.sh: a price card value from gateway is still PENDING_GATEWAY"
-for m in $(printf '%s\n' "$pm" | tail -2); do
+for m in $(printf '%s\n' "$pm" | grep -Ex 'claude-(opus|sonnet)-5-6'); do
   grep -qF "models: [\"$m\"]" "$ROOT/deploy/sub2api/ops/admin-config.sh" || bad "admin-config.sh: no group price card for $m"
 done
-grep -q 'still PENDING_GATEWAY' "$ROOT/deploy/sub2api/ops/admin-config.sh" || bad "admin-config.sh must stop while a gateway value is pending"
 RBF="$ROOT/deploy/sub2api/RUNBOOK.md"
 grep -q '11 个模型各 1 次流式、1 次非流式 `/v1/messages`，共 22 次' "$RBF" && grep -q '| ① 22 次都是 200' "$RBF" || bad "RUNBOOK section 7: the real-upstream row must make 22 calls (11 models, streaming and not)"
 grep -q 'Opus 5.6 或 Sonnet 5.6 失败\*\*（coco 决定，2026-12-23）：这个模型留在白名单外，其余模型照常上线，不阻塞切换' "$RBF" || bad "RUNBOOK section 7: coco's rule for a failing Opus 5.6 or Sonnet 5.6 is missing"

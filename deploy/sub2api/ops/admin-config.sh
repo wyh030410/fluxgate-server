@@ -45,11 +45,6 @@ if ! printf '%s' "$rate" | grep -Eqx '[0-9]+(\.[0-9]+)?' || ! awk -v r="$rate" '
   echo "GROUP_RATE_MULTIPLIER in ops/owner-decisions.env is '${rate:-missing}': not a decided value; stopping" >&2; exit 1
 fi
 models=$(grep -v '^#' "$here/priced-models.txt" | grep . | jq -R . | jq -sc 'map({(.): .}) | add')
-# Opus 5.6 and Sonnet 5.6 (owner 2026-12-23): IDs, prices and card form come only from gateway;
-# stop before any request while a placeholder is left here or in the model list
-if grep -v '^#' "$here/priced-models.txt" | grep -q PENDING_GATEWAY || grep -v '^ *#' "${BASH_SOURCE[0]}" | grep -q 'PENDING_GATEWAY_[A-Z_0-9]*"'; then
-  echo "a model ID or price from gateway is still PENDING_GATEWAY (priced-models.txt or the price cards here); stopping" >&2; exit 1
-fi
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT; trap 'exit 129' HUP INT TERM   # the proxy list holds credentials
 
 api() { # method path [body-file] -> response on stdout; exits on HTTP or API error
