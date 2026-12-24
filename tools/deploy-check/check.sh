@@ -262,6 +262,8 @@ printf '%s\n' "$RB7" | grep -q '⑤ claude-opus-5-5 在 `/v1/messages` 上 1 次
 # asserts it on the database and admin-config.sh never sets the field
 grep -q 'fast_multiplier' "$ROOT/deploy/sub2api/ops/admin-config.sh" && bad "admin-config.sh must not set fast_multiplier (empty is the official 2x)"
 grep -q "fast_multiplier <> 2" "$CM" || bad "check-models.sh must fail on an Opus card whose fast_multiplier is not empty or 2"
+# CNY rate (owner 2026-12-23, coco item 150): 7, the site constant is the single source
+grep -q '人民币汇率 7.*`site/src/lib/price.ts` 的 `CNY_PER_USD = 7`' "$ROOT/deploy/sub2api/PLAN.md" || bad "PLAN section 19: the CNY rate decision (7, site/src/lib/price.ts) is missing"
 grep -q '第一方 Claude API 未开放，带 speed: "fast" 的请求会被上游拒绝' "$ROOT/deploy/sub2api/PLAN.md" || bad "PLAN section 11: the fast-mode limits are missing"
 grep -q '经 /v1/chat/completions 且带 reasoning_effort 的请求，0.2.31 走通用 thinking 分支' "$ROOT/deploy/sub2api/PLAN.md" && grep -q '30 天数据保留要求或零数据保留资格' "$ROOT/deploy/sub2api/PLAN.md" || bad "PLAN section 11: the known limits for the new models are missing"
 # step 1 split: the worker's admin-config.sh only uses the admin API with the owner's key file,
