@@ -150,11 +150,11 @@ button:disabled, select:disabled { opacity: 0.55; cursor: not-allowed; }
 .glyph .shade { fill: #7d2c2c; }
 .glyph.hop svg { animation: glyphHop 0.42s steps(7); }
 .glyph rect { fill: #ffc94f; animation: spark 0.42s steps(7) forwards; }
-.headline .caret { width: 0.4em; height: 0.1em; margin: 0.72em 0 0 0.08em; background: #ffc94f; animation: blink 1s steps(2, jump-none) infinite; }
+.headline .caret { width: 0.4em; height: 0.1em; margin: 0.72em 0 0 0.08em; background: #ffc94f; animation: caretBlink 1s steps(2, jump-none) infinite; }
 @keyframes typed { from { visibility: hidden; } }
 @keyframes glyphHop { 40% { transform: translateY(-0.2em); } 75% { transform: translateY(0.034em); } }
 @keyframes spark { to { transform: translate(var(--x), var(--y)); opacity: 0; } }
-@keyframes blink { from { opacity: 1; } to { opacity: 0; } }
+@keyframes caretBlink { from { opacity: 1; } to { opacity: 0; } }
 .hero .lede { margin: 0; }
 .hero .lede strong { display: block; margin-bottom: 6px; color: var(--text); }
 .heroDiscount strong { margin: 0 2px; color: var(--accent); }
@@ -272,6 +272,18 @@ button:disabled, select:disabled { opacity: 0.55; cursor: not-allowed; }
 .clientCard dl { flex: 1 1 340px; min-width: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 18px; margin: 0; font-size: 14px; }
 .clientCard dt { color: var(--muted); white-space: nowrap; }
 .clientCard dd { margin: 0; }
+.installSteps { padding-left: 1.4em; }
+.installSteps li { margin: 8px 0; }
+.installPictures { display: flex; flex-wrap: wrap; gap: 24px; margin: 20px 0; }
+.installPicture { flex: 0 1 320px; min-width: 0; font-size: 14px; }
+.installPicture p { margin: 10px 0 0; }
+.installPicture small { margin-left: 6px; color: var(--muted); }
+.installWindow { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; min-height: 172px; padding: 18px; background: #0a4a8f; color: #fff; user-select: none; }
+.installWindow strong { font-size: 17px; font-weight: 600; }
+.installWindow div { display: flex; justify-content: flex-end; gap: 10px; width: 100%; margin-top: auto; }
+.installWindow div span { padding: 5px 14px; border: 2px solid #ffffff80; }
+.installWindow .link { padding: 2px 4px; text-decoration: underline; }
+.installWindow .target { outline: 3px solid #ffc94f; outline-offset: 3px; }
 
 /* Inner pages */
 .page { max-width: 1120px; margin: 0 auto; padding: 64px 28px 0; }

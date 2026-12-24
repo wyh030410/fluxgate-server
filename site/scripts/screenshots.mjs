@@ -494,7 +494,7 @@ async function client() {
     await card.getByRole('heading', { name: TITLE[name] }).waitFor()
     assert.deepEqual(await offers(page), [`/client/Fluxgate-Setup-${CLIENT.version}-x64.exe`, '/client/SHA256SUMS.txt'], name)
     const text = await card.innerText()
-    for (const part of [name === 'docs-en' ? 'unknown publisher' : '未知发布者', CLIENT.version, CLIENT.date, CLIENT.sha256, SIZE[name], NOTES[name]]) assert.ok(text.includes(part), `${name}: "${part}" is missing in ${text}`)
+    for (const part of [...(name === 'docs-en' ? ['unknown publisher', 'More info', 'Run anyway'] : ['未知发布者', '更多信息', '仍要运行']), CLIENT.version, CLIENT.date, CLIENT.sha256, SIZE[name], NOTES[name]]) assert.ok(text.includes(part), `${name}: "${part}" is missing in ${text}`)
     assert.equal(await card.locator('a[href="/keys"]').count(), 1)
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${name} ${size} is wider than the screen`)
     await page.evaluate(() => scrollTo(0, 0))
