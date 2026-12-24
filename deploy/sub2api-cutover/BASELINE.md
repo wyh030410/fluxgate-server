@@ -14,7 +14,7 @@
 
 ## 2. nginx 与静态文件
 
-- `/etc/nginx/sites-available/fluxgate` sha256 `18155d10…`，与 `drill/pre-cutover/fluxgate` 逐字节一致。`/etc/nginx/sites-available/pool` sha256 `80d71457…`，与 `nginx/pool.live.conf` 一致。`/etc/nginx/conf.d/` 为空。
+- `/etc/nginx/sites-available/fluxgate` sha256 `72239927…`，与 `drill/pre-cutover/fluxgate` 逐字节一致。（2026-12-24T02:22Z 经业主同意加了 `location = /logo.png`，返回 `brand/logo.png`，其他没动；之前是 `18155d10…`。）`/etc/nginx/sites-available/pool` sha256 `80d71457…`，与 `nginx/pool.live.conf` 一致。`/etc/nginx/conf.d/` 为空。
 - `/var/www/fluxgate` 是 PR #30（`ca0cb5a`）发布后的状态（2026-12-21T12:12:45Z）。全部文件 hash 见 [`baseline/live-files.sha256`](baseline/live-files.sha256)（`/download/` 不含在内）。
 - **不在仓库里、但现网在用**的文件：
   - `home.html`（sha256 `8e15906c…`）：与仓库 `web/home.html` 相差 11 行（[差异](#3-homehtml-与-fg-authjs-差异)）。服务器上的人工修改从未入库。

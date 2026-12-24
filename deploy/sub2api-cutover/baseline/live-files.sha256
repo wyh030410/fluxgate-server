@@ -1,4 +1,4 @@
-18155d101118b9f5f39249c0e8f0f133cb49a1045fb460586105ab63f022a5e1  etc/nginx/sites-available/fluxgate
+722399272abe102ac15d622047b3c23a3d0976f28431a8a843288ad2c023a382  etc/nginx/sites-available/fluxgate
 80d71457f1013d0f43c9132a04ce4eff3e0772164b385b282c4cdd1b2ec9cc3d  etc/nginx/sites-available/pool
 6d45dc1249665a23a6d38e82d5d75bda89c5a63417c116dc08359c61bd07b09c  etc/nginx/snippets/fluxgate-public.conf
 48c6a4ec1e1fd28ccf968490f07e34a1d7f755793b2108a3ed8670b1ee2a0aa2  etc/nginx/nginx.conf
