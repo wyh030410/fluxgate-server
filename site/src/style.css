@@ -135,6 +135,13 @@ button:disabled, select:disabled { opacity: 0.55; cursor: not-allowed; }
 .faq summary { padding: 14px 0; font-size: 17px; cursor: pointer; }
 .faq details p { margin: 0 0 18px; max-width: 52em; color: var(--muted); }
 
+/* Published client */
+.clientCard { display: flex; flex-wrap: wrap; align-items: center; gap: 20px 40px; margin: 20px 0; padding: 20px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
+.clientLinks { display: grid; gap: 12px; justify-items: start; font-size: 14px; }
+.clientCard dl { flex: 1 1 340px; min-width: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 18px; margin: 0; font-size: 14px; }
+.clientCard dt { color: var(--muted); white-space: nowrap; }
+.clientCard dd { margin: 0; }
+
 /* Inner pages */
 .page { max-width: 1184px; margin: auto; padding: 48px 28px 0; }
 .state { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin: 24px 0; padding: 20px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }

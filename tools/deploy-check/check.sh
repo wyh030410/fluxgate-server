@@ -451,7 +451,7 @@ docker run --rm \
   -v "$le2:/etc/letsencrypt:ro" \
   "$NGINX_IMAGE" nginx -t -q
 
-echo "== no client downloads (owner 2026-12-23, QA 9.5, security items 2 and 3): real nginx, files on disk"
+echo "== old client downloads closed (QA 9.5, security items 2 and 3), /client/ (owner 2026-12-24): real nginx, files on disk"
 for l in 'location ^~ /download/ { return 404; }' 'location ^~ /downloads/ { return 404; }' 'location = /download { return 404; }' 'location = /downloads { return 404; }'; do
   grep -qxF "$l" "$CUT/nginx/fluxgate-static.conf" || { echo "fluxgate-static: '$l' missing" >&2; exit 1; }
 done
@@ -479,6 +479,37 @@ dlrc=0; UPDATE_PATHS=/download/fg-update-probe.json sh "$ROOT/tools/deploy-check
 printf '<!doctype html><a href="/#download">下载</a>\n' > "$DL/www/docs.html"
 sh "$ROOT/tools/deploy-check/download-check.sh" "http://127.0.0.1:$dlport" >/dev/null 2>&1 && { echo "download-check passed with a #download link on a page (negative case)" >&2; dlrc=1; }
 cp "$DL/www/home.html" "$DL/www/docs.html"
+# the Windows client under /client/: publish-client.sh writes the files, the real nginx serves them
+PUB="$CUT/scripts/publish-client.sh"; CD="$DL/www/client"; dlc_url="http://127.0.0.1:$dlport"
+pub() { CLIENT_DIR="$CD" bash "$PUB" "$@"; }
+dcheck() { sh "$ROOT/tools/deploy-check/download-check.sh" "$dlc_url" >/dev/null 2>&1; }
+CLIENT=none dcheck || { echo "download-check failed with nothing published" >&2; dlrc=1; }
+CLIENT=published dcheck && { echo "download-check CLIENT=published passed with nothing published (negative case)" >&2; dlrc=1; }
+mkdir -p "$DL/in"; e1="$DL/in/Fluxgate-Setup-9.8.7-x64.exe"; e2="$DL/in/Fluxgate-Setup-9.8.6-x64.exe"
+printf 'MZ fixture 1' > "$e1"; printf 'MZ fixture two' > "$e2"; cp "$e1" "$DL/in/Fluxgate-Setup-9.8.7-qa-1-x64.exe"; cp "$e1" "$DL/in/Fluxgate-Setup-9.8.5-x64.exe"; printf 'text' > "$DL/in/Fluxgate-Setup-9.8.4-x64.exe"
+h() { sha256sum "$1" | cut -d' ' -f1; }
+pub publish "$e1" "$(h "$e2")" >/dev/null 2>&1 && { echo "publish-client accepted a wrong SHA-256" >&2; dlrc=1; }
+pub publish "$DL/in/Fluxgate-Setup-9.8.7-qa-1-x64.exe" "$(h "$e1")" >/dev/null 2>&1 && { echo "publish-client accepted a test build" >&2; dlrc=1; }
+pub publish "$DL/in/Fluxgate-Setup-9.8.4-x64.exe" "$(h "$DL/in/Fluxgate-Setup-9.8.4-x64.exe")" >/dev/null 2>&1 && { echo "publish-client accepted a file that is not a program" >&2; dlrc=1; }
+pub publish "$e1" "$(h "$e1")" 2026-02-30 >/dev/null 2>&1 && { echo "publish-client accepted a date that does not exist" >&2; dlrc=1; }
+[ -z "$(ls -A "$CD" 2>/dev/null)" ] || { echo "a refused publish left files behind: $(ls -A "$CD")" >&2; dlrc=1; }
+pub publish "$e1" "$(h "$e1")" 2026-12-24 >/dev/null || dlrc=1
+CLIENT=published CLIENT_FULL=1 sh "$ROOT/tools/deploy-check/download-check.sh" "$dlc_url" || dlrc=1
+CLIENT=none dcheck && { echo "download-check CLIENT=none passed with a published client (negative case)" >&2; dlrc=1; }
+pub publish "$e2" "$(h "$e2")" 2026-12-25 >/dev/null && CLIENT=published CLIENT_FULL=1 dcheck || { echo "publishing another version failed" >&2; dlrc=1; }
+[ "$(wc -l < "$CD/SHA256SUMS.txt")" = 2 ] || { echo "SHA256SUMS.txt must list both installers" >&2; dlrc=1; }
+printf 'MZ changed' > "$DL/in/again"; mkdir -p "$DL/in/b"; mv "$DL/in/again" "$DL/in/b/Fluxgate-Setup-9.8.7-x64.exe"
+pub publish "$DL/in/b/Fluxgate-Setup-9.8.7-x64.exe" "$(h "$DL/in/b/Fluxgate-Setup-9.8.7-x64.exe")" >/dev/null 2>&1 && { echo "publish-client replaced a published installer" >&2; dlrc=1; }
+# a file that does not match its manifest, and names that are never served
+cp "$CD/Fluxgate-Setup-9.8.6-x64.exe" "$DL/in/keep"; printf 'x' >> "$CD/Fluxgate-Setup-9.8.6-x64.exe"
+dcheck && { echo "download-check passed with a changed installer (negative case)" >&2; dlrc=1; }
+cp "$DL/in/keep" "$CD/Fluxgate-Setup-9.8.6-x64.exe"
+printf 'x' > "$CD/notes.txt"; printf 'MZ' > "$CD/Fluxgate-Setup-latest-x64.exe"; printf 'MZ' > "$CD/Fluxgate-Setup-0.7.0-qa-1-x64.exe"
+for n in notes.txt Fluxgate-Setup-latest-x64.exe Fluxgate-Setup-0.7.0-qa-1-x64.exe ../download/latest.json; do
+  [ "$(curl -s --path-as-is -o /dev/null -w '%{http_code}' "$dlc_url/client/$n")" = 404 ] || { echo "/client/$n is served" >&2; dlrc=1; }
+done
+rm -f "$CD/notes.txt" "$CD/Fluxgate-Setup-latest-x64.exe" "$CD/Fluxgate-Setup-0.7.0-qa-1-x64.exe"
+pub withdraw >/dev/null && CLIENT=none dcheck || { echo "withdraw did not remove the client" >&2; dlrc=1; }
 printf 'const w={href:"/download/Fluxgate-Setup-0.6.3-r3-x64.exe"};\n' > "$DL/www/site/app.js"
 sh "$ROOT/tools/deploy-check/download-check.sh" "http://127.0.0.1:$dlport" >/dev/null 2>&1 && { echo "download-check passed with an installer reference in site JS (negative case)" >&2; dlrc=1; }
 printf 'const a="/register";\n' > "$DL/www/site/app.js"

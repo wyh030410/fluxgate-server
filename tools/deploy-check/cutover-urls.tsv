@@ -39,6 +39,8 @@ GET	/api/pricing	503	sub2api	pending_contract	PENDING public pricing contract
 GET	/api/status	503	sub2api	pending_contract	PENDING public status contract
 POST	/api/v1/desktop/token	401	sub2api	unauthorized	old desktop client: 401 clears its session, no 60 s retries (desktop PR #37)
 GET	/api/v1/desktop/other	503	sub2api	pending_contract	the rest of /api/v1/desktop/ stays PENDING (token is exact-match only)
+GET	/client/	404	-	-	only the published client files are served; tools/deploy-check/download-check.sh checks them
+GET	/client/Fluxgate-Setup-latest-x64.exe	404	-	-	no fixed installer name (docs/SITE-DEPLOY.md)
 GET	/download/latest.json	404	-	-	no update feed: nginx 404, never the SPA (security 2026-12-23 item 2)
 GET	/download/SHA256SUMS.txt	404	-	-	no checksum file (security 2026-12-23 item 3)
 GET	/downloads/fluxgate-agent/tools/tool-versions.json	404	-	-	no tool manifest at launch (coco 2026-12-22): a real 404, never the SPA
