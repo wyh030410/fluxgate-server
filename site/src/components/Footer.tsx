@@ -11,6 +11,8 @@ export function Footer() {
         <nav aria-label="页脚">
           <a href={pages.models}>模型广场</a>
           <a href={pages.docs}>文档</a>
+          <a href="/legal/terms">服务条款</a>
+          <a href="/legal/privacy">隐私政策</a>
         </nav>
         {contact && <span className="contact">联系我们：{contact}</span>}
       </div>

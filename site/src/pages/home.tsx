@@ -5,6 +5,7 @@ import { Benchmarks } from '../components/Benchmarks.tsx'
 import { Featured } from '../components/Featured.tsx'
 import { Icon } from '../components/Icon.tsx'
 import { Pet } from '../components/Pet.tsx'
+import { TopUp } from '../components/TopUp.tsx'
 import { useDiscountDescription } from '../description.ts'
 import { apiOrigin, consolePaths, pages } from '../lib/links.ts'
 import { discountLabel, plazaDiscount, sampleModels } from '../lib/plaza.ts'
@@ -13,12 +14,13 @@ import { useLinkedSection, useReveal } from '../motion.ts'
 import { mount } from '../mount.tsx'
 import { useSite } from '../session.tsx'
 
-const PET_LINES = ['嗨，我是 Fluxgate 的桌宠！', '先注册，再创建一把密钥就能用。', '把我拎起来试试？', '想看价格，去模型广场逛逛。']
+const PET_LINES = ['嗨，我是 Fluxgate 的桌宠！', '注册、充值、建一把密钥，就能用了。', '把我拎起来试试？', '想看价格，去模型广场逛逛。']
 
 function Hero() {
   const { session, settings, plaza } = useSite()
   const discount = discountLabel(plazaDiscount(plaza))
   useDiscountDescription(discount)
+  const closed = settings?.registration_enabled === false
   return (
     <section className="hero">
       <div className="heroCopy">
@@ -26,7 +28,7 @@ function Hero() {
           <span>在 Claude Code</span> <span>里用 Claude</span>
         </h1>
         <p className="lede">
-          Fluxgate 是按用量计费的 Claude API 网关。注册后创建一把 API 密钥，填进 Claude Code 就能用。目前只支持 Claude Code，<a href="/docs.html#why">了解原因</a>。
+          Fluxgate 是按用量计费的 Claude API 网关。注册、充值后创建一把 API 密钥，填进 Claude Code 就能用。目前只支持 Claude Code，<a href="/docs.html#why">了解原因</a>。
         </p>
         {discount && (
           <p className="heroDiscount">
@@ -34,7 +36,10 @@ function Hero() {
           </p>
         )}
         <div className="actions">
-          <a className="button primary" href={pages.models}>
+          <a className="button primary" href={session ? consolePaths.dashboard : closed ? consolePaths.login : consolePaths.register}>
+            {session ? '进入控制台' : closed ? '登录' : '注册账号'}
+          </a>
+          <a className="button" href={pages.models}>
             查看模型与价格
           </a>
           <a className="button" href={pages.docs}>
@@ -48,15 +53,10 @@ function Hero() {
             已登录。<a href={consolePaths.keys}>创建 API 密钥</a>
           </p>
         ) : (
-          session === null && (
+          session === null &&
+          !closed && (
             <p className="prelaunch">
-              {settings?.registration_enabled === false ? (
-                <a href={consolePaths.login}>登录 Fluxgate 账号</a>
-              ) : (
-                <>
-                  还没有账号？<a href={consolePaths.register}>注册 Fluxgate 账号</a>
-                </>
-              )}
+              已有账号？<a href={consolePaths.login}>直接登录</a>
             </p>
           )
         )}
@@ -90,7 +90,9 @@ function Hero() {
             </span>
             <p className="fromUser">帮我把这段会议记录整理成三条要点。</p>
             <div className="botTurn">
-              <span className="botFace" />
+              <span className="botFace">
+                <Icon name="terminal" />
+              </span>
               <div className="fromBot">
                 <small>Claude</small>
                 <p>好的，整理如下：</p>
@@ -119,13 +121,21 @@ function Hero() {
 function Steps() {
   return (
     <section className="section" id="steps">
-      <h2>三步上手</h2>
+      <h2>四步上手</h2>
       <ol className="steps">
         <li>
           <Icon name="envelope" />
           <h3>注册账号</h3>
           <p>
-            用邮箱<a href={consolePaths.register}>注册</a>，已有账号就直接<a href={consolePaths.login}>登录</a>。
+            用邮箱或 Google 账号<a href={consolePaths.register}>注册</a>，已有账号就直接<a href={consolePaths.login}>登录</a>。
+          </p>
+        </li>
+        <li>
+          <Icon name="coin" />
+          <h3>充值余额</h3>
+          <p>
+            加开发者微信，告诉对方登录邮箱和要充多少。
+            <TopUp label="查看微信号" />
           </p>
         </li>
         <li>

@@ -1,6 +1,6 @@
 // Joins the console (sub2api, not changed) to the public site: always dark, ways back to the site, how to top up,
-// and the share of the input that came from the cache. nginx adds this file to the console's pages. It sends
-// nothing: the figures are read from the answer the dashboard has just asked for itself.
+// first steps for a new customer, and the share of the input that came from the cache. nginx adds this file to the
+// console's pages. It sends nothing: the figures are read from answers the console has just asked for itself.
 (() => {
   const CONTACT = 'wyh17808353591'
   const PUBLIC = location.hostname === 'fluxgate.tech'
@@ -24,6 +24,7 @@
 
   // ---- Cache hit rate, by the formula of the console's own chart: cache reads / all input.
   let figures = null
+  let balance = null
   const open = XMLHttpRequest.prototype.open
   XMLHttpRequest.prototype.open = function (method, url, ...rest) {
     if (/\/usage\/dashboard\/stats(\?|$)/.test(url)) this.addEventListener('load', () => {
@@ -34,7 +35,15 @@
           const [fresh, written, read] = ['input_tokens', 'cache_creation_tokens', 'cache_read_tokens'].map((name) => Number(answer.data[`${when}_${name}`]) || 0)
           return { read, all: fresh + written + read }
         }
-        figures = { total: part('total'), today: part('today'), at: (figures?.at ?? 0) + 1 }
+        figures = { total: part('total'), today: part('today'), requests: Number(answer.data.total_requests) || 0, keys: Number(answer.data.total_api_keys) || 0, at: (figures?.at ?? 0) + 1 }
+        join()
+      } catch { /* the console shows its own error */ }
+    })
+    if (/\/auth\/me(\?|$)/.test(url)) this.addEventListener('load', () => {
+      try {
+        const answer = this.responseType === 'json' ? this.response : JSON.parse(this.responseText)
+        if (this.status !== 200 || typeof answer?.data?.balance !== 'number') return
+        balance = answer.data.balance
         join()
       } catch { /* the console shows its own error */ }
     })
@@ -64,6 +73,28 @@
           : say('还没有用量。用 Claude Code 发出第一条消息后，这里会显示命中率。', 'No usage yet. The rate appears after your first message in Claude Code.') })))
     card.dataset.state = language + figures.at
     return card
+  }
+
+  // ---- First steps, until the first request has been made.
+  function guide(language) {
+    const say = (chinese, english) => (language === 'zh' ? chinese : english)
+    const topUp = make('button', { type: 'button', textContent: say('联系充值', 'Top up') })
+    topUp.onclick = openContact
+    const steps = [
+      [balance > 0, say('充值余额', 'Add balance'), say('加开发者微信，告诉对方登录邮箱和要充多少。', 'Add the developer on WeChat; give your sign-in email and the amount.'), topUp],
+      [figures.keys > 0, say('创建 API 密钥', 'Create an API key'), say('点「创建密钥」，分组选 Claude 模型所在的分组。', 'Create a key in the group that has the Claude models.'), make('a', { href: '/keys', textContent: say('去创建', 'Create') })],
+      [false, say('接入 Claude Code', 'Connect Claude Code'), say('按文档把密钥填进 Claude Code，发出第一条消息。', 'Put the key into Claude Code as the docs show and send a message.'), make('a', { href: '/docs.html#claude', textContent: say('看接入文档', 'Read the docs') })],
+    ]
+    const next = steps.findIndex(([done]) => !done)
+    return make('section', { className: 'fg-guide' },
+      make('h2', { textContent: say('三步开始使用', 'Three steps to start') }),
+      make('ol', {}, ...steps.map(([done, title, text, action], i) => {
+        const item = make('li', { className: done ? 'done' : i === next ? 'next' : '' },
+          make('b', { textContent: done ? '✓' : String(i + 1) }),
+          make('div', {}, make('h3', { textContent: title + (done ? say('（已完成）', ' (done)') : '') }), make('p', { textContent: text }), ...(done ? [] : [action])))
+        if (i === next) item.setAttribute('aria-current', 'step')
+        return item
+      })))
   }
 
   function openContact() {
@@ -125,6 +156,14 @@
       card?.remove()
       main.prepend(cacheCard(language))
     }
+    const first = document.querySelector('.fg-guide')
+    const steps = main && location.pathname === '/dashboard' && figures?.requests === 0 && balance !== null ? `${language}${balance > 0}${figures.keys > 0}` : ''
+    if (first && first.dataset.state !== steps) first.remove()
+    if (steps && !first?.isConnected) {
+      const added = guide(language)
+      added.dataset.state = steps
+      main.prepend(added)
+    } else if (first?.isConnected && main.firstElementChild !== first) main.prepend(first)
     const menu = document.querySelector('header.glass button[aria-label][class*="rounded-xl"]')?.parentElement
     let top = document.querySelector('.fg-topup')
     if (menu && top?.dataset.state !== language) {

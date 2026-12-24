@@ -577,7 +577,7 @@ cc=$(docker run -d -p 127.0.0.1::443 \
   -v "$le2:/etc/letsencrypt:ro" -v "$CW/www:/var/www/fluxgate:ro" "$NGINX_IMAGE")
 sleep 2; ccport=$(docker port "$cc" 443/tcp | head -1 | sed 's/.*://')
 ccrc=0; LOGIN_LIMIT_TEST=1 NGINX_LOGS_CMD="docker logs $cc" FORCE_502_PATH=/api/v1/fg-force-502 FIFO_PATH=/brand/fg-test-fifo sh "$ROOT/tools/deploy-check/compat-check.sh" https://fluxgate.tech -k --connect-to "fluxgate.tech:443:127.0.0.1:$ccport" || ccrc=1
-curl -sk --max-time 20 --connect-to "fluxgate.tech:443:127.0.0.1:$ccport" https://fluxgate.tech/login | grep -qF '<link rel="stylesheet" href="/site/console-2/colors.css"><link rel="stylesheet" href="/site/console-2/style.css"><script src="/site/console-2/console.js"></script></head>' || { echo "/login: nginx did not add the stylesheet of the sign-in pages" >&2; ccrc=1; }
+curl -sk --max-time 20 --connect-to "fluxgate.tech:443:127.0.0.1:$ccport" https://fluxgate.tech/login | grep -qF '<link rel="stylesheet" href="/site/console-3/colors.css"><link rel="stylesheet" href="/site/console-3/style.css"><script src="/site/console-3/console.js"></script></head>' || { echo "/login: nginx did not add the stylesheet of the sign-in pages" >&2; ccrc=1; }
 bash "$ROOT/tools/deploy-check/client-check.sh" https://fluxgate.tech 200 -k --connect-to "fluxgate.tech:443:127.0.0.1:$ccport" || ccrc=1
 docker logs "$cc" 2>&1 | grep -q 'QA4-CANARY' && { echo "error log recorded a refused credential query" >&2; ccrc=1; }
 # admin tunnel listener, from inside the container (it listens on the container's loopback only)
