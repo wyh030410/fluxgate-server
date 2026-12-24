@@ -154,14 +154,10 @@ else
   write PUT "/api/v1/admin/groups/$gid" "$work/g.put" "group $GROUP"
 fi
 
-# 5. the channel (row 8): the 11 models, linked to the group, Sonnet 4.5 interval card (section 11)
+# 5. the channel (row 8): the 10 models, linked to the group, no price card of its own (section 11)
 cfields() { jq -nc --argjson g "${1:-0}" --argjson m "$models" '{description: "", status: "active", group_ids: [$g],
   model_mapping: {anthropic: $m}, billing_model_source: "requested", restrict_models: false,
-  model_pricing: [{platform: "anthropic", models: ["claude-sonnet-4-5-20250929"], billing_mode: "token",
-    input_price: 0.000003, output_price: 0.000015, cache_read_price: 0.0000003, cache_write_price: 0.00000375, cache_write_1h_price: 0.000006,
-    intervals: [
-      {min_tokens: 0, max_tokens: 200000, tier_label: "<=200K", input_price: 0.000003, output_price: 0.000015, cache_read_price: 0.0000003, cache_write_price: 0.00000375, cache_write_1h_price: 0.000006, sort_order: 0},
-      {min_tokens: 200000, max_tokens: null, tier_label: ">200K", input_price: 0.000006, output_price: 0.0000225, cache_read_price: 0.0000006, cache_write_price: 0.0000075, cache_write_1h_price: 0.000012, sort_order: 1}]}]}'; }
+  model_pricing: []}'; }
 api GET '/api/v1/admin/channels?page=1&page_size=100' > "$work/ch.all"
 cid=$(jq -r --arg n "$CHANNEL" '[.data | (if type == "object" then .items else . end)[] | select(.name == $n)] | if length == 1 then .[0].id elif length == 0 then "" else "many" end' "$work/ch.all")
 [ "$cid" = many ] && { echo "more than one channel named $CHANNEL; stopping" >&2; exit 1; }
@@ -176,7 +172,7 @@ else
   write PUT "/api/v1/admin/channels/$cid" "$work/ch.put" "channel $CHANNEL"
 fi
 
-# 6. the upstream account(s) the owner entered (row 7): only this group, the 11-model allow-list,
+# 6. the upstream account(s) the owner entered (row 7): only this group, the 10-model allow-list,
 # proxy s-old-socks5.
 # The response has the secrets removed; sending the rest back keeps the stored secrets
 # (service.MergePreservingSensitiveCreds), so no credential passes through this script.

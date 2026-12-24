@@ -49,11 +49,11 @@
 
 分组倍率：我们按你定的三折，把分组 `fluxgate-anthropic` 的倍率设为 0.3，用户实际付的是官方美元价 × 0.3（PLAN §19）。它只是后台分组里的一个设置，你随时可以自己改。切换前检查（RUNBOOK §7 的 `check-models.sh`）要求它和仓库里 `ops/owner-decisions.env` 的值一致，所以以后改了倍率，请告诉我们，我们同时提交一行改动，否则下次检查会失败。
 
-上架 11 个模型（2026-12-23 你加上了 Opus 5.6 和 Sonnet 5.6），都按官方美元价 × 0.3。切换当天如果 Opus 5.6 或 Sonnet 5.6 在真实上游账号上用不了，我们先不上架它，其余模型照常上线，coco 会告诉你。
+上架 10 个模型（2026-12-23 你加上了 Opus 5.6 和 Sonnet 5.6；2026-12-24 去掉了 Sonnet 4.5，Anthropic 已在 2026-11-30 停用它），都按官方美元价 × 0.3。切换当天如果 Opus 5.6 或 Sonnet 5.6 在真实上游账号上用不了，我们先不上架它，其余模型照常上线，coco 会告诉你。Opus 4.5 会在 2027-01-22 被 Anthropic 停用，要在那之前下架。
 
-（2026-12-24：fast 的价格没有在真实上游上核对过，只有价卡和隔离栈的结果。）fast 模式：Opus 5.5 的请求带 `"speed": "fast"` 时按官方 fast 价（标准价的 2 倍，缓存同样加倍）× 0.3 计费；Opus 5.6 的 fast 在我们使用的第一方 Claude API 上不提供，请求会被上游拒绝；其余 9 款没有 fast 档。
+（2026-12-24：fast 的价格没有在真实上游上核对过，只有价卡和隔离栈的结果。）fast 模式：Opus 5.5 的请求带 `"speed": "fast"` 时按官方 fast 价（标准价的 2 倍，缓存同样加倍）× 0.3 计费；Opus 5.6 的 fast 在我们使用的第一方 Claude API 上不提供，请求会被上游拒绝；其余 8 款没有 fast 档。
 
-官方价格变了怎么办：Sonnet 5、Opus 5.6、Sonnet 5.6 和 Sonnet 4.5 用的是固定价卡（前三个是分组里的同名价卡，Sonnet 4.5 是渠道里的区间价卡），官方调价后要手动改这几张价卡（前三个还要同时改仓库里的官方价文件 `pricing/claude-flat-prices.json`，我们来提交）；其他 7 个模型自动跟随官方价。
+官方价格变了怎么办：Sonnet 5、Opus 5.6 和 Sonnet 5.6 用的是固定价卡（分组里的同名价卡），官方调价后要手动改这几张价卡（还要同时改仓库里的官方价文件 `pricing/claude-flat-prices.json`，我们来提交）；其他 7 个模型自动跟随官方价。
 
 ## C. 切换当天：1.7 业主验收（网页流程，挡上线）
 
@@ -75,11 +75,11 @@
    ```powershell
    $env:ANTHROPIC_BASE_URL = "https://fluxgate.tech"
    $env:ANTHROPIC_AUTH_TOKEN = "<你的key>"
-   claude -p "你好" --model claude-sonnet-4-5-20250929 --setting-sources local
+   claude -p "你好" --model claude-sonnet-5 --setting-sources local
    ```
    最后的 `--setting-sources local` 让这一次不读您平时的 Claude Code 设置（例如 CC Switch 写进去的地址），否则请求可能发到别的地方。
    预期：一般一分钟内出现一段回复。出现错误提示时停下，把提示文字（不含密钥）告诉负责人。做完关掉这个窗口，设置就失效了，不影响您平时用的 Claude Code。
-4. **在用量页看到这次请求，扣费等于官方价 × 0.3。** 左侧菜单 `使用记录`（刷新一次）。最上面就是刚才的请求：`API 密钥` 是 `owner-check`，`模型` 是 `claude-sonnet-4-5-20250929`，端点是 `/v1/messages`。Claude Code 可能另外发一两个小请求，所以多出一两行是正常的。
+4. **在用量页看到这次请求，扣费等于官方价 × 0.3。** 左侧菜单 `使用记录`（刷新一次）。最上面就是刚才的请求：`API 密钥` 是 `owner-check`，`模型` 是 `claude-sonnet-5`，端点是 `/v1/messages`。Claude Code 可能另外发一两个小请求，所以多出一两行是正常的。
    - 在这一行「费用」金额右边的 ⓘ 上悬停，弹出 `费用明细`：`倍率` 应是 `0.3x`，`用户扣费` 应等于 `原始` × 0.3。`原始` 是按官方价算出的金额，包括缓存创建和缓存读取的费用。
 
 四步都对就算通过。任何一步不对，停在那里，把画面截图（遮住密钥）告诉负责人，不要反复试。验收完在 `API 密钥` 页删除 `owner-check`：完整密钥会留在 PowerShell 的命令历史里，删除之前一直有效，删掉之后留下的值就失效了。
