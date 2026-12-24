@@ -147,13 +147,39 @@ test('comparison marks the lowest price and matches long-context tiers by start'
   assert.deepEqual(long.best, [])
 })
 
+/** The sample models when the gateway returns these names. */
+const named = (...names: string[]) => {
+  const data = plaza()
+  const model = data.groups![0]!.models![0]!
+  data.groups = [{ ...data.groups![0]!, models: names.map((name) => ({ ...model, name })) }]
+  return sampleModels(data)
+}
+
 test('the sample command only gets model names that are safe in a shell', () => {
-  const named = (...names: string[]) => {
-    const data = plaza()
-    const model = data.groups![0]!.models![0]!
-    data.groups = [{ ...data.groups![0]!, models: names.map((name) => ({ ...model, name })) }]
-    return sampleModels(data)
-  }
   assert.deepEqual(named('claude-opus-5-5', 'org/model_1.0:free', 'claude-opus-5-5'), ['claude-opus-5-5', 'org/model_1.0:free'])
   assert.deepEqual(named("a'; rm -rf ~; '", 'a b', 'a"b', '$(id)', 'a\n', '模型', ''), [])
+})
+
+test('the sample command offers the newest model of each family first, then the others from new to old', () => {
+  assert.deepEqual(sampleModels(launch(0.3)), [
+    'claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5', 'claude-opus-5-5', 'claude-sonnet-5', 'claude-opus-4-8',
+  ])
+  // Some families only, and fewer than six models.
+  assert.deepEqual(named('claude-haiku-4-5', 'claude-sonnet-4-6', 'claude-haiku-5-5', 'claude-sonnet-5'), [
+    'claude-haiku-5-5', 'claude-sonnet-5', 'claude-sonnet-4-6', 'claude-haiku-4-5',
+  ])
+  assert.deepEqual(named('claude-sonnet-5'), ['claude-sonnet-5'])
+  assert.deepEqual(named(), [])
+})
+
+test('the sample command order ignores the date in a model ID', () => {
+  assert.deepEqual(named('claude-opus-4-20250514', 'claude-opus-4-5-20251101', 'claude-opus-4-6', 'claude-sonnet-4-5-20250929'), [
+    'claude-opus-4-6', 'claude-sonnet-4-5-20250929', 'claude-opus-4-5-20251101', 'claude-opus-4-20250514',
+  ])
+})
+
+test('models without a known family or version come last in the sample command, in the order sent', () => {
+  assert.deepEqual(named('zeta-1', 'claude-opus-latest', 'claude-haiku-4-5', 'claude-other-9', 'claude-opus-5-5'), [
+    'claude-opus-5-5', 'claude-haiku-4-5', 'zeta-1', 'claude-opus-latest', 'claude-other-9',
+  ])
 })
