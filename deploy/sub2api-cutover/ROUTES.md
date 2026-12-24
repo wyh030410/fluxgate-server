@@ -18,7 +18,7 @@ nginx 匹配顺序：`=` 精确 → 最长 `^~` 前缀 → 按文件顺序第一
 |---|---|---|---|---|---|---|
 | 1 | `/` | 静态 `home.html`（`= /`，sub_filter 注入 gate-v2.js） | 静态 `home.html`，**不再注入** gate-v2.js | gate/fg-auth 基于 new-api 会话 cookie，和 sub2api 的 bearer 令牌不兼容；web 决定保留静态首页、停止注入，适配层由 web 负责 | web | 定（web 交付适配层） |
 | 2 | `/models.html` `/docs.html` `/home.html` | 静态（`~ ^/(models\|home\|docs)\.html$`） | 静态 | 不变 | — | 定 |
-| 3 | `/theme.css` `/theme.js` `/docs.js` `/brand/*` `/plaza/*` `/favicon.ico` | 静态 | 静态 | 不变 | — | 定 |
+| 3 | `/theme.css` `/theme.js` `/docs.js` `/brand/*` `/plaza/*` `/favicon.ico` `/logo.png` `/logo.svg` | 静态 | 静态 | 不变 | — | 定 |
 | 4 | `/download/*`、`/downloads/*` | 静态（`.exe` 附件下载） | 固定应答 **404**（nginx 自己的 404，不管磁盘上有什么：不送出任何安装包、`SHA256SUMS.txt`、`latest.json`） | 业主 2026-12-23 砍掉客户端项目；QA 9.5，security 第 2、3 条 | — | 定（`download-check.sh`） |
 | 5 | `/.well-known/acme-challenge/` | 静态（certbot） | 静态 | 证书续期 | — | 定 |
 | 6 | `/pricing` `/pricing/*` | 跳转 302 → `/models.html` | **404**，不跳转（QA 2026-12-22：旧 302 的绝对 Location 带出内部端口；另全部 server 块 `absolute_redirect off`） | 旧书签落到 404 | — | 定 |

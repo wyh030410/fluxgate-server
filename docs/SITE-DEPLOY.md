@@ -36,6 +36,7 @@ npm run typecheck && npm test && npm run build    # Node 24+
 | `/playground.html` | 静态文件，**新增**，响应头和其他页面相同 |
 | `/site/` | 静态文件，**新增**。缺了它所有页面都是空白 |
 | `/brand/`、`/favicon.ico` | 静态文件（已有） |
+| `/logo.png`、`/logo.svg` | 返回 `brand/` 里的 Fluxgate 标志，盖住 new-api 和 sub2api 自带的默认标志 |
 | `/api/v1/`、`/v1/` | 转发给 sub2api（已有）。`/v1/chat/completions` 要关闭响应缓冲，操练场才能逐字显示 |
 | `/login`、`/register`、`/dashboard`、`/keys`、`/usage`、`/profile`、`/assets/` | 转发给 sub2api（已有） |
 

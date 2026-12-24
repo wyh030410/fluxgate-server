@@ -44,6 +44,11 @@ server {
         alias /var/www/fluxgate/brand/favicon.ico;
         expires 1d;
     }
+    # Same for new-api's built-in default logo.
+    location = /logo.png {
+        alias /var/www/fluxgate/brand/logo.png;
+        expires 1d;
+    }
     # Desktop client installers (Fluxgate Agent). Files live in /var/www/fluxgate/download/.
     location ^~ /download/ {
         root /var/www/fluxgate;
