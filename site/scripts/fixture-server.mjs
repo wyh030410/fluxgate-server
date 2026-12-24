@@ -7,7 +7,7 @@ import { CLIENT } from '../test/client-fixtures.ts'
 
 const DIST = fileURLToPath(new URL('../dist/', import.meta.url))
 const fixture = (name) => readFileSync(new URL(`../../tools/site-check/fixtures/${name}`, import.meta.url), 'utf8')
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon' }
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.ico': 'image/x-icon' }
 
 // Pages and /site/ files get the shared headers that docs/SITE-DEPLOY.md prescribes, so the checks also cover the CSP.
 const note = readFileSync(new URL('../../docs/SITE-DEPLOY.md', import.meta.url), 'utf8').replaceAll('\r\n', '\n')

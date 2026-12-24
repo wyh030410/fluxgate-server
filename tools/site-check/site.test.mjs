@@ -240,3 +240,9 @@ test("every response field the site reads is sent by sub2api", () => {
     for (const field of fields) assert.ok(struct.has(field), `${name}.${field} is not in the sub2api response`);
   }
 });
+
+test("the heading font has every character of the site", () => {
+  const glyphs = new Set(read("site/src/assets/heading-glyphs.txt"));
+  const missing = new Set(sources.filter(({ name }) => /^src\/.*\.(tsx?|html)$/.test(name)).flatMap(({ text }) => [...text].filter((c) => c > "\u2000" && !glyphs.has(c))));
+  assert.deepEqual([...missing], [], "run site/scripts/subset-font.py");
+});

@@ -22,8 +22,31 @@ function TokenPrices({ offer }: { offer: Offer }) {
   const columns = pricedTiers(offer)
   if (!columns.length) return <p className="muted">暂无价格</p>
   const rows = PRICE_FIELDS.filter(([field]) => columns.some(({ tier }) => tier.prices[field] != null))
+  const single = columns.length === 1 ? columns[0]! : null
   return (
     <>
+      {single ? (
+        <dl className="priceGrid">
+          {rows.map(([field, label]) => (
+            <div key={field}>
+              <dt>{label}</dt>
+              <dd>
+                <b>{formatUsd(single.tier.prices[field])}</b>
+                <small> / 1M</small>
+                <span>
+                  {formatCny(single.tier.prices[field])}
+                  {single.official[field] != null && (
+                    <>
+                      {' '}
+                      · 官方 <s>{formatUsd(single.official[field])}</s>
+                    </>
+                  )}
+                </span>
+              </dd>
+            </div>
+          ))}
+        </dl>
+      ) : (
       <table className="prices">
         <thead>
           <tr>
@@ -50,6 +73,8 @@ function TokenPrices({ offer }: { offer: Offer }) {
           ))}
         </tbody>
       </table>
+      )}
+      {single?.tier.label && <p className="note">适用范围：{single.tier.label} token。</p>}
       {columns.length > 1 && (
         <p className="note">
           {offer.model.long_context_basis === 'marginal'

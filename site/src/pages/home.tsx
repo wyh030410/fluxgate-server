@@ -1,32 +1,26 @@
 import { useState } from 'react'
-import { ClientDownload, useClientRelease } from '../components/ClientDownload.tsx'
+import { ClientButton, ClientDownload, ClientLine, MockTitle, useClientRelease } from '../components/ClientDownload.tsx'
 import { Copy } from '../components/Copy.tsx'
+import { Pet } from '../components/Pet.tsx'
 import { useDiscountDescription } from '../description.ts'
 import { apiOrigin, consolePaths, pages } from '../lib/links.ts'
 import { discountLabel, plazaDiscount, sampleModels } from '../lib/plaza.ts'
 import { CNY_PER_USD } from '../lib/price.ts'
+import { useLinkedSection, useReveal } from '../motion.ts'
 import { mount } from '../mount.tsx'
 import { useSite } from '../session.tsx'
+
+const PET_LINES = ['嗨，我是 Fluxgate 的桌宠！', '先注册，再创建一把密钥就能用。', '把我拎起来试试？', '想看价格，去模型广场逛逛。']
 
 function Hero() {
   const { session, settings, plaza } = useSite()
   const discount = discountLabel(plazaDiscount(plaza))
   useDiscountDescription(discount)
-  const [label, href] = session
-    ? ['创建 API 密钥', consolePaths.keys]
-    : settings?.registration_enabled === false
-      ? ['登录', consolePaths.login]
-      : ['注册账号', consolePaths.register]
   return (
     <section className="hero">
-      <div className="beams" aria-hidden="true">
-        <i />
-        <i />
-        <i />
-      </div>
-      <div className="heroInner">
+      <div className="heroCopy">
         <h1>
-          在 <span>Claude Code</span> 里用 Claude
+          <span>在 Claude Code</span> <span>里用 Claude</span>
         </h1>
         <p className="lede">
           Fluxgate 是按用量计费的 Claude API 网关。注册后创建一把 API 密钥，填进 Claude Code 就能用。目前只支持 Claude Code，<a href="/docs.html#why">了解原因</a>。
@@ -37,34 +31,73 @@ function Hero() {
           </p>
         )}
         <div className="actions">
-          <a className="button primary" href={href}>
-            {label}
-          </a>
-          <a className="button" href={pages.models}>
+          <a className="button primary" href={pages.models}>
             查看模型与价格
           </a>
           <a className="button" href={pages.docs}>
             查看接入文档
           </a>
+          <ClientButton />
         </div>
+        <ClientLine />
+        {session ? (
+          <p className="prelaunch">
+            已登录。<a href={consolePaths.keys}>创建 API 密钥</a>
+          </p>
+        ) : (
+          session === null && (
+            <p className="prelaunch">
+              {settings?.registration_enabled === false ? (
+                <a href={consolePaths.login}>登录 Fluxgate 账号</a>
+              ) : (
+                <>
+                  还没有账号？<a href={consolePaths.register}>注册 Fluxgate 账号</a>
+                </>
+              )}
+            </p>
+          )
+        )}
       </div>
-      <div className="appMock" role="img" aria-label="Claude Code 对话示意图">
+      <div className="appMock" role="img" aria-label="对话示意图">
         <div className="appBar">
-          <b>Claude Code</b>
+          <span className="dots">
+            <i />
+            <i />
+            <i />
+          </span>
+          <b>
+            <MockTitle />
+          </b>
           <small>示意图</small>
         </div>
         <div className="appBody">
-          <p className="fromUser">帮我把这段会议记录整理成三条要点。</p>
-          <p>
-            好的，整理如下：
-            <br />
-            1. 确定了下季度的上线时间。
-            <br />
-            2. 设计稿周五前交付。
-            <br />
-            3. 测试环境由运维同事负责。
-          </p>
-          <span className="appInput">输入消息…</span>
+          <div className="appSide">
+            <span className="appNew">＋ 新对话</span>
+            <span className="on">整理会议纪要</span>
+            <span>解释一段代码</span>
+            <span>翻译产品说明</span>
+            <span>写一封邮件</span>
+            <span className="appBalance">
+              账户余额 <b>$ 12.80</b>
+            </span>
+          </div>
+          <div className="appMain">
+            <span className="appModel">
+              模型：Claude <i>切换</i>
+            </span>
+            <p className="fromUser">帮我把这段会议记录整理成三条要点。</p>
+            <div className="fromBot">
+              <small>Claude</small>
+              <p>好的，整理如下：</p>
+              <p>1. 确定了下季度的上线时间。</p>
+              <p>2. 设计稿周五前交付。</p>
+              <p>3. 测试环境由运维同事负责。</p>
+            </div>
+            <span className="appInput">
+              <span>输入消息…</span>
+              <b>发送</b>
+            </span>
+          </div>
         </div>
       </div>
     </section>
@@ -75,7 +108,7 @@ function Steps() {
   return (
     <section className="section" id="steps">
       <h2>三步上手</h2>
-      <ol className="cards three plain">
+      <ol className="steps">
         <li>
           <h3>注册账号</h3>
           <p>
@@ -99,6 +132,39 @@ function Steps() {
   )
 }
 
+function Features() {
+  const { plaza } = useSite()
+  const discount = discountLabel(plazaDiscount(plaza))
+  return (
+    <section className="section" id="features">
+      <h2>用 Fluxgate 能得到什么</h2>
+      <div className="cards four">
+        <article>
+          <h3>用多少付多少</h3>
+          <p>按实际使用的 token 计费，没有月费。</p>
+          {discount && <span className="tag">全部模型{discount}</span>}
+        </article>
+        <article>
+          <h3>价格写清楚</h3>
+          <p>
+            <a href={pages.models}>模型广场</a>列出每个模型的价格，旁边就是官方价和人民币价。
+          </p>
+        </article>
+        <article>
+          <h3>每次扣费可查</h3>
+          <p>
+            在控制台的<a href={consolePaths.usage}>使用记录</a>里，能看到每次请求的用量和实际扣费。
+          </p>
+        </article>
+        <article>
+          <h3>支持提示缓存</h3>
+          <p>连续处理同一个项目时，重复的内容按更低的缓存读取价计费。</p>
+        </article>
+      </div>
+    </section>
+  )
+}
+
 function Client() {
   const release = useClientRelease()
   return release && <ClientDownload release={release} id="client" className="section" />
@@ -114,7 +180,7 @@ function Claude() {
   return (
     <section className="section" id="claude">
       <h2>用 Claude 做什么</h2>
-      <div className="cards three">
+      <div className="cards three filled">
         {EXAMPLES.map(([title, input, verb, output]) => (
           <article key={title}>
             <h3>{title}</h3>
@@ -147,10 +213,31 @@ claude`
   return (
     <section className="section split" id="dev">
       <div>
+        <p className="eyebrow">开发者</p>
         <h2>接入 Claude Code</h2>
         <p className="muted">在 PowerShell 里设好地址、密钥和模型，再启动 Claude Code。</p>
+        <ol className="numbered">
+          <li>
+            <h3>填接口地址</h3>
+            <p>
+              填 <code>{apiOrigin}</code>，后面不要加 <code>/v1</code>。
+            </p>
+          </li>
+          <li>
+            <h3>填 API 密钥</h3>
+            <p>
+              在控制台的 <a href={consolePaths.keys}>API 密钥</a>页创建，保留开头的 <code>sk-</code>。
+            </p>
+          </li>
+          <li>
+            <h3>选模型</h3>
+            <p>点右边的模型名，示例会跟着换。</p>
+          </li>
+        </ol>
         <p>
-          <a href={pages.docs}>查看完整文档</a>
+          <a className="accentLink" href={pages.docs}>
+            查看完整文档 →
+          </a>
         </p>
       </div>
       <div className="codePanel">
@@ -208,13 +295,21 @@ function Faq() {
   )
 }
 
-mount(
-  <main>
-    <Hero />
-    <Steps />
-    <Client />
-    <Claude />
-    <Developers />
-    <Faq />
-  </main>,
-)
+function Home() {
+  useLinkedSection()
+  useReveal('.section > h2, .steps > li, .cards > *, .split > div, .numbered > li, .faq details')
+  return (
+    <main>
+      <Hero />
+      <Steps />
+      <Client />
+      <Features />
+      <Claude />
+      <Developers />
+      <Faq />
+      <Pet lines={PET_LINES} />
+    </main>
+  )
+}
+
+mount(<Home />)

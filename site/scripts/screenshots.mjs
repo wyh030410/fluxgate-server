@@ -153,6 +153,58 @@ async function interactions() {
   await page.getByRole('heading', { name: 'Documentation' }).waitFor()
   await page.context().close()
 
+  // The pet answers a click, can be dragged and falls back, and stays hidden once it is sent away.
+  const visitor = await open('desktop', false, 'light')
+  await visitor.goto(server.origin, { waitUntil: 'networkidle' })
+  const pet = visitor.locator('.pet')
+  const start = await pet.boundingBox()
+  assert.equal((await visitor.locator('.petSprite').boundingBox()).height, start.height)
+  await visitor.mouse.move(start.x + 60, start.y + 90)
+  await visitor.mouse.down()
+  await visitor.mouse.up()
+  await visitor.locator('.petLine').waitFor()
+  await visitor.screenshot({ path: path.join(out, 'pet-desktop.png') })
+  await visitor.mouse.down()
+  await visitor.mouse.move(start.x - 240, start.y - 210, { steps: 5 })
+  const lifted = await pet.boundingBox()
+  assert.ok(lifted.y < start.y - 250 && lifted.x < start.x - 250, 'the pet was not lifted')
+  await visitor.mouse.up()
+  await visitor.waitForFunction((y) => Math.abs(document.querySelector('.pet').getBoundingClientRect().y - y) < 1, start.y)
+  // What it says stays inside the window at the left edge too.
+  const dropped = await pet.boundingBox()
+  await visitor.mouse.move(dropped.x + 60, dropped.y + 90)
+  await visitor.mouse.down()
+  await visitor.mouse.move(0, dropped.y + 90, { steps: 5 })
+  await visitor.mouse.up()
+  await visitor.waitForFunction(() => document.querySelector('.petSprite').dataset.mood === 'idle')
+  await visitor.mouse.click(60, start.y + 90)
+  assert.ok((await visitor.locator('.petLine').boundingBox()).x >= 0, 'the speech bubble is cut off')
+  await visitor.getByRole('button', { name: '隐藏桌宠' }).click()
+  await visitor.reload({ waitUntil: 'networkidle' })
+  assert.equal(await pet.count(), 0)
+  await visitor.getByRole('button', { name: '叫出桌宠' }).click()
+  await pet.waitFor()
+
+  // Theme: light, dark, and following the system, which is the console's meaning of a missing value.
+  for (const [saved, dark] of [['dark', true], [null, false]]) {
+    await visitor.getByRole('button', { name: /^外观/ }).click()
+    assert.deepEqual(await visitor.evaluate(() => [localStorage.getItem('theme'), document.documentElement.dataset.theme === 'dark']), [saved, dark])
+  }
+  await visitor.context().close()
+
+  // With normal motion, everything on the home page appears while scrolling, and a focused control at once.
+  const moving = await browser.newContext({ viewport: SIZES.desktop, reducedMotion: 'no-preference' })
+  const home = await moving.newPage()
+  await home.goto(server.origin, { waitUntil: 'networkidle' })
+  await home.locator('.faq summary').first().focus()
+  assert.equal(await home.locator('.faq details').first().evaluate((element) => getComputedStyle(element).opacity), '1')
+  for (let y = 0; y < await home.evaluate(() => document.documentElement.scrollHeight); y += 500) {
+    await home.evaluate((top) => scrollTo({ top, behavior: 'instant' }), y)
+    await home.waitForTimeout(120)
+  }
+  await home.waitForFunction(() => !document.querySelector('.reveal:not(.revealed)'))
+  await moving.close()
+
   const light = await open('desktop', false, 'light')
   await light.goto(server.origin, { waitUntil: 'networkidle' })
   await light.screenshot({ path: path.join(out, 'home-light-desktop.png') })
@@ -409,6 +461,13 @@ async function client() {
     await card.scrollIntoViewIfNeeded()
     await save(view, 'published-entry', {})
   }))
+
+  // The hint on the model page leads to the entry, which only appears after its manifest has loaded.
+  const hint = await open('desktop', false)
+  await hint.goto(`${server.origin}/models.html`, { waitUntil: 'networkidle' })
+  await hint.getByRole('link', { name: '使用 Windows 客户端' }).click()
+  await hint.waitForFunction(() => document.querySelector('#client')?.getBoundingClientRect().top < 200)
+  await hint.context().close()
 
   const before = problems.length
   const desktop = views.filter(({ size }) => size === 'desktop')
