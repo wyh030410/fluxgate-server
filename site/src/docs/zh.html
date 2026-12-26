@@ -1,19 +1,24 @@
 <h2 id="start">快速入门</h2>
 <p>Fluxgate 目前<b>只支持 Claude Code</b>。原因见<a href="#why">为什么只支持 Claude Code</a>。</p>
 <ol>
-  <li>没有账号就先用邮箱<a href="/register">注册</a>，已有账号就直接<a href="/login">登录</a>。</li>
-  <li>打开<a href="/keys">API 密钥</a>，点「创建密钥」。起一个好认的名字，选择分组，按需设置额度和有效期，然后保存。</li>
-  <li>在新密钥那一行点「复制到剪贴板」，保留开头的 <code>sk-</code>。不要把密钥贴进聊天、网页、截图或代码仓库。如果泄露，在 API 密钥页禁用或删除它，再创建一个。</li>
-  <li>按 <a href="#claude">Claude Code 与 CC Switch</a> 填好地址和密钥，运行 <code>claude</code>，发一句「你好」。收到回复就接好了。</li>
+  <li><b>注册账号。</b>用邮箱或 Google 账号<a href="/register">注册</a>，已有账号就直接<a href="/login">登录</a>。</li>
+  <li><b>充值。</b>登录后进入控制台，点右上角的「充值」，按提示加开发者微信。在本站其他页面，先点右上角的账号，再选「充值」。余额是 0 时不能对话。</li>
+  <li><b>开始使用。</b>{{clientStart}}在终端里用 Claude Code：先在 <a href="/keys">API 密钥</a>页创建一把密钥，再按 <a href="#claude">Claude Code 与 CC Switch</a> 填好地址和密钥。</li>
+</ol>
+<h3>创建和保管密钥</h3>
+{{clientKeys}}<ol>
+  <li>打开 <a href="/keys">API 密钥</a>，点「创建密钥」。起一个好认的名字，「厂商」保持 Anthropic，「分组」选 Claude 模型所在的分组（必选）。「额度限制」和「密钥有效期」可以不设。最后点「创建」。</li>
+  <li>在新密钥那一行，点密钥右边的小图标（鼠标停上去会显示「复制到剪贴板」）。列表里只显示密钥的一部分，不要手动选中复制。粘贴后保留开头的 <code>sk-</code>。</li>
+  <li>不要把密钥贴进聊天、网页、截图或代码仓库。如果泄露，在 API 密钥页禁用或删除它，再创建一把。</li>
 </ol>
 
 <h2 id="why">为什么只支持 Claude Code</h2>
 <p><b>简单说：为了不让少数异常请求影响所有人。</b></p>
-<p>网上有一些网站提供「一键检测」或自动探针，填入地址和密钥就会自动发送一批测试请求。其中有些会伪造请求头，冒充 Claude Code，并编造会话 ID 和请求 ID。</p>
-<p>这类请求和正常使用差别很大，容易被上游判定为异常，导致上游账号受限甚至停用。Fluxgate 的用户共用上游账号，一旦停用，受影响的是所有人，不只是发起测试的那一位。所以我们只接受来自 Claude Code 的请求，并拒绝请求头或 ID 明显不对的请求。</p>
+<p>网上有一些网站提供「一键检测」或自动探针，填入地址和密钥就会自动发送一批测试请求。其中有些会伪造请求头（随请求一起发送的软件信息），冒充 Claude Code，并编造会话 ID 和请求 ID。</p>
+<p>这类请求和正常使用差别很大，容易被上游（为我们提供 Claude 模型的服务商）判定为异常，导致我们在上游的账号受限甚至停用。Fluxgate 的用户共用上游账号，一旦停用，受影响的是所有人，不只是发起测试的那一位。所以我们只接受来自 Claude Code 的请求，并拒绝请求头或 ID 明显不对的请求。</p>
 <h3>哪些能用，哪些不能用</h3>
 <ul>
-  <li><b>能用：</b>Claude Code，包括用 CC Switch 切换配置的 Claude Code。</li>
+  <li><b>能用：</b>Claude Code，包括用 CC Switch 切换配置的 Claude Code{{clientWorks}}。</li>
   <li><b>不能用：</b>网页操练场、Cherry Studio 等聊天软件、OpenAI 兼容接口、自己写的脚本或 SDK 程序，以及各类一键检测网站。</li>
 </ul>
 <h3>请不要用一键检测网站测试</h3>
@@ -23,70 +28,127 @@
   <li>想确认能不能用，直接在 Claude Code 里发一句「你好」，再到<a href="/usage">使用记录</a>里看有没有这条请求。</li>
 </ul>
 <h3>正常使用却被拒绝了</h3>
-<p>先把 Claude Code 更新到最新版再试。还是不行，请把请求时间、Claude Code 版本和错误信息发给站点管理员，不要发送密钥。自动检查不可能完全准确，误拦的情况我们会处理。</p>
+<p>先把 Claude Code <a href="#claude-update">更新到最新版</a>再试。{{clientUpdate}}还是不行，请把请求时间、Claude Code 版本和错误信息发给开发者，不要发送密钥。自动检查不可能完全准确，误拦的情况我们会处理。</p>
 
 <h2 id="models">可用模型</h2>
-<p>在<a href="/models.html">模型广场</a>查看模型和标价。在 Claude Code 里填写模型名时，原样复制那里的名称，包括大小写和符号。</p>
+<p>在<a href="/models.html">模型广场</a>查看正在提供的模型和价格。大致可以这样选：</p>
+<ul>
+  <li><b>Sonnet：</b>速度和能力兼顾，适合日常使用。</li>
+  <li><b>Opus：</b>适合长时间写代码和处理专业文档。</li>
+  <li><b>Fable：</b>适合最难的推理和长时间任务，价格也最高。</li>
+  <li><b>Haiku：</b>反应最快，也最便宜，适合分类、提取这类量大的活。</li>
+</ul>
+<p>在 Claude Code 的配置里填写模型名时，原样复制模型广场上的名称，包括大小写和符号。</p>
 
 <h2 id="billing">计费和用量</h2>
-<p>发请求前，在<a href="/models.html">模型广场</a>查看对应模型和分组的当前标价，单位是美元 / 每百万 token，旁边是人民币价，按 1 美元余额 = {{cnyRate}} 元人民币折算。{{discount}}输入和输出分别计费，支持缓存的模型另计缓存读取和写入，部分模型在长上下文时按更高的档位计价。请求后打开控制台的<a href="/usage">使用记录</a>，按时间、模型和密钥找那条记录，查看用量和实际扣费。在使用记录页，把鼠标停在金额旁边的小图标上，可以看到官方原价（显示为「原始」）；导出的表格里，Original Cost 是官方原价，Billed Cost 是实收金额。余额在<a href="/dashboard">控制台</a>查看。要充值，登录后点本站右上角的账号，选「充值」，按提示联系开发者，充值同样按 1 美元余额 = {{cnyRate}} 元人民币折算。</p>
+<p>按实际用量计费，没有月费。{{discount}}</p>
+<ul>
+  <li><b>标价：</b>在<a href="/models.html">模型广场</a>查看，单位是美元 / 百万 token，旁边是人民币价，按 1 美元余额 = {{cnyRate}} 元人民币折算。token 是模型计算文字量的单位，一个汉字大约是一到两个 token。</li>
+  <li><b>怎么算：</b>输入（你发送的内容和之前的对话）和输出（模型的回复）分别计费；支持缓存的模型另计缓存读取和写入，缓存能让重复的内容更便宜，见<a href="#cache">提示缓存</a>；部分模型在对话很长时按更高的档位计价。对话越长，每次要重新读的内容越多，换话题时新开一个对话更省。</li>
+  <li><b>查扣费：</b>在控制台的<a href="/usage">使用记录</a>里，按时间、模型和密钥找到那条记录，就能看到用量和实际扣费。把鼠标停在金额旁边的小图标上，可以看到官方原价（显示为「原始」）。导出的表格里，Original Cost 是官方原价，Billed Cost 是实收金额。</li>
+  <li><b>看余额：</b>在<a href="/dashboard">控制台</a>查看。</li>
+  <li><b>充值：</b>在控制台点右上角的「充值」（在本站其他页面，先点右上角的账号），按提示联系开发者，折算比例和上面一样。</li>
+</ul>
 
 <h2 id="errors">常见错误</h2>
 <p>先看 HTTP 状态码（工具显示的三位数字），再读返回里的 <code>error.message</code>（如果有）。</p>
 <ul>
-  <li><b>400</b>：请求内容有误，或者请求头、会话 ID 不像 Claude Code 发出的。先更新 Claude Code 再试，见<a href="#why">为什么只支持 Claude Code</a>。</li>
+  <li><b>400</b>：请求内容有误，或者请求头、会话 ID 不像 Claude Code 发出的。先<a href="#claude-update">更新 Claude Code</a> 再试。{{clientUpdate}}见<a href="#why">为什么只支持 Claude Code</a>。</li>
   <li><b>401</b>：密钥不对。确认密钥完整、没有被禁用或删除，开头的 <code>sk-</code> 还在。</li>
   <li><b>403</b>：按错误信息检查账号余额、密钥有没有过期、分组和 IP 限制。用 OpenAI 兼容接口时也会返回 403，因为这个接口没有开放。</li>
   <li><b>404 或返回网页</b>：核对地址。Claude Code 里填 <code>https://fluxgate.tech</code>，不要在后面加 <code>/v1</code>。如果提示不支持这个模型，从<a href="/models.html">模型广场</a>重新复制模型名。</li>
+  <li><b>429</b>：请求过于频繁，或者这把密钥的「额度限制」或「速率限制」（5 小时、日、7 天限额）已用完。先看错误信息，再决定稍后重试，还是在 <a href="/keys">API 密钥</a>页编辑这把密钥，调高限额。</li>
   <li><b>503，并提到 only allows Claude Code clients</b>：这个请求不是 Claude Code 发出的，换成 Claude Code 就可以。</li>
-  <li><b>429</b>：请求过于频繁，或这把密钥的额度已用完。先看错误信息，再决定稍后重试还是调整密钥额度。</li>
-  <li><b>其他 5xx 或超时</b>：先去使用记录确认有没有扣费，再过一会儿试一次。反复失败时，将请求时间、模型和脱敏后的错误信息发给站点管理员。</li>
+  <li><b>其他 5xx 或超时</b>：先去使用记录确认有没有扣费，再过一会儿试一次。反复失败时，将请求时间、模型和去掉密钥后的错误信息发给开发者。</li>
+  <li><b>忘记网站密码</b>：网页上暂时不能自己重设，请联系开发者处理。用 Google 账号注册的，直接点 Google 登录。</li>
 </ul>
 
 <h2 id="claude">Claude Code 与 CC Switch</h2>
-<p>Claude Code 使用 Anthropic 兼容接口。请使用你自己的 Fluxgate API Key，不要使用管理员账号或任何内部渠道密钥。CC Switch 不是必需的；它只是在多个供应商之间切换时更方便。</p>
-<div class="code"><b>PowerShell（直接使用 Claude Code）</b><pre>$env:ANTHROPIC_BASE_URL = "https://fluxgate.tech"
+<p>这一节讲在终端里使用 Claude Code。请使用你自己的 Fluxgate API 密钥。CC Switch 不是必需的，它只是在多个供应商之间切换时更方便。</p>
+<h3>第一步：安装 Claude Code</h3>
+<p>已经装过的跳过这一步。终端是用打字来下命令的窗口，Windows 自带的叫 PowerShell。按键盘上的 Windows 键，输入 <code>PowerShell</code>，按回车就能打开，行首会显示 <code>PS C:\</code>。把下面这行官方安装命令粘贴进去（在窗口里点右键就是粘贴），按回车。下载时没有进度显示，等它结束就好：</p>
+<div class="code"><b>PowerShell</b><pre>irm https://claude.ai/install.ps1 | iex</pre></div>
+<p>如果这个地址打不开，就改用 npm：先到 <a href="https://nodejs.org">nodejs.org</a> 安装 Node.js（18 或更高版本），再新开一个 PowerShell 窗口，运行：</p>
+<div class="code"><b>PowerShell</b><pre>npm.cmd install -g @anthropic-ai/claude-code@latest</pre></div>
+<p>npm 12 或更高版本还要多一步，见<a href="https://code.claude.com/docs/en/setup">官方安装说明</a>（英文）。用 npm 安装后，如果运行 <code>claude</code> 时提示禁止运行脚本，改成输入 <code>claude.cmd</code>。</p>
+<p>装完新开一个 PowerShell 窗口，运行 <code>claude --version</code>，能看到版本号就装好了。如果用的是第一种方法，却提示无法识别 <code>claude</code>，运行下面两行，再新开一个窗口试：</p>
+<div class="code"><b>PowerShell</b><pre>$currentPath = [Environment]::GetEnvironmentVariable('PATH', 'User')
+[Environment]::SetEnvironmentVariable('PATH', ("$currentPath;$env:USERPROFILE\.local\bin" -replace ';+', ';').TrimStart(';'), 'User')</pre></div>
+<p>建议同时安装 Git for Windows，Claude Code 执行命令时会更顺手，但不是必需的。</p>
+<h3>第二步：填地址和密钥</h3>
+<p>下面两种写法选一种。想长期使用，直接用第二种（设置文件）；第一种只适合先试一下，换一个窗口就要重新填。无论哪种，都要把 <code>sk-你的密钥</code> 换成你在 <a href="/keys">API 密钥</a>页复制的密钥，两边的英文引号保留。</p>
+<p><b>第一种：先试一下。</b>把代码粘贴到记事本里换好密钥，再整段粘贴到 PowerShell，按回车。最后一行会启动 Claude Code。</p>
+<div class="code"><b>PowerShell（只对当前窗口有效）</b><pre>$env:ANTHROPIC_BASE_URL = "https://fluxgate.tech"
 $env:ANTHROPIC_AUTH_TOKEN = "sk-你的密钥"
-$env:ANTHROPIC_MODEL = "claude-sonnet-5"
-$env:ANTHROPIC_DEFAULT_HAIKU_MODEL = "claude-haiku-4-5-20251001"
-$env:ANTHROPIC_DEFAULT_OPUS_MODEL = "claude-opus-4-6"
-$env:ENABLE_PROMPT_CACHING_1H = "1"
+$env:ANTHROPIC_MODEL = "claude-sonnet-5-6"
+$env:ANTHROPIC_DEFAULT_HAIKU_MODEL = "claude-haiku-5-5"
+$env:ANTHROPIC_DEFAULT_SONNET_MODEL = "claude-sonnet-5-6"
+$env:ANTHROPIC_DEFAULT_OPUS_MODEL = "claude-opus-5-6"
+$env:ANTHROPIC_DEFAULT_FABLE_MODEL = "claude-fable-5-2"
 
 claude</pre></div>
-<p>示例里的模型名可以换。可用模型以<a href="/models.html">模型广场</a>为准。</p>
-<p>在 CC Switch 中添加“自定义 Anthropic 兼容接口”时，填 <code>https://fluxgate.tech</code> 作为 Base URL，并填入个人 API Key。请勿在公开仓库、截图或前端网页中暴露密钥。</p>
-
-<h3>让 Claude Code 更快：开启 1 小时提示缓存</h3>
-<p>上面那行 <code>ENABLE_PROMPT_CACHING_1H = "1"</code> 已经帮你开启了。它会让 Claude Code 在同一个项目里反复阅读相同的代码、规则和聊天上下文时，优先复用已经处理过的内容。</p>
+<p><b>第二种：一直有效。</b>在 PowerShell 里运行下面两行，记事本会打开设置文件 <code>settings.json</code>。如果问要不要新建，点「是」：</p>
+<div class="code"><b>PowerShell</b><pre>New-Item -ItemType Directory -Force "$env:USERPROFILE\.claude" | Out-Null
+notepad "$env:USERPROFILE\.claude\settings.json"</pre></div>
+<p>文件是空的，就把下面整段粘贴进去，换好密钥后保存。已有内容就只加 <code>env</code> 这一段，用英文逗号和其他内容隔开，不要整个覆盖：</p>
+<div class="code"><b>settings.json（一直有效）</b><pre>{
+  "env": {
+    "ANTHROPIC_BASE_URL": "https://fluxgate.tech",
+    "ANTHROPIC_AUTH_TOKEN": "sk-你的密钥",
+    "ANTHROPIC_MODEL": "claude-sonnet-5-6",
+    "ANTHROPIC_DEFAULT_HAIKU_MODEL": "claude-haiku-5-5",
+    "ANTHROPIC_DEFAULT_SONNET_MODEL": "claude-sonnet-5-6",
+    "ANTHROPIC_DEFAULT_OPUS_MODEL": "claude-opus-5-6",
+    "ANTHROPIC_DEFAULT_FABLE_MODEL": "claude-fable-5-2"
+  }
+}</pre></div>
+<p>这个文件里有你的密钥，不要发给别人，也不要把密钥写进项目文件夹里的设置文件。示例里的模型名可以换，可用模型以<a href="/models.html">模型广场</a>为准。</p>
+<h3>第三步：确认能用</h3>
+<p>运行 <code>claude</code>。第一次启动会先让你做几项初始设置，并询问是否信任当前文件夹，按提示选择就好。然后发一句「你好」，收到回复就接好了。如果它要求你登录，说明没有读到密钥：不要登录，退出后回到第二步检查。</p>
+<p>输入 <code>/status</code> 可以看到正在用的地址，应该是 <code>https://fluxgate.tech</code>。</p>
+<h3>用 CC Switch</h3>
+<p>用 CC Switch 就不用做第二步。先装好 CC Switch，再打开 <a href="/keys">API 密钥</a>页，在你的密钥那一行点「导入到 CCS」，地址和密钥会自动填好。在 CC Switch 里确认并启用它，再新开一个终端运行 <code>claude</code>。</p>
+<p>也可以在 CC Switch 里为 Claude Code 手动添加一个自定义供应商：请求地址（Base URL）填 <code>https://fluxgate.tech</code>，再填你自己的 API 密钥。</p>
+<h3 id="claude-update">更新 Claude Code</h3>
+<p>新模型需要较新的 Claude Code，示例里的模型请用 2.1.354 或更高版本。在终端运行 <code>claude update</code>，再重新打开 Claude Code。用 npm 安装的，重新运行上面那条 npm 命令。</p>
+<h3>常用命令</h3>
 <ul>
-  <li><b>它有什么用：</b>连续使用同一个项目时，后面的回复通常更快，也会按更低的缓存读取价格计费。</li>
-  <li><b>它不会做什么：</b>不会把你的项目、聊天记录或“记忆”共享给其他用户；每个人的请求仍然是隔离的。</li>
-  <li><b>什么时候容易命中：</b>不要频繁切换模型；在同一个项目里持续对话；不要每次都从零开始新开会话。</li>
-  <li><b>什么时候不一定省：</b>只问一次就结束的小问题，第一次需要先写入缓存，未必更便宜。</li>
+  <li><code>/model</code>：换模型。换了以后，下一次请求要重新读整段对话，不走缓存。下次启动时会回到设置里 <code>ANTHROPIC_MODEL</code> 写的模型；想长期换，就改那一行。</li>
+  <li><code>/compact</code>：总结较早的消息，给长对话腾出空间。</li>
+  <li><code>/clear</code>：新开一个空白对话。换话题时用它更省。</li>
+  <li><code>/context</code>：看上下文被什么占用了。</li>
+  <li><code>/usage</code>：看本次用量。里面的金额是 Claude Code 按官方价估算的，实际扣费以<a href="/usage">使用记录</a>为准。</li>
 </ul>
-<p>在控制台的<a href="/usage">使用记录</a>里可以看到每次请求的缓存读取用量；大于 0 就说明这次请求命中了缓存。</p>
+
+<h3 id="cache">提示缓存：重复的内容更便宜</h3>
+<p>Claude Code 默认就会使用提示缓存，不用设置。连续对话时，已经处理过的内容按更低的缓存读取价计费，回复通常也更快。缓存默认保留 5 分钟，每次用到都会重新计时。</p>
+<ul>
+  <li><b>怎样更容易命中：</b>在同一个对话里连续做一件事，中途不要频繁换模型。</li>
+  <li><b>怎么看有没有命中：</b>在控制台的<a href="/usage">使用记录</a>里看缓存读取用量，大于 0 就是命中了。</li>
+  <li><b>它不会做什么：</b>不会把你的项目或聊天内容显示给其他用户。</li>
+</ul>
+<p><b>可选：把缓存延长到 1 小时。</b>如果你经常停下来 5 分钟以上、1 小时以内，再接着同一个对话，可以在运行 <code>claude</code> 之前，先在同一个窗口里运行 <code>$env:ENABLE_PROMPT_CACHING_1H = "1"</code>。用设置文件的，在 <code>"env": {</code> 下面加一行 <code>"ENABLE_PROMPT_CACHING_1H": "1",</code>。1 小时缓存的写入价比 5 分钟的高，价格见<a href="/models.html">模型广场</a>。如果你一直连续使用，或者只问一次就结束，不开更省。</p>
 
 <h2 id="memory">让 Claude Code 记住你的项目（小白教程）</h2>
-<p><b>先放心：</b>记忆保存在你自己的电脑和项目文件夹里，不会因为大家共用同一个 API 服务，就把你的项目内容告诉别人。每个人在自己的项目里设置一次即可。</p>
-<h3>方法一：建立“项目小本本”（推荐，最简单）</h3>
+<p><b>先放心：</b>记忆文件保存在你自己的电脑上，不会显示给其他用户。对话时，Claude Code 会把它们和你的消息一起发给模型，这样 Claude 才看得到。</p>
+<h3>方法一：建立“项目小本本” CLAUDE.md</h3>
 <ol>
   <li>打开你的项目文件夹。例如你的代码在桌面的 <code>我的网站</code> 文件夹，就打开这个文件夹。</li>
-  <li>在文件夹空白处按鼠标右键，选择“在终端中打开”或“在 PowerShell 中打开”。</li>
+  <li>在文件夹空白处按鼠标右键，选「在终端中打开」。Windows 10 没有这一项时，按住 Shift 再点右键，选「在此处打开 PowerShell 窗口」。这是一个新窗口，地址和密钥要已经写进<a href="#claude">设置文件</a>。</li>
   <li>输入 <code>claude</code>，按回车，进入 Claude Code。</li>
-  <li>输入 <code>/init</code>，再按回车。Claude 会查看项目，并创建一个叫 <code>CLAUDE.md</code> 的“小本本”。</li>
-  <li>以后你希望它每次都知道的事情，就直接告诉它。例如：<br><code>请记住：这个项目用中文回复；改完代码后要先运行测试；首页文件在 src/pages/Home.tsx。</code></li>
+  <li>输入 <code>/init</code>，再按回车。Claude 会查看项目，并创建一个叫 <code>CLAUDE.md</code> 的“小本本”。已经有这个文件时，它只提出改进建议，不会覆盖。</li>
+  <li>以后想加规则，就说清楚要写进这个文件。例如：<br><code>把这几条写进 CLAUDE.md：这个项目用中文回复；改完代码后要先运行测试；首页文件在 src/pages/Home.tsx。</code></li>
 </ol>
-<p><code>CLAUDE.md</code> 适合存放：项目是什么、文件放在哪里、常用命令、代码规则。下次你在<strong>同一个项目文件夹</strong>里打开 Claude Code，它会自动先读这个小本本。</p>
+<p><code>CLAUDE.md</code> 适合存放：项目是什么、文件放在哪里、常用命令、代码规则。下次你在<strong>同一个项目文件夹</strong>里打开 Claude Code，它会自动先读这个小本本。内容越短越好，尽量不超过 200 行。</p>
 
-<h3>方法二：打开“自动记忆”</h3>
+<h3>方法二：自动记忆（默认已经打开）</h3>
+<p>Claude Code 会自己把值得记住的内容记下来，不需要你开启。</p>
 <ol>
-  <li>进入 Claude Code 后，输入 <code>/memory</code>，按回车。</li>
-  <li>按界面提示开启 <b>Auto Memory（自动记忆）</b>。</li>
-  <li>以后你纠正它时，可以直接说：<br><code>请记住：这个项目的按钮统一用蓝色；不要修改数据库表结构。</code></li>
-  <li>想查看或删除它记住的内容时，再输入一次 <code>/memory</code> 即可。</li>
+  <li>你纠正它时，可以直接说：<br><code>请记住：这个项目的按钮统一用蓝色；不要修改数据库表结构。</code></li>
+  <li>想查看、修改或删除它记住的内容，输入 <code>/memory</code>，按回车。想关掉自动记忆，也在这里。</li>
 </ol>
-<p>自动记忆会把“你的习惯”和“这个项目的经验”写到本机项目对应的记忆文件中。它不是所有项目通用的，也不会发送给其他客户。</p>
+<p>自动记忆按项目分开保存在你的电脑里，不在项目文件夹中，所以复制项目时不会跟着走。<code>CLAUDE.md</code> 在项目文件夹里，会跟着项目走。</p>
 
 <h3>千万不要写进记忆的内容</h3>
-<p>不要把 API Key、密码、银行卡信息、身份证照片、公司机密或客户隐私写入 <code>CLAUDE.md</code> 或自动记忆。记忆文件是普通文本文件，别人拿到你的电脑或项目文件就可能看到它。</p>
-<p><b>一句话总结：</b>在每个项目里运行一次 <code>/init</code>，需要长期记住的规则就告诉 Claude；要让它自动积累经验，就输入 <code>/memory</code> 开启自动记忆。</p>
+<p>不要把 API 密钥、密码、银行卡信息、身份证照片、公司机密或客户隐私写入 <code>CLAUDE.md</code> 或自动记忆。记忆文件是普通文本文件，别人拿到你的电脑或项目文件就可能看到它，而且它的内容会随对话发给模型。</p>
+<p><b>一句话总结：</b>在每个项目里运行一次 <code>/init</code>，固定的规则写进 <code>CLAUDE.md</code>；平时的习惯直接告诉 Claude，它会自己记。</p>

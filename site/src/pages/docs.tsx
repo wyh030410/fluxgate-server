@@ -1,19 +1,24 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ClientDownload, clientTitle, useClientRelease } from '../components/ClientDownload.tsx'
+import { CLIENT_IN_DOCS, ClientDownload, clientTitle, useClientRelease } from '../components/ClientDownload.tsx'
 import { Icon } from '../components/Icon.tsx'
 import { Pet } from '../components/Pet.tsx'
 import { mount } from '../mount.tsx'
 import chinese from '../docs/zh.html?raw'
 import english from '../docs/en.html?raw'
+import clientChinese from '../docs/client-zh.html?raw'
+import clientEnglish from '../docs/client-en.html?raw'
 import { discountLabel, discountLabelEn, plazaDiscount } from '../lib/plaza.ts'
 import { CNY_PER_USD } from '../lib/price.ts'
 import { useSite } from '../session.tsx'
 
 // The articles are plain HTML files in src/docs: edit those to change the text.
 // Each <h2 id> starts a section, which gives the table of contents and the search.
+// What is about the client is in the client-*.html files and CLIENT_IN_DOCS, and is shown only while a client is published.
 type Language = 'zh' | 'en'
 interface Section {
   id: string
+  /** Of all its headings, for links into the middle of a section. */
+  ids: string[]
   title: string
   html: string
   text: string
@@ -62,21 +67,33 @@ function parse(html: string, copy: string): Section[] {
   }
   return sections.map((section) => {
     const heading = section.querySelector('h2')!
-    return { id: heading.id, title: heading.textContent, html: section.innerHTML, text: section.textContent.toLowerCase() }
+    const ids = [...section.querySelectorAll('[id]')].map((element) => element.id)
+    return { id: heading.id, ids, title: heading.textContent, html: section.innerHTML, text: section.textContent.toLowerCase() }
   })
 }
 
-/** Fills in {{discount}}, a sentence that is left out while the discount is unknown, and {{cnyRate}}. */
+/** Fills in {{discount}}, a sentence that is left out while the discount is unknown, {{cnyRate}}, and the places that name the client. */
 // The values end up in innerHTML unescaped, so they may only come from numbers or constants in the code.
-function buildArticles(share: number | null): Record<Language, Section[]> {
-  const fillPrices = (html: string, discount: string) => html.replaceAll('{{discount}}', discount).replaceAll('{{cnyRate}}', String(CNY_PER_USD))
+function buildArticles(share: number | null, client: boolean): Record<Language, Section[]> {
+  const fill = (html: string, language: Language, discount: string) =>
+    html
+      .replaceAll('{{discount}}', discount)
+      .replaceAll('{{cnyRate}}', String(CNY_PER_USD))
+      .replaceAll('{{clientStart}}', client ? CLIENT_IN_DOCS[language].start : '')
+      .replaceAll('{{clientWorks}}', client ? CLIENT_IN_DOCS[language].works : '')
+      .replaceAll('{{clientKeys}}', client ? CLIENT_IN_DOCS[language].keys : '')
+      .replaceAll('{{clientUpdate}}', client ? CLIENT_IN_DOCS[language].update : '')
+  const article = (language: Language, html: string, clientHtml: string, discount: string) => {
+    const [start, ...rest] = parse(fill(html, language, discount), TEXT[language].copy)
+    return [start!, ...(client ? parse(clientHtml, TEXT[language].copy) : []), ...rest]
+  }
   return {
-    zh: parse(fillPrices(chinese, share == null ? '' : `全部模型${discountLabel(share)}。`), TEXT.zh.copy),
-    en: parse(fillPrices(english, share == null ? '' : `All models cost ${discountLabelEn(share)}. `), TEXT.en.copy),
+    zh: article('zh', chinese, clientChinese, share == null ? '' : `全部模型${discountLabel(share)}。`),
+    en: article('en', english, clientEnglish, share == null ? '' : `All models cost ${discountLabelEn(share)}. `),
   }
 }
 
-const headings = buildArticles(null)
+const headings = buildArticles(null, true)
 
 /** Wraps every occurrence of `query` in <mark>. */
 function highlight(root: HTMLElement, query: string) {
@@ -113,7 +130,7 @@ function linkedId(): string {
 }
 
 const languageOf = (id: string): Language | null => {
-  return (['zh', 'en'] as const).find((language) => headings[language].some((section) => section.id === id)) ?? null
+  return (['zh', 'en'] as const).find((language) => headings[language].some((section) => section.ids.includes(id))) ?? null
 }
 
 function initialLanguage(): Language {
@@ -128,18 +145,22 @@ function initialLanguage(): Language {
 
 function Docs() {
   const share = plazaDiscount(useSite().plaza)
-  const articles = useMemo(() => buildArticles(share), [share])
   const [language, setLanguage] = useState(initialLanguage)
   const [search, setSearch] = useState('')
   const text = TEXT[language]
   const query = search.trim().toLowerCase()
   const published = useClientRelease()
+  const articles = useMemo(() => buildArticles(share, published !== null), [share, published])
   const release = published && clientTitle(language).toLowerCase().includes(query) ? published : null
   const releaseId = language === 'en' ? 'en-client' : 'client'
   const sections = useMemo(
     () => articles[language].filter((section) => section.text.includes(query)),
     [articles, language, query],
   )
+  // The client comes right after the first section.
+  const releaseAt = sections[0]?.id === articles[language][0]!.id ? 1 : 0
+  const contents = sections.map(({ id, title }) => ({ id, title }))
+  if (release) contents.splice(releaseAt, 0, { id: releaseId, title: clientTitle(language) })
 
   useEffect(() => {
     document.documentElement.lang = language === 'en' ? 'en' : 'zh-CN'
@@ -158,7 +179,8 @@ function Docs() {
     reveal()
     window.addEventListener('hashchange', reveal)
     return () => window.removeEventListener('hashchange', reveal)
-  }, [])
+    // Again when the client's sections appear: they stand above most of the others and may hold the target.
+  }, [published])
 
   // Marks the section being read in the table of contents.
   const [reading, setReading] = useState('')
@@ -200,12 +222,11 @@ function Docs() {
   return (
     <main className="page docs">
       <nav className="toc" aria-label={text.toc}>
-        {sections.map((section) => (
-          <a key={section.id} href={`#${section.id}`} aria-current={reading === section.id ? 'true' : undefined}>
-            {section.title}
+        {contents.map(({ id, title }) => (
+          <a key={id} href={`#${id}`} aria-current={reading === id ? 'true' : undefined}>
+            {title}
           </a>
         ))}
-        {release && <a href={`#${releaseId}`} aria-current={reading === releaseId ? 'true' : undefined}>{clientTitle(language)}</a>}
       </nav>
       <div className="docsBody" onClick={(event) => void copyCode(event)}>
         <div className="filters">
@@ -219,11 +240,14 @@ function Docs() {
           {text.title}
         </h1>
         <p className="lede">{text.lede}</p>
-        {sections.map((section) => (
+        {sections.slice(0, releaseAt).map((section) => (
           <Article key={section.id} section={section} query={query} />
         ))}
-        {/* Outside the articles, whose text goes through innerHTML. Last, so that it does not move a linked heading when it appears. */}
+        {/* Outside the articles, whose text goes through innerHTML. */}
         {release && <ClientDownload release={release} language={language} id={releaseId} />}
+        {sections.slice(releaseAt).map((section) => (
+          <Article key={section.id} section={section} query={query} />
+        ))}
         {!sections.length && !release && <p className="state">{text.empty}</p>}
       </div>
       <Pet lines={text.pet} language={language} />
