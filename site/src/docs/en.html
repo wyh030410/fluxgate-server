@@ -7,8 +7,8 @@
 </ol>
 <h3>Create a key and keep it safe</h3>
 {{clientKeys}}<ol>
-  <li>Open <a href="/keys">API keys</a> and click “Create API Key”. Give it a name, leave Provider on Anthropic and choose the Group with the Claude models (required). “Quota Limit” and “Expiration” are optional. Then click “Create”.</li>
-  <li>In the row of the new key, click the small icon to the right of the key (it shows “Copy to clipboard” when you point at it). The list shows only part of the key, so do not select and copy the text by hand. Keep the <code>sk-</code> at the beginning.</li>
+  <li>Open <a href="/keys">API keys</a> and click "Create API Key". Give it a name, leave Provider on Anthropic and choose the Group with the Claude models (required). "Quota Limit" and "Expiration" are optional. Then click "Create".</li>
+  <li>In the row of the new key, click the small icon to the right of the key (it shows "Copy to clipboard" when you point at it). The list shows only part of the key, so do not select and copy the text by hand. Keep the <code>sk-</code> at the beginning.</li>
   <li>Never put the key into chats, websites, screenshots or code repositories. If it leaks, disable or delete it on the API keys page and create another.</li>
 </ol>
 
@@ -23,8 +23,8 @@
 </ul>
 <h3>Please do not test with one-click check websites</h3>
 <ul>
-  <li>Their requests are refused, so “unavailable” there does not mean that your key is broken.</li>
-  <li>Entering a key on someone else’s website hands it over: they can spend your balance. If you have done so, delete that key on the <a href="/keys">API keys</a> page and create a new one.</li>
+  <li>Their requests are refused, so "unavailable" there does not mean that your key is broken.</li>
+  <li>Entering a key on someone else's website hands it over: they can spend your balance. If you have done so, delete that key on the <a href="/keys">API keys</a> page and create a new one.</li>
   <li>To check your key, say hello in Claude Code, then look for the request in your <a href="/usage">usage records</a>.</li>
 </ul>
 <h3>Refused during normal use</h3>
@@ -45,7 +45,7 @@
 <ul>
   <li><b>Prices:</b> see the <a href="/models.html">model list</a>, in US dollars per million tokens. A token is the unit in which models count text; an English word is roughly one to two tokens. Yuan prices are converted at US$1 of balance = {{cnyRate}} yuan (CNY).</li>
   <li><b>How it adds up:</b> input (what you send and the conversation so far) and output (the reply) have different prices. Where the model supports it, cache reads and writes are priced separately; the cache makes repeated content cheaper, see <a href="#en-cache">prompt caching</a>. Some models use a higher tier for very long conversations. The longer a conversation, the more is read again each time, so start a new one for a new topic.</li>
-  <li><b>What each request cost:</b> find the request by time, model and key in your <a href="/usage">usage records</a>. Hover over the small icon next to an amount to see the official price (shown as “Original”). In the exported file, Original Cost is the official price and Billed Cost is what you were charged.</li>
+  <li><b>What each request cost:</b> find the request by time, model and key in your <a href="/usage">usage records</a>. Hover over the small icon next to an amount to see the official price (shown as "Original"). In the exported file, Original Cost is the official price and Billed Cost is what you were charged.</li>
   <li><b>Balance:</b> shown on the <a href="/dashboard">dashboard</a>.</li>
   <li><b>Top up:</b> click 充值 (top up) at the top right of the console for the developer's contact; on the other pages of this site, click your account first. The same rate applies.</li>
 </ul>
@@ -55,10 +55,10 @@
 <ul>
   <li><b>400</b>: the request is malformed, or its headers or session ID do not look like Claude Code. <a href="#en-claude-update">Update Claude Code</a> and try again. {{clientUpdate}}See <a href="#en-why">why only Claude Code</a>.</li>
   <li><b>401</b>: the key is wrong. Check that it is complete, begins with <code>sk-</code>, and has not been disabled or deleted.</li>
-  <li><b>403</b>: check your balance, the key’s expiry date, its group and its IP restrictions, as the message says. The OpenAI-compatible API is closed and also returns 403.</li>
+  <li><b>403</b>: check your balance, the key's expiry date, its group and its IP restrictions, as the message says. The OpenAI-compatible API is closed and also returns 403.</li>
   <li><b>404 or a web page</b>: check the address. In Claude Code, use <code>https://fluxgate.tech</code> without <code>/v1</code>. If the message says that the model is not supported, copy its name again from the <a href="/models.html">model list</a>.</li>
-  <li><b>429</b>: too many requests, or the key has used up its “Quota Limit” or its “Rate Limit” (5-hour, daily or 7-day spending). Read the message, then retry later, or edit the key on the <a href="/keys">API keys</a> page and raise the limit.</li>
-  <li><b>503 with “only allows Claude Code clients”</b>: the request did not come from Claude Code. Use Claude Code.</li>
+  <li><b>429</b>: too many requests, or the key has used up its "Quota Limit" or its "Rate Limit" (5-hour, daily or 7-day spending). Read the message, then retry later, or edit the key on the <a href="/keys">API keys</a> page and raise the limit.</li>
+  <li><b>503 with "only allows Claude Code clients"</b>: the request did not come from Claude Code. Use Claude Code.</li>
   <li><b>Other 5xx or a timeout</b>: check in your usage records whether you were charged, then try again later. If it keeps failing, send the developer the time, the model and the message without your key.</li>
   <li><b>Forgotten password</b>: the site cannot reset it yet. Please contact the developer. If you registered with Google, sign in with Google.</li>
 </ul>
@@ -107,7 +107,7 @@ notepad "$env:USERPROFILE\.claude\settings.json"</pre></div>
 <p>Run <code>claude</code>. The first start asks for a few initial settings and whether you trust the current folder; follow the prompts. Then say hello. A reply means it works. If it asks you to log in, it has not found your key: do not log in, close it and check step 2.</p>
 <p><code>/status</code> shows the address in use, which should be <code>https://fluxgate.tech</code>.</p>
 <h3>With CC Switch</h3>
-<p>With CC Switch you can skip step 2. Install CC Switch, open the <a href="/keys">API keys</a> page and click “Import to CCS” in the row of your key. It fills in the address and the key. Confirm and enable it in CC Switch, then run <code>claude</code> in a new terminal.</p>
+<p>With CC Switch you can skip step 2. Install CC Switch, open the <a href="/keys">API keys</a> page and click "Import to CCS" in the row of your key. It fills in the address and the key. Confirm and enable it in CC Switch, then run <code>claude</code> in a new terminal.</p>
 <p>You can also add a custom provider for Claude Code by hand, with <code>https://fluxgate.tech</code> as the address (base URL) and your own API key.</p>
 <h3 id="en-claude-update">Update Claude Code</h3>
 <p>New models need a recent Claude Code; use version 2.1.354 or later with the models in the example. Run <code>claude update</code> in a terminal, then start Claude Code again. If you installed it with npm, run the npm command above again.</p>
@@ -134,7 +134,7 @@ notepad "$env:USERPROFILE\.claude\settings.json"</pre></div>
 <h3>Method 1: a project notebook, CLAUDE.md</h3>
 <ol>
   <li>Open the project folder. For example, if your code is in a folder <code>my-website</code> on the desktop, open that folder.</li>
-  <li>Right-click an empty place in the folder and choose “Open in Terminal”. If Windows 10 does not show it, hold Shift while you right-click and choose “Open PowerShell window here”. This is a new window, so the address and the key must already be in the <a href="#en-claude">settings file</a>.</li>
+  <li>Right-click an empty place in the folder and choose "Open in Terminal". If Windows 10 does not show it, hold Shift while you right-click and choose "Open PowerShell window here". This is a new window, so the address and the key must already be in the <a href="#en-claude">settings file</a>.</li>
   <li>Type <code>claude</code> and press Enter.</li>
   <li>Type <code>/init</code> and press Enter. Claude examines the project and creates a <code>CLAUDE.md</code> notebook. If there is one already, it suggests improvements and does not overwrite it.</li>
   <li>To add a rule later, say that it belongs in this file, for example:<br><code>Add this to CLAUDE.md: reply in English; run the tests after code changes; the home page is src/pages/Home.tsx.</code></li>
@@ -148,5 +148,5 @@ notepad "$env:USERPROFILE\.claude\settings.json"</pre></div>
 </ol>
 <p>Auto memory is kept on your computer for each project, outside the project folder, so it does not move with a copy of the project. <code>CLAUDE.md</code> is in the project folder and does.</p>
 <h3>Never write these into memory</h3>
-<p>Do not put API keys, passwords, bank details, identity documents, company secrets or customers’ private data into <code>CLAUDE.md</code> or auto memory. They are ordinary text files. Anyone who gets your computer or your project files may be able to read them, and their content is sent to the model with your conversations.</p>
+<p>Do not put API keys, passwords, bank details, identity documents, company secrets or customers' private data into <code>CLAUDE.md</code> or auto memory. They are ordinary text files. Anyone who gets your computer or your project files may be able to read them, and their content is sent to the model with your conversations.</p>
 <p><b>In short:</b> run <code>/init</code> once in each project and put fixed rules into <code>CLAUDE.md</code>; tell Claude your habits as you go, and it notes them itself.</p>
