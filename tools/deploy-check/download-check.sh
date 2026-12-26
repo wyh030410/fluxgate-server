@@ -46,7 +46,7 @@ for p in /download/ /download /downloads/ /downloads \
 done
 
 : > "$tmp/assets"
-for p in / /home.html /models.html /docs.html /playground.html; do
+for p in / /home.html /models.html /docs.html /playground.html /connect.html; do
   code=$(get "$@" "$base$p")
   if [ "$code" != 200 ]; then no "$p code=$code (site page expected)"; continue; fi
   cp "$tmp/body" "$tmp/page"

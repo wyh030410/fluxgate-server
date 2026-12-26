@@ -13,7 +13,7 @@ export default defineConfig({
     // The CSP blocks data: addresses.
     assetsInlineLimit: 0,
     rollupOptions: {
-      input: { home: 'home.html', models: 'models.html', docs: 'docs.html', playground: 'playground.html' },
+      input: { home: 'home.html', models: 'models.html', docs: 'docs.html', playground: 'playground.html', connect: 'connect.html' },
     },
   },
   // Local development against a running sub2api: SUB2API_URL=http://127.0.0.1:8080 npm run dev

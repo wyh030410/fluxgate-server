@@ -553,3 +553,16 @@ button:disabled, select:disabled { opacity: 0.55; cursor: not-allowed; }
   *, *::before, *::after { animation: none !important; transition: none !important; }
   .glyph rect { display: none; }
 }
+
+/* ---- /connect.html */
+.connect { max-width: 560px; text-align: center; }
+.connect h1 { margin-bottom: 22px; font: 700 30px/1.35 var(--font); text-wrap: balance; }
+.connect p { color: var(--muted); }
+.connect p[role='alert'] { color: var(--danger); }
+.connectAccount { margin: 0 2px 22px; padding: 6px 20px; background: var(--panel); --frame: var(--line-strong); box-shadow: 0 -2px 0 var(--frame), 0 2px 0 var(--frame), -2px 0 0 var(--frame), 2px 0 0 var(--frame); }
+.connectAccount > div { display: flex; justify-content: space-between; gap: 20px; padding: 10px 0; }
+.connectAccount > div + div { border-top: 1px solid var(--line); }
+.connectAccount dt { color: var(--muted); }
+.connectAccount dd { margin: 0; overflow-wrap: anywhere; font-weight: 600; }
+.connect .connectNote { color: var(--brand); }
+.connectActions { display: flex; flex-wrap: wrap; justify-content: center; gap: 18px; margin-top: 28px; }
