@@ -5,12 +5,12 @@ import { test } from 'node:test'
 import { colorRules } from '../scripts/console-colors.mjs'
 
 const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url))
-const own = (name: string) => read(`public/site/console-3/${name}`).toString()
+const own = (name: string) => read(`public/site/console-4/${name}`).toString()
 const sub2api = (path: string) => read(`../src/sub2api/frontend/src/${path}`).toString()
 
 test('the pictures of the console are those of the site', () => {
   for (const name of ['dusk.png', 'pet.png', 'cloud-1.png', 'card-petals.png']) {
-    assert.ok(read(`public/site/console-3/${name}`).equals(read(`src/assets/${name}`)), `${name}: copy it to a new console directory`)
+    assert.ok(read(`public/site/console-4/${name}`).equals(read(`src/assets/${name}`)), `${name}: copy it to a new console directory`)
   }
 })
 
@@ -30,7 +30,10 @@ test('the look of the console loads nothing from elsewhere and follows sub2api',
 })
 
 test('the script of the console sends nothing and gives the same contact as the site', () => {
-  const script = own('console.js')
+  // The one thing it reads: the mark that the user came from /connect.html to sign in (src/lib/clientLogin.ts).
+  const mark = "sessionStorage.getItem('fg-client-login-return')"
+  const script = own('console.js').toString().replace(mark, '')
+  assert.ok(read('src/lib/clientLogin.ts').toString().includes("RETURN = 'fg-client-login-return'"))
   assert.doesNotMatch(script, /fetch\(|new XMLHttpRequest|\.send\(|setRequestHeader|sendBeacon|WebSocket|innerHTML|auth_token|getItem|cookie/)
   const contact = script.match(/CONTACT = '(\w+)'/)?.[1]
   assert.ok(contact && read('src/components/TopUp.tsx').toString().includes(contact))

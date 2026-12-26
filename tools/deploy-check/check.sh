@@ -366,7 +366,7 @@ for m in sub2api maintenance; do
   # SITE-DEPLOY.md:69: a location with its own add_header loses the server-level X-Fluxgate-Mode.
   grep -A5 'location = / {' "$CUT/nginx/fluxgate-$m.conf" | grep -q "add_header X-Fluxgate-Mode \"$m\" always;" || bad "fluxgate-$m.conf: location = / must repeat X-Fluxgate-Mode $m"
 done
-for p in / /home.html /models.html /docs.html /playground.html; do
+for p in / /home.html /models.html /docs.html /playground.html /connect.html; do
   grep -q "^GET	$p	200	-	hdr:^content-security-policy:.*default-src 'none'" "$ROOT/tools/deploy-check/cutover-urls.tsv" || bad "cutover-urls.tsv: no CSP row for $p (B1)"
   grep -qF "GET	$p	200	-	hdr:^x-content-type-options: *nosniff	" "$ROOT/tools/deploy-check/cutover-urls.tsv" || bad "cutover-urls.tsv: no nosniff row for $p (B1)"
 done
@@ -382,7 +382,7 @@ grep -qF "GET	/api/v1/keys	401	sub2api	hdr:^cache-control: *no-store	" "$ROOT/to
 # which turns response buffering off.
 grep -q '^proxy_buffering off;' "$CUT/nginx/fluxgate-sub2api-proxy.conf" || bad "fluxgate-sub2api-proxy.conf: proxy_buffering off missing (playground streaming)"
 grep -A3 'location \^~ /v1/ {' "$CUT/nginx/fluxgate-sub2api.conf" | grep -q 'include snippets/fluxgate-sub2api-proxy.conf;' || bad "fluxgate-sub2api.conf: /v1/ must use the proxy snippet (unbuffered)"
-grep -q 'location ~ \^/(models|home|docs|playground)\\.html\$ {' "$CUT/nginx/fluxgate-static.conf" || bad "fluxgate-static.conf: playground.html must be a site page (PR #48)"
+grep -q 'location ~ \^/(models|home|docs|playground|connect)\\.html\$ {' "$CUT/nginx/fluxgate-static.conf" || bad "fluxgate-static.conf: playground.html must be a site page (PR #48)"
 # L9: the URL table covers the admin host.
 [ "$(grep -c '	admin:/' "$ROOT/tools/deploy-check/cutover-urls.tsv")" -ge 30 ] || bad "cutover-urls.tsv: admin host rows missing"
 # I1c: during the freeze the desktop API (/api/v1/) is a retryable 503, not 404.
@@ -474,7 +474,7 @@ for n in Fluxgate-Setup-latest-x64.exe Fluxgate-Setup-0.6.6-x64.exe Fluxgate-Set
 printf '{"schema":1,"tools":{}}\n' > "$DL/www/downloads/fluxgate-agent/tools/tool-versions.json"
 printf '{"version":"0.0.0-fixture"}\n' > "$DL/www/downloads/fluxgate-agent/latest.json"
 printf '<!doctype html><title>Fluxgate</title><script src="/site/app.js"></script><a href="/register">注册</a><a href="https://www.usebruno.com/downloads">Bruno</a>\n' > "$DL/www/home.html"
-for n in models docs playground; do cp "$DL/www/home.html" "$DL/www/$n.html"; done
+for n in models docs playground connect; do cp "$DL/www/home.html" "$DL/www/$n.html"; done
 printf 'const a="/register";\n' > "$DL/www/site/app.js"
 chmod -R a+rX "$DL"
 printf 'server {\n    listen 8080;\n    server_name _;\n    include snippets/fluxgate-static.conf;\n    location = / { root /var/www/fluxgate; try_files /home.html =404; }\n    location / { default_type text/html; return 200 "<html><div id=\\"app\\"></div>spa</html>"; }\n}\n' > "$DL/conf/dl.conf"
@@ -577,7 +577,7 @@ cc=$(docker run -d -p 127.0.0.1::443 \
   -v "$le2:/etc/letsencrypt:ro" -v "$CW/www:/var/www/fluxgate:ro" "$NGINX_IMAGE")
 sleep 2; ccport=$(docker port "$cc" 443/tcp | head -1 | sed 's/.*://')
 ccrc=0; LOGIN_LIMIT_TEST=1 NGINX_LOGS_CMD="docker logs $cc" FORCE_502_PATH=/api/v1/fg-force-502 FIFO_PATH=/brand/fg-test-fifo sh "$ROOT/tools/deploy-check/compat-check.sh" https://fluxgate.tech -k --connect-to "fluxgate.tech:443:127.0.0.1:$ccport" || ccrc=1
-curl -sk --max-time 20 --connect-to "fluxgate.tech:443:127.0.0.1:$ccport" https://fluxgate.tech/login | grep -qF '<link rel="stylesheet" href="/site/console-3/colors.css"><link rel="stylesheet" href="/site/console-3/style.css"><script src="/site/console-3/console.js"></script></head>' || { echo "/login: nginx did not add the stylesheet of the sign-in pages" >&2; ccrc=1; }
+curl -sk --max-time 20 --connect-to "fluxgate.tech:443:127.0.0.1:$ccport" https://fluxgate.tech/login | grep -qF '<link rel="stylesheet" href="/site/console-4/colors.css"><link rel="stylesheet" href="/site/console-4/style.css"><script src="/site/console-4/console.js"></script></head>' || { echo "/login: nginx did not add the stylesheet of the sign-in pages" >&2; ccrc=1; }
 bash "$ROOT/tools/deploy-check/client-check.sh" https://fluxgate.tech 200 -k --connect-to "fluxgate.tech:443:127.0.0.1:$ccport" || ccrc=1
 docker logs "$cc" 2>&1 | grep -q 'QA4-CANARY' && { echo "error log recorded a refused credential query" >&2; ccrc=1; }
 # admin tunnel listener, from inside the container (it listens on the container's loopback only)

@@ -34,7 +34,7 @@ const linesMatching = (pattern, files) =>
   files.flatMap(({ name, text }) => text.split("\n").flatMap((line, i) => (pattern.test(line) ? [`${name}:${i + 1}: ${line.trim().slice(0, 120)}`] : [])));
 
 test("the public pages exist and are all built", () => {
-  for (const page of ["home.html", "models.html", "docs.html", "playground.html"]) assert.ok(pageFiles.includes(page), page);
+  for (const page of ["home.html", "models.html", "docs.html", "playground.html", "connect.html"]) assert.ok(pageFiles.includes(page), page);
   const config = read("site/vite.config.ts");
   for (const page of pageFiles) assert.ok(config.includes(`'${page}'`), `${page} is not a build input`);
 });
@@ -122,7 +122,7 @@ test("the client is offered only by the component that needs a valid manifest", 
   // Without /client/latest.json nothing may mention a client. site/scripts/screenshots.mjs checks the pages themselves.
   const offer = /\/client\/|\.exe\b|sha256sums|latest\.json|客户端|desktop client|windows (?:client|版)|安装包|installer/i;
   for (const bad of ['<a href="/client/a">', "下载 Windows 版", "SHA256SUMS.txt"]) assert.match(bad, offer);
-  const allowed = ["src/lib/client.ts", "src/components/ClientDownload.tsx", "README.md"];
+  const allowed = ["src/lib/client.ts", "src/components/ClientDownload.tsx", "README.md", "connect.html", "src/pages/connect.tsx", "src/lib/clientLogin.ts"];
   assert.deepEqual(linesMatching(offer, siteText.filter(({ name }) => !allowed.includes(name))), []);
 
   // The version and file name come from the manifest only.
@@ -130,6 +130,16 @@ test("the client is offered only by the component that needs a valid manifest", 
   for (const bad of ["Fluxgate-Setup-1.0.0-x64.exe", "1.0.0"]) assert.match(bad, fixed);
   assert.deepEqual(linesMatching(fixed, siteText.filter(({ name }) => allowed.includes(name))), []);
   assert.doesNotMatch(read("site/src/components/ClientDownload.tsx"), /innerHTML\s*=|dangerouslySetInnerHTML/);
+});
+
+test("the page that signs in the client hands the key to this computer only, encrypted", () => {
+  const page = read("site/src/pages/connect.tsx"), login = read("site/src/lib/clientLogin.ts");
+  // The only addresses it opens: the one from handOver(), and the console's sign-in.
+  assert.deepEqual([...page.matchAll(/location\.(?:replace|assign)\(([^)]*)\)/g)].map((m) => m[1]), ["target", "consolePaths.login"]);
+  assert.match(page, /const target = await handOver\(/);
+  assert.deepEqual([...login.matchAll(/https?:\/\/[^/`'"]*/g)].map((m) => m[0]), ["http://127.0.0.1:${port}"]);
+  assert.doesNotMatch(page + login, /localStorage|console\.|dangerouslySetInnerHTML/);
+  assert.equal(page.split("clientKey(").length, 2, "the key is read once, for handOver()");
 });
 
 test("only clients that work with the Claude group are offered", () => {

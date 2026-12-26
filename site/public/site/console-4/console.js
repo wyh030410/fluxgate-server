@@ -31,6 +31,7 @@
       try {
         const answer = this.responseType === 'json' ? this.response : JSON.parse(this.responseText)
         if (this.status !== 200 || !answer?.data) return
+        backToClientLogin()
         const part = (when) => {
           const [fresh, written, read] = ['input_tokens', 'cache_creation_tokens', 'cache_read_tokens'].map((name) => Number(answer.data[`${when}_${name}`]) || 0)
           return { read, all: fresh + written + read }
@@ -45,9 +46,20 @@
         if (this.status !== 200 || typeof answer?.data?.balance !== 'number') return
         balance = answer.data.balance
         join()
+        backToClientLogin()
       } catch { /* the console shows its own error */ }
     })
     return open.call(this, method, url, ...rest)
+  }
+  // ---- Back to /connect.html after signing in for the desktop client (site/src/lib/clientLogin.ts sets the mark in this
+  // tab). Only once an answer shows that somebody is signed in.
+  function backToClientLogin() {
+    try {
+      const since = Number(sessionStorage.getItem('fg-client-login-return'))
+      if (!since) return
+      sessionStorage.removeItem('fg-client-login-return')
+      if (Date.now() - since < 10 * 60_000) location.replace('/connect.html')
+    } catch { /* storage is blocked */ }
   }
   const percent = ({ read, all }) => (all ? `${(Math.floor((read / all) * 1000) / 10).toFixed(1)}%` : '—')
   const short = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(2)}B` : n >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}K` : String(n))

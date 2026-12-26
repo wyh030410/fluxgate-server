@@ -17,7 +17,7 @@ npm run typecheck && npm test && npm run build    # Node 24+
 | 产物 | 线上地址 | 建议缓存 |
 | --- | --- | --- |
 | `home.html` | `/` 和 `/home.html` | `no-cache` |
-| `models.html`、`docs.html`、`playground.html` | 同名路径 | `no-cache` |
+| `models.html`、`docs.html`、`playground.html`、`connect.html` | 同名路径 | `no-cache` |
 | `site/*` | `/site/*`，文件名带内容哈希 | `public, max-age=31536000, immutable` |
 | `brand/*` | `/brand/*` | 1 天，和现在一样 |
 
@@ -34,6 +34,7 @@ npm run typecheck && npm test && npm run build    # Node 24+
 | `= /` | 返回 `home.html`（已有），**要加上安全响应头** |
 | `/home.html`、`/models.html`、`/docs.html` | 静态文件（已有），**要加上安全响应头** |
 | `/playground.html` | 静态文件，**新增**，响应头和其他页面相同 |
+| `/connect.html` | 静态文件，响应头和其他页面相同；桌面客户端登录时打开，用户允许后把加密的密钥交给本机的客户端 |
 | `/site/` | 静态文件，**新增**。缺了它所有页面都是空白 |
 | `/brand/`、`/favicon.ico` | 静态文件（已有） |
 | `/logo.png`、`/logo.svg` | 返回 `brand/` 里的 Fluxgate 标志，盖住 new-api 和 sub2api 自带的默认标志 |
@@ -57,7 +58,7 @@ location = / {
     add_header Cache-Control "no-cache" always;
     include snippets/fluxgate-site-headers.conf;
 }
-location ~ ^/(models|home|docs|playground)\.html$ {
+location ~ ^/(models|home|docs|playground|connect)\.html$ {
     root /var/www/fluxgate;
     add_header Cache-Control "no-cache" always;
     include snippets/fluxgate-site-headers.conf;
