@@ -1,31 +1,33 @@
 import { api } from './api.ts'
 
 // Signing in to the desktop client with the account of this browser. The client opens
-// /connect.html#p=<port>&k=<public key>&s=<state> (fluxgate_agent docs/LOGIN-FLOW.md). After the user
+// /connect.html#p=<port>&k=<public key>&s=<state>&x=<expiry>, with &l=en for English (fluxgate_agent docs/LOGIN-FLOW.md). After the user
 // allows it, their key is encrypted for that public key and handed to the client at
 // 127.0.0.1:<port>: the address the browser opens, and its history, hold ciphertext only.
 export interface ClientRequest {
   port: number
   publicKey: string
   state: string
-}
-interface Kept extends ClientRequest {
-  at: number
+  /** When the client stops waiting, in milliseconds. */
+  expires: number
+  english: boolean
 }
 
 const REQUEST = 'fg-client-login'
 /** Set while the user is away to sign in; our script in the sub2api pages then returns here. */
 const RETURN = 'fg-client-login-return'
+/** Kept longer than the request: the page also shows how it ended. */
+const ENGLISH = 'fg-client-login-en'
 const LIFETIME = 10 * 60_000
 const INFO = 'fluxgate-login-1'
 const KEY_NAME = 'Fluxgate Agent'
 
 export function parseRequest(hash: string): ClientRequest | null {
   const values = new URLSearchParams(hash.replace(/^#/, ''))
-  const [port, publicKey, state] = [Number(values.get('p')), values.get('k') ?? '', values.get('s') ?? '']
+  const [port, publicKey, state, until] = [Number(values.get('p')), values.get('k') ?? '', values.get('s') ?? '', Number(values.get('x')) * 1000]
   // 65 and 16 bytes in base64url.
-  return Number.isInteger(port) && port >= 1024 && port <= 65535 && /^[\w-]{87}$/.test(publicKey) && /^[\w-]{22}$/.test(state)
-    ? { port, publicKey, state }
+  return Number.isInteger(port) && port >= 1024 && port <= 65535 && /^[\w-]{87}$/.test(publicKey) && /^[\w-]{22}$/.test(state) && until > 0
+    ? { port, publicKey, state, expires: Math.min(until, Date.now() + LIFETIME), english: values.get('l') === 'en' }
     : null
 }
 
@@ -34,17 +36,20 @@ export function takeRequest(): ClientRequest | null {
   sessionStorage.removeItem(RETURN)
   const fresh = parseRequest(location.hash)
   if (fresh) {
-    sessionStorage.setItem(REQUEST, JSON.stringify({ ...fresh, at: Date.now() } satisfies Kept))
+    sessionStorage.setItem(REQUEST, JSON.stringify(fresh))
+    sessionStorage.setItem(ENGLISH, fresh.english ? '1' : '')
     history.replaceState(null, '', location.pathname)
-    return fresh
+    return isOpen(fresh) ? fresh : null
   }
   try {
-    const kept = JSON.parse(sessionStorage.getItem(REQUEST) ?? 'null') as Kept | null
-    return kept && Date.now() - kept.at < LIFETIME ? kept : null
+    const kept = JSON.parse(sessionStorage.getItem(REQUEST) ?? 'null') as ClientRequest | null
+    return kept && isOpen(kept) ? kept : null
   } catch {
     return null
   }
 }
+export const isOpen = (request: ClientRequest) => Date.now() < request.expires
+export const inEnglish = () => sessionStorage.getItem(ENGLISH) === '1'
 export const returnHere = () => sessionStorage.setItem(RETURN, String(Date.now()))
 export const forgetRequest = () => sessionStorage.removeItem(REQUEST)
 
@@ -66,20 +71,21 @@ interface Group {
   subscription_type?: string
 }
 
-const usable = (key: OwnKey) =>
-  key.name === KEY_NAME && key.status === 'active' && key.group?.platform === 'anthropic' &&
+/** A key keeps its group when the user may no longer use it (closed, or a subscription that ended): then it is of no use. */
+const usable = (key: OwnKey, groups: Group[]) =>
+  key.name === KEY_NAME && key.status === 'active' && groups.some(({ id }) => id === key.group?.id) &&
   (!key.expires_at || Date.parse(key.expires_at) > Date.now()) && (!key.quota || key.quota_used < key.quota) &&
   !key.ip_whitelist?.length && !key.ip_blacklist?.length
 
 /** The user's key for the client: the one it already has, or a new one in the group with the Claude models. */
 export async function clientKey(token: string): Promise<string> {
+  const groups = ((await api<Group[] | null>('/groups/available', { token, cache: 'no-store' })) ?? [])
+    .filter((group) => group.platform === 'anthropic' && (group.status ?? 'active') === 'active')
   const page = await api<{ items: OwnKey[] | null }>('/keys?page=1&page_size=100&status=active', { token, cache: 'no-store' })
-  const known = (page.items ?? []).find(usable)
+  const known = (page.items ?? []).find((key) => usable(key, groups))
   if (known) return known.key
-  const groups = (await api<Group[] | null>('/groups/available', { token })) ?? []
-  const claude = groups.filter((group) => group.platform === 'anthropic' && (group.status ?? 'active') === 'active')
-  const group = claude.find((entry) => entry.subscription_type !== 'subscription') ?? claude[0]
-  if (!group) throw new Error('你的账号还没有可用的 Claude 分组，请联系开发者')
+  const group = groups.find((entry) => entry.subscription_type !== 'subscription') ?? groups[0]
+  if (!group) throw new Error(inEnglish() ? 'Your account has no group with the Claude models yet' : '你的账号还没有可用的 Claude 分组，请联系开发者')
   return (await api<OwnKey>('/keys', { token, method: 'POST', body: { name: KEY_NAME, group_id: group.id }, cache: 'no-store' })).key
 }
 
