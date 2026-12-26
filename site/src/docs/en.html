@@ -1,24 +1,152 @@
-<h2 id="en-start">Get started</h2><p>Fluxgate currently works with <b>Claude Code only</b>. See <a href="#en-why">why</a>.</p><ol><li><a href="/register">Create an account</a> with your email address and sign in.</li><li>Open <a href="/keys">API keys</a>, create a key and choose its group. Keys begin with <code>sk-</code>. If a key leaks, disable or delete it on that page.</li><li>Follow <a href="#en-claude">Claude Code and CC Switch</a>, run <code>claude</code> and say hello. A reply means it works.</li></ol>
+<h2 id="en-start">Get started</h2>
+<p>Fluxgate currently works with <b>Claude Code only</b>. See <a href="#en-why">why</a>.</p>
+<ol>
+  <li><b>Create an account.</b> <a href="/register">Register</a> with your email address or a Google account, or <a href="/login">sign in</a> if you have one.</li>
+  <li><b>Add balance.</b> After you sign in you are in the console. Click 充值 (top up) at the top right and contact the developer on WeChat. On the other pages of this site, click your account at the top right first. With a balance of 0 you cannot chat.</li>
+  <li><b>Start.</b> {{clientStart}}In a terminal with Claude Code: create a key on the <a href="/keys">API keys</a> page, then follow <a href="#en-claude">Claude Code and CC Switch</a>.</li>
+</ol>
+<h3>Create a key and keep it safe</h3>
+{{clientKeys}}<ol>
+  <li>Open <a href="/keys">API keys</a> and click “Create API Key”. Give it a name, leave Provider on Anthropic and choose the Group with the Claude models (required). “Quota Limit” and “Expiration” are optional. Then click “Create”.</li>
+  <li>In the row of the new key, click the small icon to the right of the key (it shows “Copy to clipboard” when you point at it). The list shows only part of the key, so do not select and copy the text by hand. Keep the <code>sk-</code> at the beginning.</li>
+  <li>Never put the key into chats, websites, screenshots or code repositories. If it leaks, disable or delete it on the API keys page and create another.</li>
+</ol>
 
-<h2 id="en-why">Why only Claude Code</h2><p><b>In short: so that a few abnormal requests do not affect everyone.</b></p>
-<p>Some websites offer one-click checks or automatic probes: you enter an address and a key, and they send a batch of test requests. Some of these forge request headers to pose as Claude Code and make up session and request IDs.</p>
-<p>Such requests look very different from normal use. The upstream may treat them as abnormal and restrict or suspend the upstream account. Fluxgate users share upstream accounts, so a suspension affects everyone, not only the person who ran the test. We therefore accept requests from Claude Code only, and refuse requests whose headers or IDs are clearly wrong.</p>
-<h3>What works and what does not</h3><ul><li><b>Works:</b> Claude Code, including Claude Code configured through CC Switch.</li><li><b>Does not work:</b> the web playground, chat apps such as Cherry Studio, the OpenAI-compatible API, your own scripts or SDK programs, and one-click check websites.</li></ul>
-<h3>Please do not test with one-click check websites</h3><ul><li>Their requests are refused, so “unavailable” there does not mean that your key is broken.</li><li>Entering a key on someone else’s website hands it over: they can spend your balance. If you have done so, delete that key on the <a href="/keys">API keys</a> page and create a new one.</li><li>To check your key, say hello in Claude Code, then look for the request in your <a href="/usage">usage records</a>.</li></ul>
-<h3>Refused during normal use</h3><p>Update Claude Code and try again. If it still fails, send the site administrator the time, your Claude Code version and the error message, never the key. Automatic checks are not perfect, and we will look into wrong refusals.</p>
+<h2 id="en-why">Why only Claude Code</h2>
+<p><b>In short: so that a few abnormal requests do not affect everyone.</b></p>
+<p>Some websites offer one-click checks or automatic probes: you enter an address and a key, and they send a batch of test requests. Some of these forge request headers (information about the program that is sent with each request) to pose as Claude Code and make up session and request IDs.</p>
+<p>Such requests look very different from normal use. The upstream, that is, the provider from which we get the Claude models, may treat them as abnormal and restrict or suspend our account there. Fluxgate users share these accounts, so a suspension affects everyone, not only the person who ran the test. We therefore accept requests from Claude Code only, and refuse requests whose headers or IDs are clearly wrong.</p>
+<h3>What works and what does not</h3>
+<ul>
+  <li><b>Works:</b> Claude Code, including Claude Code configured through CC Switch{{clientWorks}}.</li>
+  <li><b>Does not work:</b> the web playground, chat apps such as Cherry Studio, the OpenAI-compatible API, your own scripts or SDK programs, and one-click check websites.</li>
+</ul>
+<h3>Please do not test with one-click check websites</h3>
+<ul>
+  <li>Their requests are refused, so “unavailable” there does not mean that your key is broken.</li>
+  <li>Entering a key on someone else’s website hands it over: they can spend your balance. If you have done so, delete that key on the <a href="/keys">API keys</a> page and create a new one.</li>
+  <li>To check your key, say hello in Claude Code, then look for the request in your <a href="/usage">usage records</a>.</li>
+</ul>
+<h3>Refused during normal use</h3>
+<p><a href="#en-claude-update">Update Claude Code</a> and try again. {{clientUpdate}}If it still fails, send the developer the time, your Claude Code version and the error message, never the key. Automatic checks are not perfect, and we will look into wrong refusals.</p>
 
-<h2 id="en-claude">Claude Code and CC Switch</h2><p>Claude Code uses the Anthropic-compatible endpoint. Use your own Fluxgate key, never an administrator or upstream key. CC Switch is optional; it is only a convenient provider switcher.</p><div class="code"><b>PowerShell</b><pre>$env:ANTHROPIC_BASE_URL = "https://fluxgate.tech"
-$env:ANTHROPIC_AUTH_TOKEN = "sk-xxxx"
-$env:ANTHROPIC_MODEL = "claude-sonnet-5"
-$env:ANTHROPIC_DEFAULT_HAIKU_MODEL = "claude-haiku-4-5-20251001"
-$env:ANTHROPIC_DEFAULT_OPUS_MODEL = "claude-opus-4-6"
-$env:ENABLE_PROMPT_CACHING_1H = "1"
-claude</pre></div><p>You can use other model names. The <a href="/models.html">model list</a> shows which models are available.</p><p>In CC Switch, add a custom Anthropic-compatible provider with <code>https://fluxgate.tech</code> and your personal key. Prompt caching can improve repeated work in the same project: cache reads are billed at the cache-read price, while creating or refreshing cache content uses the cache-write price. It does not share your project or conversations with other users.</p>
+<h2 id="en-models">Available models</h2>
+<p>The <a href="/models.html">model list</a> shows the models on offer and their prices. A rough guide:</p>
+<ul>
+  <li><b>Sonnet:</b> a balance of speed and ability, for everyday use.</li>
+  <li><b>Opus:</b> for long coding work and professional documents.</li>
+  <li><b>Fable:</b> for the hardest reasoning and long tasks. It costs the most.</li>
+  <li><b>Haiku:</b> the fastest and cheapest, for large amounts of simple work such as sorting and extracting.</li>
+</ul>
+<p>When you put a model name into the settings of Claude Code, copy it exactly as the model list shows it, including capital letters and symbols.</p>
 
-<h2 id="en-memory">Help Claude Code remember your project</h2><p>First, a reassurance: this memory lives on your computer and in your project files. Sharing an API service does not make one user’s project content visible to another. Configure it once for each project.</p><h3>Method 1: create a project notebook (recommended)</h3><ol><li>Open the project folder.</li><li>Open a terminal or PowerShell in that folder.</li><li>Run <code>claude</code>.</li><li>Run <code>/init</code>. Claude examines the project and creates a <code>CLAUDE.md</code> notebook.</li><li>Tell it the rules you want remembered, for example: <code>Please remember: reply in Chinese; run tests after code changes; the home page is src/pages/Home.tsx.</code></li></ol><p><code>CLAUDE.md</code> is appropriate for what the project is, where files live, common commands, and code conventions. Open Claude Code in the same project folder next time and it reads the notebook first.</p><h3>Method 2: turn on Auto Memory</h3><ol><li>In Claude Code, run <code>/memory</code>.</li><li>Follow the UI to enable <b>Auto Memory</b>.</li><li>When you correct it, state the rule directly.</li><li>Run <code>/memory</code> again to view or remove remembered content.</li></ol><p>Auto Memory records your habits and project experience in the local project memory file; it is neither global to all projects nor sent to other customers.</p><h3>Never write these into memory</h3><p>Do not put API keys, passwords, bank details, identity documents, company secrets, or customer privacy data in <code>CLAUDE.md</code> or Auto Memory. They are ordinary text files. In short: run <code>/init</code> once per project for lasting rules, and use <code>/memory</code> when you want Auto Memory.</p>
+<h2 id="en-billing">Billing and usage</h2>
+<p>You pay for what you use. There is no monthly fee. {{discount}}</p>
+<ul>
+  <li><b>Prices:</b> see the <a href="/models.html">model list</a>, in US dollars per million tokens. A token is the unit in which models count text; an English word is roughly one to two tokens. Yuan prices are converted at US$1 of balance = {{cnyRate}} yuan (CNY).</li>
+  <li><b>How it adds up:</b> input (what you send and the conversation so far) and output (the reply) have different prices. Where the model supports it, cache reads and writes are priced separately; the cache makes repeated content cheaper, see <a href="#en-cache">prompt caching</a>. Some models use a higher tier for very long conversations. The longer a conversation, the more is read again each time, so start a new one for a new topic.</li>
+  <li><b>What each request cost:</b> find the request by time, model and key in your <a href="/usage">usage records</a>. Hover over the small icon next to an amount to see the official price (shown as “Original”). In the exported file, Original Cost is the official price and Billed Cost is what you were charged.</li>
+  <li><b>Balance:</b> shown on the <a href="/dashboard">dashboard</a>.</li>
+  <li><b>Top up:</b> click 充值 (top up) at the top right of the console for the developer's contact; on the other pages of this site, click your account first. The same rate applies.</li>
+</ul>
 
-<h2 id="en-models">Available models</h2><p>The currently available series is Claude. See the <a href="/models.html">model list</a> and copy a model name exactly as it is shown there.</p>
+<h2 id="en-errors">Common errors</h2>
+<p>Look at the HTTP status code first (the three-digit number the tool shows), then read <code>error.message</code> if there is one.</p>
+<ul>
+  <li><b>400</b>: the request is malformed, or its headers or session ID do not look like Claude Code. <a href="#en-claude-update">Update Claude Code</a> and try again. {{clientUpdate}}See <a href="#en-why">why only Claude Code</a>.</li>
+  <li><b>401</b>: the key is wrong. Check that it is complete, begins with <code>sk-</code>, and has not been disabled or deleted.</li>
+  <li><b>403</b>: check your balance, the key’s expiry date, its group and its IP restrictions, as the message says. The OpenAI-compatible API is closed and also returns 403.</li>
+  <li><b>404 or a web page</b>: check the address. In Claude Code, use <code>https://fluxgate.tech</code> without <code>/v1</code>. If the message says that the model is not supported, copy its name again from the <a href="/models.html">model list</a>.</li>
+  <li><b>429</b>: too many requests, or the key has used up its “Quota Limit” or its “Rate Limit” (5-hour, daily or 7-day spending). Read the message, then retry later, or edit the key on the <a href="/keys">API keys</a> page and raise the limit.</li>
+  <li><b>503 with “only allows Claude Code clients”</b>: the request did not come from Claude Code. Use Claude Code.</li>
+  <li><b>Other 5xx or a timeout</b>: check in your usage records whether you were charged, then try again later. If it keeps failing, send the developer the time, the model and the message without your key.</li>
+  <li><b>Forgotten password</b>: the site cannot reset it yet. Please contact the developer. If you registered with Google, sign in with Google.</li>
+</ul>
 
-<h2 id="en-billing">Billing and usage</h2><p>Usage is billed in US dollars by actual consumption. {{discount}}Input and output have different prices, cache reads and writes are priced separately where the model supports them, and some models use a higher tier for long contexts. See the <a href="/models.html">model list</a> for current prices and <a href="/usage">usage records</a> for what each request cost. On the usage records page, hover over the small icon next to an amount to see the official price (shown as “Original”). In the exported file, Original Cost is the official price and Billed Cost is what you were charged. To add balance, sign in, open the account menu at the top right of this site, and choose 充值 (top up) for the developer's contact. Yuan prices and top-ups are converted at US$1 of balance = {{cnyRate}} yuan (CNY).</p>
+<h2 id="en-claude">Claude Code and CC Switch</h2>
+<p>This section is about Claude Code in a terminal. Use your own Fluxgate API key. CC Switch is optional; it only makes switching between providers easier.</p>
+<h3>Step 1: install Claude Code</h3>
+<p>Skip this if you have it. A terminal is a window in which you type commands; the one in Windows is called PowerShell. Press the Windows key, type <code>PowerShell</code> and press Enter; the line starts with <code>PS C:\</code>. Paste the official install command below (a right-click pastes) and press Enter. It shows no progress, so wait until it finishes:</p>
+<div class="code"><b>PowerShell</b><pre>irm https://claude.ai/install.ps1 | iex</pre></div>
+<p>If that address does not open, use npm instead: install Node.js (18 or later) from <a href="https://nodejs.org">nodejs.org</a>, open a new PowerShell window and run:</p>
+<div class="code"><b>PowerShell</b><pre>npm.cmd install -g @anthropic-ai/claude-code@latest</pre></div>
+<p>npm 12 and later need one more step; see the <a href="https://code.claude.com/docs/en/setup">official setup guide</a>. If you used npm and <code>claude</code> says that running scripts is disabled, type <code>claude.cmd</code> instead.</p>
+<p>Open a new PowerShell window and run <code>claude --version</code>. If you see a version, it is installed. If you used the first way and <code>claude</code> is not recognized, run these two lines, then try again in another new window:</p>
+<div class="code"><b>PowerShell</b><pre>$currentPath = [Environment]::GetEnvironmentVariable('PATH', 'User')
+[Environment]::SetEnvironmentVariable('PATH', ("$currentPath;$env:USERPROFILE\.local\bin" -replace ';+', ';').TrimStart(';'), 'User')</pre></div>
+<p>Git for Windows is recommended, but not required.</p>
+<h3>Step 2: set the address and the key</h3>
+<p>Choose one of the two ways below. For regular use, go straight to the second one (the settings file). The first is only for a quick try and has to be repeated in every new window. In both, replace <code>sk-your-key</code> with the key you copied on the <a href="/keys">API keys</a> page and keep the quotation marks.</p>
+<p><b>First way: a quick try.</b> Paste the code into Notepad, replace the key there, then paste all of it into PowerShell and press Enter. The last line starts Claude Code.</p>
+<div class="code"><b>PowerShell (this window only)</b><pre>$env:ANTHROPIC_BASE_URL = "https://fluxgate.tech"
+$env:ANTHROPIC_AUTH_TOKEN = "sk-your-key"
+$env:ANTHROPIC_MODEL = "claude-sonnet-5-6"
+$env:ANTHROPIC_DEFAULT_HAIKU_MODEL = "claude-haiku-5-5"
+$env:ANTHROPIC_DEFAULT_SONNET_MODEL = "claude-sonnet-5-6"
+$env:ANTHROPIC_DEFAULT_OPUS_MODEL = "claude-opus-5-6"
+$env:ANTHROPIC_DEFAULT_FABLE_MODEL = "claude-fable-5-2"
 
-<h2 id="en-errors">Common errors</h2><table><tr><th>Status</th><th>Meaning</th><th>What to do</th></tr><tr><td>400</td><td>The request is malformed, or its headers or session ID do not look like Claude Code.</td><td>Update Claude Code and try again. See <a href="#en-why">why only Claude Code</a>.</td></tr><tr><td>401</td><td>Invalid, deleted, or disabled key.</td><td>Check that the key is complete, or create a new one.</td></tr><tr><td>403</td><td>The account balance is insufficient, the key has expired, or it may not make this request. The OpenAI-compatible API is closed and also returns 403.</td><td>Check your balance, the key’s expiry date, its group and its IP restrictions.</td></tr><tr><td>404</td><td>Wrong URL, or a model that is not available.</td><td>In Claude Code, use <code>https://fluxgate.tech</code> without <code>/v1</code>. If the message says that the model is not supported, copy its name again from the <a href="/models.html">model list</a>.</td></tr><tr><td>429</td><td>Too many requests, or the key quota is used up.</td><td>Read the error message, then retry later or raise the key quota.</td></tr><tr><td>503 with “only allows Claude Code clients”</td><td>The request did not come from Claude Code.</td><td>Use Claude Code.</td></tr><tr><td>Other 5xx</td><td>Model is temporarily unavailable.</td><td>Retry later and contact the site administrator if it persists.</td></tr></table><p>More detail is available in <code>error.message</code>.</p>
+claude</pre></div>
+<p><b>Second way: permanent.</b> Run these two lines in PowerShell. Notepad opens the settings file, <code>settings.json</code>. If it asks whether to create the file, choose Yes:</p>
+<div class="code"><b>PowerShell</b><pre>New-Item -ItemType Directory -Force "$env:USERPROFILE\.claude" | Out-Null
+notepad "$env:USERPROFILE\.claude\settings.json"</pre></div>
+<p>If the file is empty, paste everything below, replace the key and save. If it has content, add only the <code>env</code> part, with a comma between it and the rest, and keep the rest:</p>
+<div class="code"><b>settings.json (permanent)</b><pre>{
+  "env": {
+    "ANTHROPIC_BASE_URL": "https://fluxgate.tech",
+    "ANTHROPIC_AUTH_TOKEN": "sk-your-key",
+    "ANTHROPIC_MODEL": "claude-sonnet-5-6",
+    "ANTHROPIC_DEFAULT_HAIKU_MODEL": "claude-haiku-5-5",
+    "ANTHROPIC_DEFAULT_SONNET_MODEL": "claude-sonnet-5-6",
+    "ANTHROPIC_DEFAULT_OPUS_MODEL": "claude-opus-5-6",
+    "ANTHROPIC_DEFAULT_FABLE_MODEL": "claude-fable-5-2"
+  }
+}</pre></div>
+<p>This file holds your key: do not send it to anyone, and do not put the key into the settings file of a project folder. You can use other model names; the <a href="/models.html">model list</a> shows which are available.</p>
+<h3>Step 3: check that it works</h3>
+<p>Run <code>claude</code>. The first start asks for a few initial settings and whether you trust the current folder; follow the prompts. Then say hello. A reply means it works. If it asks you to log in, it has not found your key: do not log in, close it and check step 2.</p>
+<p><code>/status</code> shows the address in use, which should be <code>https://fluxgate.tech</code>.</p>
+<h3>With CC Switch</h3>
+<p>With CC Switch you can skip step 2. Install CC Switch, open the <a href="/keys">API keys</a> page and click “Import to CCS” in the row of your key. It fills in the address and the key. Confirm and enable it in CC Switch, then run <code>claude</code> in a new terminal.</p>
+<p>You can also add a custom provider for Claude Code by hand, with <code>https://fluxgate.tech</code> as the address (base URL) and your own API key.</p>
+<h3 id="en-claude-update">Update Claude Code</h3>
+<p>New models need a recent Claude Code; use version 2.1.354 or later with the models in the example. Run <code>claude update</code> in a terminal, then start Claude Code again. If you installed it with npm, run the npm command above again.</p>
+<h3>Useful commands</h3>
+<ul>
+  <li><code>/model</code>: change the model. The next request then reads the whole conversation again without the cache. The next start goes back to the model in <code>ANTHROPIC_MODEL</code>; change that line to switch for good.</li>
+  <li><code>/compact</code>: summarize earlier messages to make room in a long conversation.</li>
+  <li><code>/clear</code>: start an empty conversation. Use it for a new topic; it costs less.</li>
+  <li><code>/context</code>: see what fills the context.</li>
+  <li><code>/usage</code>: usage of this session. Its amount is an estimate at official prices; your <a href="/usage">usage records</a> show what you were charged.</li>
+</ul>
+
+<h3 id="en-cache">Prompt caching: repeated content costs less</h3>
+<p>Claude Code uses prompt caching by default; there is nothing to set. In a continued conversation, content that was already processed is billed at the lower cache-read price, and replies usually come faster. The cache lasts 5 minutes and starts again each time it is used.</p>
+<ul>
+  <li><b>To hit it more often:</b> stay in one conversation for one task and do not change models often.</li>
+  <li><b>To check:</b> look at the cache reads in your <a href="/usage">usage records</a>. More than 0 is a hit.</li>
+  <li><b>What it does not do:</b> it does not show your project or conversations to other users.</li>
+</ul>
+<p><b>Optional: keep the cache for 1 hour.</b> If you often pause for more than 5 minutes but less than an hour and then go on in the same conversation, run <code>$env:ENABLE_PROMPT_CACHING_1H = "1"</code> in the same window before you run <code>claude</code>. In the settings file, add the line <code>"ENABLE_PROMPT_CACHING_1H": "1",</code> right below <code>"env": {</code>. Writing to the 1-hour cache costs more than to the 5-minute one; see the <a href="/models.html">model list</a>. If you work without long pauses, or ask only one question, leaving it off costs less.</p>
+
+<h2 id="en-memory">Help Claude Code remember your project</h2>
+<p><b>First, a reassurance:</b> the memory files are kept on your own computer and are not shown to other users. In a conversation, Claude Code sends them to the model together with your messages, so that Claude can read them.</p>
+<h3>Method 1: a project notebook, CLAUDE.md</h3>
+<ol>
+  <li>Open the project folder. For example, if your code is in a folder <code>my-website</code> on the desktop, open that folder.</li>
+  <li>Right-click an empty place in the folder and choose “Open in Terminal”. If Windows 10 does not show it, hold Shift while you right-click and choose “Open PowerShell window here”. This is a new window, so the address and the key must already be in the <a href="#en-claude">settings file</a>.</li>
+  <li>Type <code>claude</code> and press Enter.</li>
+  <li>Type <code>/init</code> and press Enter. Claude examines the project and creates a <code>CLAUDE.md</code> notebook. If there is one already, it suggests improvements and does not overwrite it.</li>
+  <li>To add a rule later, say that it belongs in this file, for example:<br><code>Add this to CLAUDE.md: reply in English; run the tests after code changes; the home page is src/pages/Home.tsx.</code></li>
+</ol>
+<p><code>CLAUDE.md</code> is for what the project is, where files are, common commands and code conventions. Claude Code reads it whenever you start in the same project folder. Keep it short, under 200 lines if you can.</p>
+<h3>Method 2: auto memory (on by default)</h3>
+<p>Claude Code notes what seems worth remembering by itself. You do not need to turn it on.</p>
+<ol>
+  <li>When you correct it, just say so:<br><code>Please remember: buttons in this project are blue; do not change the database tables.</code></li>
+  <li>Run <code>/memory</code> to see, change or delete what it remembers, or to turn auto memory off.</li>
+</ol>
+<p>Auto memory is kept on your computer for each project, outside the project folder, so it does not move with a copy of the project. <code>CLAUDE.md</code> is in the project folder and does.</p>
+<h3>Never write these into memory</h3>
+<p>Do not put API keys, passwords, bank details, identity documents, company secrets or customers’ private data into <code>CLAUDE.md</code> or auto memory. They are ordinary text files. Anyone who gets your computer or your project files may be able to read them, and their content is sent to the model with your conversations.</p>
+<p><b>In short:</b> run <code>/init</code> once in each project and put fixed rules into <code>CLAUDE.md</code>; tell Claude your habits as you go, and it notes them itself.</p>

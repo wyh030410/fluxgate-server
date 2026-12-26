@@ -1,0 +1,74 @@
+<h2 id="en-client-login">Client: signing in and balance</h2>
+<h3>Sign in for the first time</h3>
+<p>The client starts in Chinese. To change it, press Esc on the welcome screen, click 登录 at the bottom left, then 语言 (Language), and choose English. This guide uses the English names.</p>
+<ol>
+  <li>Open the client and click “Log in”. If you do not see it, click “Sign in” at the bottom left, then “Sign in to Fluxgate Agent” at the top of the menu.</li>
+  <li>Click “Sign in with the browser”. Your browser opens the Fluxgate website. Sign in or register there if you have not yet.</li>
+  <li>Check the account and the balance on the page, click “Allow” and go back to the client. You can start chatting.</li>
+</ol>
+<ul>
+  <li>The browser must be on the same computer as the client. The address does not work on a phone.</li>
+  <li>One attempt is valid for 10 minutes. After that, go back to the client and click “Sign in with the browser” again.</li>
+  <li>Click “Allow” only if you have just started signing in yourself.</li>
+</ul>
+<p>After that, your <a href="/keys">API keys</a> page has a key named “Fluxgate Agent”. The client uses it, so please keep it. If you do delete it, just sign in again in the client.</p>
+<h3>Use a key instead</h3>
+<p>In the sign-in window, click “Use an API key instead”, paste your own key and click “Connect”.</p>
+<h3>Balance, top-up and changing accounts</h3>
+<ul>
+  <li><b>Balance:</b> click the account at the bottom left; it is at the top of the menu. Your <a href="/usage">usage records</a> on the website show what each request cost.</li>
+  <li><b>Top up:</b> click “Top up” in the same menu and add the developer on WeChat.</li>
+  <li><b>Settings:</b> also in this menu. Wherever this page says “Settings → …”, start here.</li>
+  <li><b>Another account:</b> click “Sign out”, then sign in with the other account. If the browser is still signed in to the old one, click “Use another account” on the page.</li>
+  <li>Signing out does not delete conversations. Sign in with the same account to see them again.</li>
+</ul>
+
+<h2 id="en-client-use">Client: how to use it</h2>
+<h3>Chat and Code</h3>
+<p>Two icons at the top of the sidebar switch the mode. <b>Chat</b> (two speech bubbles) needs no folder: just write. <b>Code</b> is for projects: choose a folder first, and Claude reads and writes files in it. The client starts in Code the first time. If you only want to chat, click the Chat icon first; otherwise you are asked for a folder when you send a message.</p>
+<h3>Model and effort</h3>
+<p>Click the model name at the message box to change the model and the effort. Higher effort gives more thorough replies, takes longer and uses more balance. You can change it at any time; it affects later messages only.</p>
+<h3>Permission modes: when Claude asks you first</h3>
+<ul>
+  <li><b>Manual:</b> asks before every change. New conversations use it; keep it while you are getting started.</li>
+  <li><b>Accept edits:</b> edits ordinary files without asking. It still asks for commands and the like.</li>
+  <li><b>Plan:</b> writes a plan first and starts once you approve it.</li>
+  <li><b>Auto:</b> AI decides whether to ask you. Each check is an extra billed request. Older models such as Opus 4.5 and Haiku 4.5 do not support it.</li>
+  <li><b>Bypass permissions:</b> asks almost nothing and acts at once, also when it deletes files or runs dangerous commands. Turn it on first in Settings → Defaults &amp; permissions. Use it only when everything important is backed up.</li>
+</ul>
+<h3>Send files to Claude</h3>
+<p>Click “+” at the message box and choose “Add files or photos”, or drop files there: up to 10 per message, 20 MB each. Pictures, PDF, Word (.docx, text only) and text files work. Excel, PowerPoint and archives cannot be added. Switch to Code, choose the folder that holds the file and ask Claude to read it there.</p>
+<h3>Files and documents from Claude</h3>
+<ul>
+  <li><b>Pictures</b> appear in the conversation. Other files appear as cards that you can open or show in their folder.</li>
+  <li><b>Documents:</b> when you ask for a report, a plan or a letter, a document opens on the right. You can edit it there, it saves by itself, and Claude can go on with it. If you both change the same place, you are asked which version to keep.</li>
+  <li>Such a document is a Markdown file (.md), not a Word file. If you need Word, tell Claude.</li>
+</ul>
+<h3>Word, PDF, PowerPoint and Excel</h3>
+<p>Five skills come with the client: Word (<code>/docx</code>), PDF (<code>/pdf</code>), PowerPoint (<code>/pptx</code>), Excel (<code>/xlsx</code>) and one for writing skills (<code>/skill-creator</code>). Just say what you need, such as “Make a deck with 3 slides”, or type the command. You can turn them on and off in Settings → Plugins → Skills.</p>
+<p>They need Python, and Word and PowerPoint may need Node.js too; neither is included. If something is missing, the skills tell Claude to say so and to ask you before it installs anything. You can also ask for a format that needs nothing, such as a web page or a CSV table.</p>
+<h3>Panels on the right</h3>
+<p>In an open conversation, “Panels” at the top right opens the terminal, the changes, the browser, files and the preview. The browser appears by itself when Claude opens a page.</p>
+<h3>Long conversations</h3>
+<p>Click the usage bar at the message box to see what fills the context. In a long conversation, Claude summarizes earlier messages by itself. “Auto-compact threshold” sets how early: a lower setting uses less balance and summarizes sooner. To do it now, click “Compact session”.</p>
+<h3>Memory</h3>
+<p>Claude remembers what you ask it to: just say “Please remember …”. Chats without a folder share one memory, and each project has its own. In a conversation you have already started, type <code>/memory</code> to see, change or delete it. The memory of chats is also in Settings → Your Assistant → Chat memory.</p>
+
+<h2 id="en-client-help">Client: updates and common problems</h2>
+<h3>Updates</h3>
+<p>The client does not update itself. Get the new version from this site. Then quit the old one: right-click the Fluxgate icon among the small icons next to the clock and choose “Quit”. If you do not see it, click the small arrow “^” there first. Then install the new version over the old one. Conversations and projects are kept. Closing the window is not enough: the client stays in the background.</p>
+<h3>Common problems</h3>
+<ul>
+  <li><b>The browser did not open:</b> the sign-in window shows an address. Copy it into a browser on this computer.</li>
+  <li><b>Balance too low:</b> top up and send the message again.</li>
+  <li><b>API key no longer works:</b> the key was deleted, disabled or has expired. Click “Reconnect” and sign in again. Your conversations are still there.</li>
+  <li><b>Fluxgate cannot be reached:</b> check whether this site opens in your browser, then your network and proxy. Being offline does not sign you out.</li>
+  <li><b>Git not found:</b> Git is a program that records the history of files; it is not included. If you do not need it, choose to use the project folder directly. Otherwise install it from <a href="https://git-scm.com">git-scm.com</a> and restart the client.</li>
+  <li><b>Still stuck:</b> click the account at the bottom left and choose “Support”. Send the developer the time and a screenshot, never your key.</li>
+</ul>
+<h3>Where your data is</h3>
+<ul>
+  <li>Conversations, documents and memory are kept on your computer, and the key is stored encrypted. What you send goes through Fluxgate to the model provider; see the <a href="/legal/privacy">privacy policy</a> (in Chinese).</li>
+  <li>If you share a computer, use a separate Windows account for each person.</li>
+  <li>Uninstalling does not delete your conversations. To remove them, click “Clear local data” in Settings → Privacy and confirm before you uninstall. This clears the conversations, memory and settings of <b>all accounts on this computer</b>, signs you out and cannot be undone. Files in your project folders stay, and files made in chats without a folder may stay too.</li>
+</ul>

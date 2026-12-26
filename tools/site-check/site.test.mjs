@@ -95,8 +95,13 @@ test("internal links lead to a site page, a page section, or a sub2api console r
 test("links inside the documentation point at existing headings", () => {
   for (const language of ["zh", "en"]) {
     const html = read(`site/src/docs/${language}.html`);
+    const client = read(`site/src/docs/client-${language}.html`);
     const ids = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]));
     assert.ok(ids.size > 5, `${language}: no headings`);
+    // The client's sections may not always be there, so the other articles must not link to them.
+    const clientIds = [...client.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]);
+    assert.ok(clientIds.length >= 3 && clientIds.every((id) => !ids.has(id) && id.startsWith(language === "en" ? "en-" : "client")));
+    for (const [, id] of client.matchAll(/href="#([^"]+)"/g)) assert.ok(ids.has(id) || clientIds.includes(id), `client-${language}: #${id}`);
     for (const [, id] of html.matchAll(/href="#([^"]+)"/g)) assert.ok(ids.has(id), `${language}: #${id}`);
     assert.match(html, /ANTHROPIC_BASE_URL = "https:\/\/fluxgate\.tech"/);
     assert.match(html, /id="(?:en-)?why"/);
@@ -122,7 +127,7 @@ test("the client is offered only by the component that needs a valid manifest", 
   // Without /client/latest.json nothing may mention a client. site/scripts/screenshots.mjs checks the pages themselves.
   const offer = /\/client\/|\.exe\b|sha256sums|latest\.json|客户端|desktop client|windows (?:client|版)|安装包|installer/i;
   for (const bad of ['<a href="/client/a">', "下载 Windows 版", "SHA256SUMS.txt"]) assert.match(bad, offer);
-  const allowed = ["src/lib/client.ts", "src/components/ClientDownload.tsx", "README.md", "connect.html", "src/pages/connect.tsx", "src/lib/clientLogin.ts"];
+  const allowed = ["src/docs/client-zh.html", "src/docs/client-en.html", "src/lib/client.ts", "src/components/ClientDownload.tsx", "README.md", "connect.html", "src/pages/connect.tsx", "src/lib/clientLogin.ts"];
   assert.deepEqual(linesMatching(offer, siteText.filter(({ name }) => !allowed.includes(name))), []);
 
   // The version and file name come from the manifest only.

@@ -11,12 +11,12 @@ const TEXT = {
     about: '适用于 64 位 Windows 10 和 11。客户端内置 Claude Code，所以同样可以使用 Fluxgate。',
     install: '怎么安装',
     steps: [
-      '下载后双击安装包。浏览器如果提示「通常不会下载」，点文件旁边的「…」，选「保留」。',
+      '下载后双击安装包。浏览器如果提示「通常不会下载」，点文件旁边的「…」，选「保留」；如果又弹出提示，点「显示更多」，再点「仍然保留」。',
       '如果弹出蓝色窗口「Windows 已保护你的电脑」，点「更多信息」，再点「仍要运行」。',
-      '按提示装好后打开客户端，点「在浏览器中登录」，在网页上点允许，就能开始对话。',
+      '按提示装好后打开客户端，点「Log in」，再点「在浏览器中登录」，在网页上点「允许」。账号里有余额就能开始对话。',
     ],
     warning: { title: 'Windows 已保护你的电脑', more: '更多信息', stop: '不运行', run: '仍要运行', first: '先点「更多信息」', then: '再点「仍要运行」', note: '示意图' },
-    unsigned: '出现蓝色窗口，是因为安装包还没有代码签名，Windows 会显示「未知发布者」。请只从本站下载，并核对 SHA-256 与这里显示的一致。',
+    unsigned: '出现蓝色窗口，是因为安装包还没有代码签名，Windows 会显示「未知发布者」。请只从本站下载。想确认文件没有被改动过，可以核对它的「指纹」SHA-256：在 PowerShell 里输入 Get-FileHash，按一下空格，把安装包拖进窗口，按回车，看结果和这里显示的是否一致（不分大小写）。',
     checksums: '校验文件 SHA256SUMS.txt',
     version: '版本',
     date: '发布日期',
@@ -30,12 +30,12 @@ const TEXT = {
     about: 'For 64-bit Windows 10 and 11. The client has Claude Code built in, so it works with Fluxgate too.',
     install: 'How to install',
     steps: [
-      'Double-click the installer you downloaded. If the browser says it is not commonly downloaded, open the "…" menu next to the file and choose "Keep".',
+      'Double-click the installer you downloaded. If the browser says it is not commonly downloaded, open the "…" menu next to the file and choose "Keep". If another warning appears, click "Show more", then "Keep anyway".',
       'If a blue window says "Windows protected your PC", click "More info", then "Run anyway".',
-      'Follow the installer, open the client, choose to sign in with the browser and allow it on the page. You can start chatting.',
+      'Follow the installer, open the client, click "Log in", then "Sign in with the browser" (在浏览器中登录), and click "Allow" on the page. You can start chatting once your account has a balance.',
     ],
     warning: { title: 'Windows protected your PC', more: 'More info', stop: "Don't run", run: 'Run anyway', first: 'First "More info"', then: 'Then "Run anyway"', note: 'Illustration' },
-    unsigned: 'The blue window appears because the installer is not code-signed yet, so Windows shows an unknown publisher. Get it from this site only, and check that its SHA-256 matches the one shown here.',
+    unsigned: 'The blue window appears because the installer is not code-signed yet, so Windows shows an unknown publisher. Get it from this site only. To make sure that the file was not changed, you can compare its fingerprint, the SHA-256: in PowerShell, type Get-FileHash and a space, drag the installer into the window, press Enter, and compare the result with the one shown here (capital and small letters do not matter).',
     checksums: 'Checksum file SHA256SUMS.txt',
     version: 'Version',
     date: 'Released',
@@ -45,6 +45,22 @@ const TEXT = {
 } as const
 
 export const clientTitle = (language: keyof typeof TEXT) => TEXT[language].title
+
+/** The places in the articles of the docs that name the client. They go through innerHTML: constants only. */
+export const CLIENT_IN_DOCS = {
+  zh: {
+    start: '在 Windows 电脑上，最简单的办法是<a href="#client">下载客户端</a>：装好后登录账号就能对话，不用创建密钥。',
+    works: '；还有本站的 <a href="#client">Windows 客户端</a>，它内置了 Claude Code',
+    keys: '<p>只用 Windows 客户端的，可以跳过这一段，登录时会自动准备好密钥。</p>\n',
+    update: '用 Windows 客户端的，<a href="#client">重新下载并安装客户端</a>。',
+  },
+  en: {
+    start: 'On a Windows computer, the easiest way is to <a href="#en-client">get the client</a>: install it, sign in and chat. You need no key. ',
+    works: ', and the <a href="#en-client">Windows client</a> of this site, which has Claude Code built in',
+    keys: '<p>If you only use the Windows client, skip this part. Signing in there takes care of the key.</p>\n',
+    update: 'With the Windows client, <a href="#en-client">get and install the newest one</a>. ',
+  },
+} as const
 
 // One request for all parts of a page that ask.
 let request: Promise<ClientRelease | null> | undefined
