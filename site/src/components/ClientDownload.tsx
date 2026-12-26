@@ -6,14 +6,14 @@ import { useLinkedSection } from '../motion.ts'
 const TEXT = {
   zh: {
     title: 'Windows 客户端',
-    connect: ['在网站控制台', '创建 API 密钥', '，把你自己的密钥粘贴到客户端里即可使用。不要把密钥发给任何人，Fluxgate 不会向你索要密钥。'],
+    connect: ['装好后点「在浏览器中登录」，用网站账号登录就能用，不用复制密钥。也可以在网站控制台', '创建 API 密钥', '，粘贴到客户端里。不要把密钥发给任何人，Fluxgate 不会向你索要密钥。'],
     download: '下载 Windows 客户端',
     about: '适用于 64 位 Windows 10 和 11。客户端内置 Claude Code，所以同样可以使用 Fluxgate。',
     install: '怎么安装',
     steps: [
       '下载后双击安装包。浏览器如果提示「通常不会下载」，点文件旁边的「…」，选「保留」。',
       '如果弹出蓝色窗口「Windows 已保护你的电脑」，点「更多信息」，再点「仍要运行」。',
-      '按提示装好后打开客户端，粘贴你的 API 密钥，就能开始对话。',
+      '按提示装好后打开客户端，点「在浏览器中登录」，在网页上点允许，就能开始对话。',
     ],
     warning: { title: 'Windows 已保护你的电脑', more: '更多信息', stop: '不运行', run: '仍要运行', first: '先点「更多信息」', then: '再点「仍要运行」', note: '示意图' },
     unsigned: '出现蓝色窗口，是因为安装包还没有代码签名，Windows 会显示「未知发布者」。请只从本站下载，并核对 SHA-256 与这里显示的一致。',
@@ -25,14 +25,14 @@ const TEXT = {
   },
   en: {
     title: 'Windows client',
-    connect: ['', 'Create an API key', ' in the website console, then paste your own key into the client. Do not send your key to anyone. Fluxgate will never ask you for it.'],
+    connect: ['After installing, sign in with your website account in the browser; there is no key to copy. You can also ', 'create an API key', ' in the website console and paste it into the client. Do not send your key to anyone. Fluxgate will never ask you for it.'],
     download: 'Download the Windows client',
     about: 'For 64-bit Windows 10 and 11. The client has Claude Code built in, so it works with Fluxgate too.',
     install: 'How to install',
     steps: [
       'Double-click the installer you downloaded. If the browser says it is not commonly downloaded, open the "…" menu next to the file and choose "Keep".',
       'If a blue window says "Windows protected your PC", click "More info", then "Run anyway".',
-      'Follow the installer, open the client and paste your API key. You can start chatting.',
+      'Follow the installer, open the client, choose to sign in with the browser and allow it on the page. You can start chatting.',
     ],
     warning: { title: 'Windows protected your PC', more: 'More info', stop: "Don't run", run: 'Run anyway', first: 'First "More info"', then: 'Then "Run anyway"', note: 'Illustration' },
     unsigned: 'The blue window appears because the installer is not code-signed yet, so Windows shows an unknown publisher. Get it from this site only, and check that its SHA-256 matches the one shown here.',
@@ -150,13 +150,13 @@ export function ClientLine() {
 }
 
 /** The end of a sentence about using a key. */
-export const ClientClause = () => useClientRelease() && '；也可以下载我们的客户端，粘贴密钥就能聊'
+export const ClientClause = () => useClientRelease() && '；也可以下载我们的客户端，登录账号就能聊'
 
 export function ClientHint() {
   return (
     useClientRelease() && (
       <p className="muted">
-        想直接对话？<a href="/#client">使用 Windows 客户端</a>，粘贴自己的密钥就能选择模型。
+        想直接对话？<a href="/#client">使用 Windows 客户端</a>，登录账号就能选择模型。
       </p>
     )
   )
