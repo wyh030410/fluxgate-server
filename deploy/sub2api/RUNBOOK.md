@@ -11,7 +11,7 @@ sudo install -d -m 0750 /opt/fluxgate-sub2api
 # 从仓库复制 compose.yml .env.example initdb/ ops/ pricing/ 到 /opt/fluxgate-sub2api/（pricing/ 是 Opus 5.6、Sonnet 5.6、Sonnet 5 的官方价文件，PLAN §11）
 cd /opt/fluxgate-sub2api
 sudo sh ops/gen-env.sh <业主的管理员邮箱>      # 写 .env（0600，随机密钥，不打印）；邮箱写进 ADMIN_EMAIL
-sudo vi .env                                  # 填 BACKUP_GPG_FPR、ALERT_WEBHOOK_URL、UPSTREAM_HOSTS
+sudo vi .env                                  # 填 BACKUP_GPG_FPR、UPSTREAM_HOSTS、STATUS_FILE（第 8 节），有 webhook 的话填 ALERT_WEBHOOK_URL
 sudo docker compose config --images           # 三个镜像都应带 @sha256
 sudo docker compose up -d
 sudo docker compose ps                        # 三个服务都是 healthy
@@ -141,16 +141,13 @@ worker：
       IdentitiesOnly yes
   CONF
   ```
-- 工作站（这台 Windows）每天拉取一次，用 Git Bash 运行，存到 `F:\fluxgate-backups\sub2api\`：
-  ```sh
-  PULL_SRC=/ bash /f/workbench/<仓库>/deploy/sub2api/ops/pull-backups.sh fluxgate-backup-pull /f/fluxgate-backups/sub2api
-  ```
+- 工作站（这台 Windows）每天 13:00（本机时间）拉取一次，存到 `F:\fluxgate-backups\sub2api\`。实际的设置（2026-12-26）：
+  - 计划任务 `fluxgate-sub2api-pull` 运行 `wscript.exe //B //Nologo F:\fluxgate-backups\bin\pull-hidden.vbs`，它不开窗口地运行同一目录的 `pull.cmd`，后者设 `PULL_SRC=/` 并用 Git Bash 运行同一目录的 `pull-backups.sh`。到点时电脑关着，开机后补跑。
+  - `bin` 里的 `pull-backups.sh` 是本仓库 `ops/pull-backups.sh` 的副本：仓库里改了，要再复制一次。
+  - 手动运行一次：`schtasks /Run /TN fluxgate-sub2api-pull`，然后看 `F:\fluxgate-backups\sub2api\pull.log` 的最后一行，应是 `failed=0`，`newest=` 是最新一份备份。
+  - 服务器上的监控在 72 小时没有看到这个账号登录时告警（第 8 节）。它只看登录，不看文件是否拉全，所以每次演练前也看一眼 `pull.log`。
   - 只拉 MANIFEST 里列出、且名字符合固定格式的文件（不接受 `/` 和 `..`），每个文件（包括 `.counts`）都按 MANIFEST 核对 sha256（安全复核 S7）。读不到 MANIFEST 或文件列表、有被拒或校验失败的文件时，退出码非零。脚本只处理密文，不碰私钥，也从不删除本地文件。日志写在 `pull.log`。
   - 负面测试（不连网，替身服务器）：`bash ops/test/pull-backups-test.sh`，应显示 `pass=10 fail=0`。启用定时任务之前先跑一次。
-  - 用 Windows 计划任务每天运行一次（不弹窗）：
-    ```bat
-    schtasks /Create /TN fluxgate-sub2api-pull /SC DAILY /ST 13:00 /TR "\"C:\Program Files\Git\bin\bash.exe\" -lc 'PULL_SRC=/ bash /f/workbench/<仓库>/deploy/sub2api/ops/pull-backups.sh'"
-    ```
   - 工作站关机时，服务器照常保留本地副本，下次拉取会补齐。
   - `F:\fluxgate-backups\` 只给当前用户访问：
     ```bat
@@ -277,10 +274,41 @@ sudo bash ops/rollback.sh --image-only # 只换镜像（升级没有跑迁移时
 
 ## 8. 监控和告警
 
-- cron 每 5 分钟运行一次 `ops/monitor.sh`，状态变化时通过 `ops/alert.sh` 发 webhook。
-  - webhook 是 release bot 的 Orca webhook，URL 只写在 `.env` 的 `ALERT_WEBHOOK_URL` 里。
-  - 发送的 JSON 为 `{"host","check","state","time","text"}`，内容不含任何密钥。
-- `monitor.sh` 还检查 Redis（带密码 `PING`，失败告警 `redis=...`），以及 nginx 限流：error_log 是 crit 之后，limit_req 的拒绝不再写进 error.log，改为数访问日志里新增的 429 行，每次运行达到 `RATE_LIMIT_ALERT`（默认 100）就告警 `nginx-429>=...`。
+- cron 每 5 分钟运行一次 `ops/monitor.sh`。故障出现、变化、恢复时通过 `ops/alert.sh` 告警；故障持续时约每 6 小时重复一次；没发出去的，下一次运行重试。告警也写进 syslog（`journalctl -t fluxgate-sub2api`）。
+- 告警有两条路，至少要开一条：
+  - **站外检查**：`.env` 里设 `STATUS_FILE=/var/www/fluxgate/status.json`，监控每次运行都写 `{"state":"ok"|"problem","time":"<UTC>"}`，没有别的内容（这个文件是公开的）。最后一次发现故障后的 30 分钟内一直写 `problem`，这样很短的故障也会被看到。GitHub Actions 的 `uptime`（`.github/workflows/uptime.yml`）约每 10 分钟从外面看 `/health` 和 `/status.json`：打不开、状态是 `problem`、或时间超过 20 分钟，就运行失败，由 GitHub 发邮件。失败的步骤分两种：`Report that the site is down`（打不开，或状态读不到、不是最新的）和 `Report a problem on the server`（能打开，状态是 `problem`）。同一个故障 3 小时内只失败一次，中间的运行是绿色的，但有一步叫 `Outage already reported` 或 `Problem already reported`。已经报过 `problem` 之后站点又打不开，会马上再报。恢复时不发邮件。
+  - **webhook**：地址只写在 `.env` 的 `ALERT_WEBHOOK_URL` 里。发送的 JSON 为 `{"host","check","state","time","text"}`，不含任何密钥。
+  - 两个都空着时，`alert.sh` 返回失败。只开站外检查时，监控以外的告警（余额为负、升级失败）只进 syslog。
+- 站外检查第一次启用的顺序：装好 nginx 的 `fluxgate-static.conf` 并 reload → 设 `STATUS_FILE`，运行一次 `monitor.sh` → `curl -si https://fluxgate.tech/status.json` 应是 200、`Cache-Control: no-store` 和上面的 JSON → 才合并工作流 → 在 Actions 页手动运行一次 `uptime`，应该是绿色，步骤 `Site is healthy` 运行过。监控在前 30 分钟内发现过故障的话，先修好，等状态变回 `ok`。
+  - GitHub 把定时工作流的失败邮件发给最后改动它的 cron 行的人，这个人的 `Settings` → `Notifications` → `Actions` 要开着邮件。
+  - 公开仓库 60 天没有任何提交，GitHub 会停掉定时工作流：到 Actions 页重新启用。
+  - GitHub 的定时可能晚几分钟到几十分钟，它不是秒级的监控。
+
+### 收到告警先做什么
+
+先看那次运行里失败的是哪一步，再看 `Look at the site` 一步的输出，再到服务器上看是哪一项：`journalctl -t fluxgate-sub2api-monitor -n 20`（最后一行 `monitor:` 后面就是下面的文字，百分比、小时数、容器状态、HTTP 状态码等在它上面几行）。如果已经是 `monitor: ok`，故障在 30 分钟内出现过又恢复了：往前多看几次运行（`--since "1 hour ago"`）。整个站点打不开、SSH 也连不上，去云控制台看主机。
+
+| 文字 | 意思 | 先做什么 |
+| --- | --- | --- |
+| `fg-sub2api: not healthy`、`fg-sub2api-postgres: not healthy`、`fg-sub2api-redis: not healthy`、`redis: no answer` | 容器没在运行或不健康；Redis 不应答 | `sudo docker compose ps`，再看 `sudo docker compose logs --since 30m <服务>` |
+| `local-health: failed` | 应用在本机不应答 | 同上，看 `sub2api` |
+| `public-health: failed`，而 `local-health` 正常 | nginx、证书或域名有问题 | `sudo nginx -t`、`systemctl status nginx` |
+| `disk ...>=85%` | 磁盘快满 | `df -h`、`sudo du -xh --max-depth=2 /var \| sort -h \| tail`；不删备份 |
+| `no backup in ...`、`newest backup older than 26 h` | 夜间备份没有成功 | `journalctl -t fluxgate-sub2api-backup -n 50`，修好后 `sudo bash ops/backup.sh manual` |
+| `nginx-429>=...-per-run` | 一次运行间隔内限流拒绝太多（`RATE_LIMIT_ALERT`，默认 100） | 看访问日志里是哪些地址和路径 |
+| `messages-5xx>=...-per-run` | `/v1/messages` 有很多 5xx（`MESSAGES_5XX_ALERT` 默认 20 个，并且至少占 `MESSAGES_5XX_SHARE` 默认 20%） | 下面“没有 error.log 细节时怎么排查”；同时有 `upstream:` 的告警就先处理那个 |
+| `upstream: a group has no usable account` | 某个启用的分组里，账号全部停用、出错、关了调度或已过期 | 第 12 节 |
+| `upstream: an account is in status error` | 有账号被标为错误，多半是授权失效 | 第 12 节“账号” |
+| `upstream: every account of a group is limited or paused` | 某个分组的可用账号都在限流、过载或临时停用，而且 5 分钟后还不会恢复 | 第 12 节“上限” |
+| `upstream: the proxy of an account is missing, off or expired` | 使用中的账号没有代理，或它的代理已删、停用、过期 | 第 12 节“代理” |
+| `upstream: check failed` | 查询数据库失败，不知道上游状态 | 先看 postgres 容器；它正常就手动运行 `ops/upstream-state.sql`（命令见 `monitor.sh`） |
+| `certificate ends within 21 days` | 证书没有按时续期（正常在到期前约 30 天续） | `sudo certbot renew --dry-run`、`systemctl list-timers \| grep certbot`；续好后 `sudo systemctl reload nginx` |
+| `certificate: check failed` | 读不到站点的证书 | 同 `public-health` |
+| `no off-site copy fetched for 72 h` | 工作站 72 小时没有来拉备份 | 工作站开着吗；第 2 节“手动运行一次”，看 `pull.log` |
+| `off-site copy: check failed` | 读不到 sshd 的日志 | `journalctl -n 5`、`df -h` |
+
+不用的分组请在后台停用，否则没有可用账号时会一直告警。
+
 - 每天 01:05 UTC（北京时间 09:05）`ops/negative-balance.sh` 把余额为负的用户（只有用户 id、余额、并发数和状态，不含邮箱）发到 webhook；没有就不发。
 - 手动测试：`sudo bash ops/alert.sh manual TEST "test from fluxgate"`。
 - 查看日志：
@@ -393,3 +421,39 @@ nginx 的 error_log 是 crit（QA 7.5），按请求的错误不再写进 error.
 | `^~ /api/v1/desktop/` 的 503、`/api/v1/settings/public` 的旧桌面语义说明、GATE_DESKTOP | `fluxgate-sub2api.conf`、`deploy/sub2api-cutover/ROUTES.md` #18–#19、`scripts/cutover.sh` | 旧客户端的其他请求靠 503 停止；闸门和路由表的整理不影响上线 |
 | 桌面相关的旧文档和契约测试 | `docs/DESKTOP-LOGIN.md`、`tools/contract-check/desktop-contract*.mjs`、`tools/desktop-login-e2e/`、`.github/workflows/new-api.yml` 的 Desktop 测试 | 只针对旧系统 new-api，不进入新系统的部署；删改要动 CI，留到上线后 |
 | 官网上的客户端下载入口 | 官网（web）：`site/src/lib/links.ts`、`site/src/pages/home.tsx`、`site/src/pages/models.tsx`、`site/src/docs/zh.html`、`site/src/docs/en.html` | 旧入口已去掉。新入口只在 `/client/latest.json` 有效时显示（`site/src/lib/client.ts`） |
+
+## 12. 上游账号、上限和代理出问题时
+
+先分清是哪一种。开管理隧道（OWNER-GUIDE A），在 `账号管理` 看账号的状态，在 `IP管理` 对 `s-old-socks5` 点“测试连接”。**按这个顺序看：代理、账号、上限**，因为代理坏了，账号也会显示出错。
+
+| 看到的 | 是哪一种 |
+| --- | --- |
+| 代理测试失败，或代理停用、过期 | 代理 |
+| 代理正常，账号是错误状态，或提示需要重新授权 | 账号 |
+| 账号正常，但显示限流或临时不可调度，带恢复时间 | 上限 |
+
+**代理**
+
+1. 向代理的提供方确认它是否在运行、是否到期。
+2. 恢复了，或换了地址、端口、口令：业主本人在 `IP管理` 里改 `s-old-socks5` 这一条（名称不变，`到期回退` 仍选“不回退”），再点“测试连接”。这些值不进聊天、邮件或仓库。
+3. 测试通过后，在 `账号管理` 对账号点“恢复状态”，再点“测试连接”。
+4. **任何时候都不把账号改成直连**，也不点会让它直连的回退选项。没有可用的代理就保持停用，按下面“对用户”处理。
+
+**账号**
+
+1. 业主本人先用平常的方式登录上游网站，看账号是否正常、有没有通知邮件。
+2. 账号正常、只是授权失效：代理测试通过后，业主本人在 `账号管理` 对它点“重新授权”（确认选的还是 `s-old-socks5`），然后“测试连接”。之后运行 `sudo bash ops/check-models.sh`。
+3. 账号被停用或登不进去：不反复重试。按上游邮件里的办法申诉，由业主决定要不要换一个来源；按下面“对用户”处理。新账号的录入步骤是第 1 节第 9 到第 11 项。
+
+**上限**
+
+1. 看账号上显示的恢复时间。到点会自动恢复，不需要操作；没到上游真正的恢复时间就清除限流，只会马上再被拒绝。
+2. 一小时内能恢复：等。更久：按下面“对用户”处理。
+3. 经常碰到：看 `使用记录` 里谁用得多，由业主决定降低并发，或增加来源。
+
+**对用户**（预计超过一小时）
+
+1. 在后台 `公告` 发一条，只写事实和下次更新的时间，例如：“模型服务暂时不可用，我们正在处理，余额不受影响。下次更新：今天 18:00。”
+2. 恢复之前不再给用户充值。
+3. 恢复后：用 Claude Code 发一次请求（第 10 节第 4 步的方法），等监控输出 `monitor: ok`，再更新公告。
+4. 超过一天没有恢复，由业主决定是否退款；退款只由业主本人做，先记下用户 id、金额和时间，再改余额。

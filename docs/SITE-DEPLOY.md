@@ -78,7 +78,7 @@ location ^~ /site/ {
 
 ## 客户端下载
 
-首页和文档会请求同源的 `/client/latest.json`，内容有效时才显示 Windows 客户端的下载入口。这些文件不在公开站的构建产物里，由 `deploy/sub2api-cutover/nginx/fluxgate-static.conf` 的 `/client/` 规则提供，目录里除下面三种名字以外的文件都是 404：
+首页、文档和控制台（`/site/console-5/console.js`）会请求同源的 `/client/latest.json`，内容有效时才显示 Windows 客户端的下载入口。这些文件不在公开站的构建产物里，由 `deploy/sub2api-cutover/nginx/fluxgate-static.conf` 的 `/client/` 规则提供，目录里除下面三种名字以外的文件都是 404：
 
 | 路径 | 发布时 | 没发布时 |
 | --- | --- | --- |

@@ -272,6 +272,7 @@ button:disabled, select:disabled { opacity: 0.55; cursor: not-allowed; }
 .clientCard dl { flex: 1 1 340px; min-width: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 18px; margin: 0; font-size: 14px; }
 .clientCard dt { color: var(--muted); white-space: nowrap; }
 .clientCard dd { margin: 0; }
+.clientCard + .note { margin-bottom: 22px; }
 .installSteps { padding-left: 1.4em; }
 .installSteps li { margin: 8px 0; }
 .installPictures { display: flex; flex-wrap: wrap; gap: 24px; margin: 20px 0; }

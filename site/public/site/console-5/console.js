@@ -1,6 +1,7 @@
 // Joins the console (sub2api, not changed) to the public site: always dark, ways back to the site, how to top up,
 // first steps for a new customer, and the share of the input that came from the cache. nginx adds this file to the
-// console's pages. It sends nothing: the figures are read from answers the console has just asked for itself.
+// console's pages. It sends nothing: the figures are read from answers the console has just asked for itself, and the
+// one file it reads says which Windows client is published.
 (() => {
   const CONTACT = 'wyh17808353591'
   const PUBLIC = location.hostname === 'fluxgate.tech'
@@ -21,6 +22,34 @@
     ['/models.html', '模型与价格', 'Models and prices', 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z'],
     ['/docs.html', '接入文档', 'Docs', 'M5 3h11l3 3v15H5zM9 9h6M9 13h6M9 17h4'],
   ]
+  // The home page is in Chinese only; the docs have the same section in English.
+  const clientLink = () => [zh() ? '/#client' : '/docs.html#en-client', '下载客户端', 'Get the client', 'M12 3v11M7 10l5 5 5-5M4 20h16']
+
+  // ---- The Windows client is named only while one is published. The rules are those of site/src/lib/client.ts.
+  function isRelease(manifest) {
+    const { version, file, sha256, size, date } = manifest ?? {}
+    if (![version, file, sha256, date].every((value) => typeof value === 'string')) return false
+    const day = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(date) ? new Date(`${date}T00:00:00Z`) : new Date(NaN)
+    return /^[0-9]{1,4}(\.[0-9]{1,4}){2}$/.test(version) && /^Fluxgate-Setup-([0-9.]+)-x64\.exe$/.exec(file)?.[1] === version &&
+      /^[0-9a-f]{64}$/.test(sha256) && Number.isSafeInteger(size) && size > 0 && size <= 4 * 1024 ** 3 &&
+      !Number.isNaN(day.getTime()) && day.toISOString().startsWith(date)
+  }
+  /** `undefined` until the answer is there. */
+  let client
+  let asked = false
+  async function askForClient() {
+    if (asked) return
+    asked = true
+    let found = false
+    try {
+      const answer = await fetch('/client/latest.json', { cache: 'no-store', credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(5000) })
+      const type = answer.headers.get('content-type')?.split(';')[0].trim().toLowerCase()
+      const text = answer.ok && type === 'application/json' ? await answer.text() : ''
+      found = text !== '' && text.length <= 4096 && isRelease(JSON.parse(text))
+    } catch { /* no client is offered */ }
+    client = found
+    join()
+  }
 
   // ---- Cache hit rate, by the formula of the console's own chart: cache reads / all input.
   let figures = null
@@ -92,21 +121,31 @@
     const say = (chinese, english) => (language === 'zh' ? chinese : english)
     const topUp = make('button', { type: 'button', textContent: say('联系充值', 'Top up') })
     topUp.onclick = openContact
-    const steps = [
-      [balance > 0, say('充值余额', 'Add balance'), say('加开发者微信，告诉对方登录邮箱和要充多少。', 'Add the developer on WeChat; give your sign-in email and the amount.'), topUp],
+    const pay = [balance > 0, say('充值余额', 'Add balance'), say('加开发者微信，告诉对方登录邮箱和要充多少。', 'Add the developer on WeChat; give your sign-in email and the amount.'), topUp]
+    const docs = () => make('a', { href: say('/docs.html#claude', '/docs.html#en-claude'), textContent: say('看接入文档', 'Read the docs') })
+    const steps = client ? [
+      pay,
+      [false, say('下载 Windows 客户端', 'Get the Windows client'), say('要装在 Windows 10 或 11 的电脑上。不用自己创建密钥。', 'It runs on a computer with Windows 10 or 11. You need no key of your own.'), make('a', { href: clientLink()[0], textContent: say('去下载', 'Download') })],
+      [false, say('登录并开始对话', 'Sign in and chat'), say('打开客户端，点「Log in」，在浏览器中登录，然后发出第一条消息。', 'Open the client, click "Log in", sign in with the browser and send your first message.')],
+    ] : [
+      pay,
       [figures.keys > 0, say('创建 API 密钥', 'Create an API key'), say('点「创建密钥」，分组选 Claude 模型所在的分组。', 'Create a key in the group that has the Claude models.'), make('a', { href: '/keys', textContent: say('去创建', 'Create') })],
-      [false, say('接入 Claude Code', 'Connect Claude Code'), say('按文档把密钥填进 Claude Code，发出第一条消息。', 'Put the key into Claude Code as the docs show and send a message.'), make('a', { href: '/docs.html#claude', textContent: say('看接入文档', 'Read the docs') })],
+      [false, say('接入 Claude Code', 'Connect Claude Code'), say('按文档把密钥填进 Claude Code，发出第一条消息。', 'Put the key into Claude Code as the docs show and send a message.'), docs()],
     ]
+    // Nothing here tells whether the client is installed (a key may be made by hand), so its steps are never ticked.
     const next = steps.findIndex(([done]) => !done)
     return make('section', { className: 'fg-guide' },
       make('h2', { textContent: say('三步开始使用', 'Three steps to start') }),
       make('ol', {}, ...steps.map(([done, title, text, action], i) => {
         const item = make('li', { className: done ? 'done' : i === next ? 'next' : '' },
           make('b', { textContent: done ? '✓' : String(i + 1) }),
-          make('div', {}, make('h3', { textContent: title + (done ? say('（已完成）', ' (done)') : '') }), make('p', { textContent: text }), ...(done ? [] : [action])))
+          make('div', {}, make('h3', { textContent: title + (done ? say('（已完成）', ' (done)') : '') }), make('p', { textContent: text }), ...(done || !action ? [] : [action])))
         if (i === next) item.setAttribute('aria-current', 'step')
         return item
-      })))
+      })),
+      ...(client ? [make('p', { className: 'fg-other' }, say('我用终端里的 Claude Code，或者用 Mac / Linux：', 'I use Claude Code in a terminal, or a Mac or Linux: '),
+        ...(figures.keys > 0 ? [] : [make('a', { href: '/keys', textContent: say('创建 API 密钥', 'create an API key') }), say('，再', ', then ')]),
+        Object.assign(docs(), { textContent: say('看接入文档', 'read the docs') }))] : []))
   }
 
   function openContact() {
@@ -142,11 +181,12 @@
     const sidebar = document.querySelector('aside.sidebar')
     if (sidebar) {
       const collapsed = !!sidebar.querySelector('.sidebar-header-collapsed')
-      const state = language + collapsed
+      askForClient()
+      const state = language + collapsed + !!client
       let site = sidebar.querySelector('.fg-site')
       if (site?.dataset.state !== state) {
         site?.remove()
-        site = make('div', { className: 'fg-site' }, ...LINKS.map(([href, chinese, english, path]) => {
+        site = make('div', { className: 'fg-site' }, ...(client ? [...LINKS, clientLink()] : LINKS).map(([href, chinese, english, path]) => {
           const label = language === 'zh' ? chinese : english
           const link = make('a', { href, className: `sidebar-link${collapsed ? ' sidebar-link-collapsed' : ''}`, title: collapsed ? label : '' }, icon(path))
           if (collapsed) link.setAttribute('aria-label', label)
@@ -169,7 +209,7 @@
       main.prepend(cacheCard(language))
     }
     const first = document.querySelector('.fg-guide')
-    const steps = main && location.pathname === '/dashboard' && figures?.requests === 0 && balance !== null ? `${language}${balance > 0}${figures.keys > 0}` : ''
+    const steps = main && location.pathname === '/dashboard' && figures?.requests === 0 && balance !== null && client !== undefined ? `${language}${balance > 0}${figures.keys > 0}${client}` : ''
     if (first && first.dataset.state !== steps) first.remove()
     if (steps && !first?.isConnected) {
       const added = guide(language)

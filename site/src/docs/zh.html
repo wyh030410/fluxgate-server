@@ -1,7 +1,7 @@
 <h2 id="start">快速入门</h2>
 <p>Fluxgate 目前<b>只支持 Claude Code</b>。原因见<a href="#why">为什么只支持 Claude Code</a>。</p>
 <ol>
-  <li><b>注册账号。</b>用邮箱或 Google 账号<a href="/register">注册</a>，已有账号就直接<a href="/login">登录</a>。</li>
+  <li><b>注册账号。</b>推荐用邮箱<a href="/register">注册</a>，Google 登录需要能访问 Google 的网络。已有账号就直接<a href="/login">登录</a>。</li>
   <li><b>充值。</b>登录后进入控制台，点右上角的「充值」，按提示加开发者微信。在本站其他页面，先点右上角的账号，再选「充值」。余额是 0 时不能对话。</li>
   <li><b>开始使用。</b>{{clientStart}}在终端里用 Claude Code：先在 <a href="/keys">API 密钥</a>页创建一把密钥，再按 <a href="#claude">Claude Code 与 CC Switch</a> 填好地址和密钥。</li>
 </ol>
@@ -64,7 +64,7 @@
 </ul>
 
 <h2 id="claude">Claude Code 与 CC Switch</h2>
-<p>这一节讲在终端里使用 Claude Code。请使用你自己的 Fluxgate API 密钥。CC Switch 不是必需的，它只是在多个供应商之间切换时更方便。</p>
+<p>这一节讲在终端里使用 Claude Code。请使用你自己的 Fluxgate API 密钥。CC Switch 不是必需的，它只是在多个供应商之间切换时更方便。下面三步按 Windows 写，Mac 和 Linux 看<a href="#claude-mac">这一段</a>。</p>
 <h3>第一步：安装 Claude Code</h3>
 <p>已经装过的跳过这一步。终端是用打字来下命令的窗口，Windows 自带的叫 PowerShell。按键盘上的 Windows 键，输入 <code>PowerShell</code>，按回车就能打开，行首会显示 <code>PS C:\</code>。把下面这行官方安装命令粘贴进去（在窗口里点右键就是粘贴），按回车。下载时没有进度显示，等它结束就好：</p>
 <div class="code"><b>PowerShell</b><pre>irm https://claude.ai/install.ps1 | iex</pre></div>
@@ -87,7 +87,7 @@ $env:ANTHROPIC_DEFAULT_OPUS_MODEL = "claude-opus-5-6"
 $env:ANTHROPIC_DEFAULT_FABLE_MODEL = "claude-fable-5-2"
 
 claude</pre></div>
-<p><b>第二种：一直有效。</b>在 PowerShell 里运行下面两行，记事本会打开设置文件 <code>settings.json</code>。如果问要不要新建，点「是」：</p>
+<p id="claude-settings"><b>第二种：一直有效。</b>在 PowerShell 里运行下面两行，记事本会打开设置文件 <code>settings.json</code>。如果问要不要新建，点「是」：</p>
 <div class="code"><b>PowerShell</b><pre>New-Item -ItemType Directory -Force "$env:USERPROFILE\.claude" | Out-Null
 notepad "$env:USERPROFILE\.claude\settings.json"</pre></div>
 <p>文件是空的，就把下面整段粘贴进去，换好密钥后保存。已有内容就只加 <code>env</code> 这一段，用英文逗号和其他内容隔开，不要整个覆盖：</p>
@@ -106,6 +106,19 @@ notepad "$env:USERPROFILE\.claude\settings.json"</pre></div>
 <h3>第三步：确认能用</h3>
 <p>运行 <code>claude</code>。第一次启动会先让你做几项初始设置，并询问是否信任当前文件夹，按提示选择就好。然后发一句「你好」，收到回复就接好了。如果它要求你登录，说明没有读到密钥：不要登录，退出后回到第二步检查。</p>
 <p>输入 <code>/status</code> 可以看到正在用的地址，应该是 <code>https://fluxgate.tech</code>。</p>
+<h3 id="claude-mac">Mac 和 Linux</h3>
+<p>打开「终端」，运行官方安装命令：</p>
+<div class="code"><b>终端</b><pre>curl -fsSL https://claude.ai/install.sh | bash</pre></div>
+<p>如果这个地址打不开，就先到 <a href="https://nodejs.org">nodejs.org</a> 安装 Node.js（18 或更高版本），再新开一个终端窗口，运行：</p>
+<div class="code"><b>终端</b><pre>npm install -g @anthropic-ai/claude-code@latest</pre></div>
+<p>npm 12 或更高版本还要多一步，见<a href="https://code.claude.com/docs/en/setup">官方安装说明</a>（英文）。如果 npm 提示没有权限（<code>EACCES</code>），先运行下面这行，再重新运行上面的安装命令：</p>
+<div class="code"><b>终端</b><pre>npm config set prefix ~/.local</pre></div>
+<p>装完新开一个终端窗口，运行 <code>claude --version</code>，能看到版本号就装好了。如果提示找不到 <code>claude</code>，运行下面这行，再新开一个窗口试。Linux 通常要把 <code>~/.zshrc</code> 换成 <code>~/.bashrc</code>：</p>
+<div class="code"><b>终端</b><pre>echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc</pre></div>
+<p>然后用下面两行打开设置文件 <code>~/.claude/settings.json</code>，把<a href="#claude-settings">第二种写法</a>里的那段 <code>settings.json</code> 粘贴进去，换好密钥。按 Ctrl+O 再按回车保存，按 Ctrl+X 退出：</p>
+<div class="code"><b>终端</b><pre>mkdir -p ~/.claude
+nano ~/.claude/settings.json</pre></div>
+<p>最后新开一个终端窗口，运行 <code>claude</code>，和第三步一样确认能用。</p>
 <h3>用 CC Switch</h3>
 <p>用 CC Switch 就不用做第二步。先装好 CC Switch，再打开 <a href="/keys">API 密钥</a>页，在你的密钥那一行点「导入到 CCS」，地址和密钥会自动填好。在 CC Switch 里确认并启用它，再新开一个终端运行 <code>claude</code>。</p>
 <p>也可以在 CC Switch 里为 Claude Code 手动添加一个自定义供应商：请求地址（Base URL）填 <code>https://fluxgate.tech</code>，再填你自己的 API 密钥。</p>

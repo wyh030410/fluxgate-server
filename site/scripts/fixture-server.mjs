@@ -40,9 +40,16 @@ export function launchPlaza(rate) {
   return plaza
 }
 
+/** The parts of the console that public/site/console-5 looks for: nothing of sub2api's own look. */
+const CONSOLE = `<!doctype html><html lang="zh" class="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Console</title><link rel="icon" href="/brand/favicon.ico">
+<link rel="stylesheet" href="/fixture-console.css"><link rel="stylesheet" href="/site/console-5/colors.css"><link rel="stylesheet" href="/site/console-5/style.css"><script src="/site/console-5/console.js"></script><script defer src="/fixture-console.js"></script></head>
+<body><aside class="sidebar"><div class="sidebar-header">Fluxgate</div><nav class="sidebar-nav"></nav></aside><div><header class="glass"></header><main></main></div></body></html>`
+const CONSOLE_STYLE = '*{box-sizing:border-box}body,h1,h2,h3,p{margin:0}body{display:flex;font-family:system-ui}.sidebar{width:230px;min-height:100vh}.sidebar-link{display:flex;gap:12px;align-items:center;padding:8px;text-decoration:none}main{padding:24px}body>div{flex:1;min-width:0}@media(max-width:600px){body{display:block}.sidebar{width:auto;min-height:0}}'
+const CONSOLE_SCRIPT = `for (const url of ['/fixture/auth/me', '/fixture/usage/dashboard/stats']) { const request = new XMLHttpRequest(); request.open('GET', url); request.send() }`
+
 /** `state` can be changed between page loads; `requests` lists the calls made with a login token or a key. */
 export async function startServer() {
-  const state = { plazaStatus: 200, plaza: fixture('model-plaza.json'), keys, failure: null, client: null }
+  const state = { plazaStatus: 200, plaza: fixture('model-plaza.json'), keys, failure: null, client: null, console: { balance: 0, keys: 0 } }
   const requests = []
   /** Requests that followed the redirect to another origin. */
   const redirected = []
@@ -69,6 +76,17 @@ export async function startServer() {
       response.writeHead(200, { 'content-type': 'application/json', 'access-control-allow-origin': '*' })
       return response.end(JSON.stringify(CLIENT))
     }
+
+    if (pathname === '/fixture-console.css') {
+      response.writeHead(200, { 'content-type': TYPES['.css'] })
+      return response.end(CONSOLE_STYLE)
+    }
+    if (pathname === '/dashboard' || pathname === '/fixture-console.js') {
+      response.writeHead(200, { 'content-type': pathname === '/dashboard' ? TYPES['.html'] : TYPES['.js'] })
+      return response.end(pathname === '/dashboard' ? CONSOLE : CONSOLE_SCRIPT)
+    }
+    if (pathname === '/fixture/auth/me') return json(200, { code: 0, data: { balance: state.console.balance } })
+    if (pathname === '/fixture/usage/dashboard/stats') return json(200, { code: 0, data: { total_requests: 0, total_api_keys: state.console.keys } })
 
     if (pathname === '/api/v1/settings/public') return json(200, fixture('settings-public.json'))
     if (pathname === '/api/v1/model-plaza') {

@@ -129,8 +129,11 @@ function linkedId(): string {
   }
 }
 
+/** The client's own section, which is no article. */
+const CLIENT_ID = { zh: 'client', en: 'en-client' }
+
 const languageOf = (id: string): Language | null => {
-  return (['zh', 'en'] as const).find((language) => headings[language].some((section) => section.ids.includes(id))) ?? null
+  return (['zh', 'en'] as const).find((language) => id === CLIENT_ID[language] || headings[language].some((section) => section.ids.includes(id))) ?? null
 }
 
 function initialLanguage(): Language {
@@ -152,7 +155,7 @@ function Docs() {
   const published = useClientRelease()
   const articles = useMemo(() => buildArticles(share, published !== null), [share, published])
   const release = published && clientTitle(language).toLowerCase().includes(query) ? published : null
-  const releaseId = language === 'en' ? 'en-client' : 'client'
+  const releaseId = CLIENT_ID[language]
   const sections = useMemo(
     () => articles[language].filter((section) => section.text.includes(query)),
     [articles, language, query],
