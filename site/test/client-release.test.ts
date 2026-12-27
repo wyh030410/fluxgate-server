@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { formatBytes, formatMiB, loadRelease, parseRelease } from '../src/lib/client.ts'
+import { formatBytes, formatMiB, isHandheld, loadRelease, parseRelease } from '../src/lib/client.ts'
 import { BAD_CLIENTS, CLIENT } from './client-fixtures.ts'
 
 const ORIGIN = 'https://fluxgate.tech'
@@ -78,6 +78,23 @@ test('the body limit is 4096 bytes, and reading stops there', async () => {
   answer(new ReadableStream({ pull: (controller) => void (sent++, controller.enqueue(new Uint8Array(1024).fill(32))) }))
   assert.equal(await loadRelease(), null)
   assert.ok(sent < 10, `${sent} KiB were read`)
+})
+
+test('phones and tablets get no installer, computers do', () => {
+  const chrome = 'AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0'
+  for (const [agent, touchPoints] of [
+    ['Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 Version/18.5 Mobile/15E148 Safari/604.1', 5],
+    ['Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/18.5 Safari/605.1.15', 5],
+    [`Mozilla/5.0 (Linux; Android 15) ${chrome} Mobile Safari/537.36 MicroMessenger/8.0`, 5],
+    [`Mozilla/5.0 (Linux; Android 15) ${chrome} Safari/537.36`, 10],
+    [`Mozilla/5.0 (Phone; OpenHarmony 5.0) ${chrome} ArkWeb/4.1 Mobile`, 5],
+  ] as const) assert.ok(isHandheld(agent, touchPoints), agent)
+  for (const [agent, touchPoints] of [
+    [`Mozilla/5.0 (Windows NT 10.0; Win64; x64) ${chrome} Safari/537.36`, 10],
+    [`Mozilla/5.0 (Windows NT 10.0; WOW64) ${chrome} Safari/537.36 MicroMessenger/7.0 WindowsWechat`, 0],
+    [`Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) ${chrome} Safari/537.36`, 0],
+    [`Mozilla/5.0 (X11; Linux x86_64) ${chrome} Safari/537.36`, 0],
+  ] as const) assert.ok(!isHandheld(agent, touchPoints), agent)
 })
 
 test('the size is shown in bytes and MiB', () => {

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ClientButton, ClientClause, ClientDownload, ClientLine, MockTitle, useClientRelease } from '../components/ClientDownload.tsx'
+import { CLIENT_AT_HOME, ClientButton, ClientDownload, ClientLine, ClientNext, ClientSteps, MockTitle, TerminalWay, useClientRelease } from '../components/ClientDownload.tsx'
 import { Copy } from '../components/Copy.tsx'
 import { Benchmarks } from '../components/Benchmarks.tsx'
 import { Featured } from '../components/Featured.tsx'
@@ -15,9 +15,10 @@ import { useLinkedSection, useReveal } from '../motion.ts'
 import { mount } from '../mount.tsx'
 import { useSite } from '../session.tsx'
 
-const PET_LINES = ['嗨，我是 Fluxgate 的桌宠！', '注册、充值、建一把密钥，就能用了。', '把我拎起来试试？', '想看价格，去模型广场逛逛。']
+const petLines = (start: string) => ['嗨，我是 Fluxgate 的桌宠！', start, '把我拎起来试试？', '想看价格，去模型广场逛逛。']
 
 function Hero() {
+  const release = useClientRelease()
   const { session, settings, plaza } = useSite()
   const discount = discountLabel(plazaDiscount(plaza))
   useDiscountDescription(discount)
@@ -28,7 +29,7 @@ function Hero() {
         <Headline />
         <p className="lede">
           <strong>0 注入、0 掺水，纯血 Claude，无需 VPN。</strong>
-          注册、充值后创建一把 API 密钥，填进 Claude Code 就能用<ClientClause />。目前只支持 Claude Code，<a href="/docs.html#why">了解原因</a>。
+          {release ? CLIENT_AT_HOME.start : '注册、充值后创建一把 API 密钥，填进 Claude Code 就能用'}。目前只支持 Claude Code，<a href="/docs.html#why">了解原因</a>。
         </p>
         {discount && (
           <p className="heroDiscount">
@@ -49,9 +50,13 @@ function Hero() {
         </div>
         <ClientLine />
         {session ? (
-          <p className="prelaunch">
-            已登录。<a href={consolePaths.keys}>创建 API 密钥</a>
-          </p>
+          release ? (
+            <ClientNext />
+          ) : (
+            <p className="prelaunch">
+              已登录。<a href={consolePaths.keys}>创建 API 密钥</a>
+            </p>
+          )
         ) : (
           session === null &&
           !closed && (
@@ -119,6 +124,7 @@ function Hero() {
 }
 
 function Steps() {
+  const release = useClientRelease()
   return (
     <section className="section" id="steps">
       <h2>四步上手</h2>
@@ -127,7 +133,7 @@ function Steps() {
           <Icon name="envelope" />
           <h3>注册账号</h3>
           <p>
-            用邮箱或 Google 账号<a href={consolePaths.register}>注册</a>，已有账号就直接<a href={consolePaths.login}>登录</a>。
+            推荐用邮箱<a href={consolePaths.register}>注册</a>，Google 登录需要能访问 Google 的网络。已有账号就直接<a href={consolePaths.login}>登录</a>。
           </p>
         </li>
         <li>
@@ -138,21 +144,28 @@ function Steps() {
             <TopUp label="查看微信号" />
           </p>
         </li>
-        <li>
-          <Icon name="key" />
-          <h3>创建 API 密钥</h3>
-          <p>
-            在控制台的 <a href={consolePaths.keys}>API 密钥</a>页新建一把密钥，分组选 Claude 模型所在的分组。
-          </p>
-        </li>
-        <li>
-          <Icon name="terminal" />
-          <h3>开始使用</h3>
-          <p>
-            按<a href="/docs.html#claude">文档</a>把密钥填进 Claude Code，运行 <code>claude</code> 就能开始对话。
-          </p>
-        </li>
+        {release ? (
+          <ClientSteps />
+        ) : (
+          <>
+            <li>
+              <Icon name="key" />
+              <h3>创建 API 密钥</h3>
+              <p>
+                在控制台的 <a href={consolePaths.keys}>API 密钥</a>页新建一把密钥，分组选 Claude 模型所在的分组。
+              </p>
+            </li>
+            <li>
+              <Icon name="terminal" />
+              <h3>开始使用</h3>
+              <p>
+                按<a href="/docs.html#claude">文档</a>把密钥填进 Claude Code，运行 <code>claude</code> 就能开始对话。
+              </p>
+            </li>
+          </>
+        )}
       </ol>
+      {release && <TerminalWay />}
     </section>
   )
 }
@@ -350,6 +363,7 @@ function Faq() {
 }
 
 function Home() {
+  const release = useClientRelease()
   useLinkedSection()
   useReveal('.section > h2, .steps > li, .cards > *, .featured > *, .benchMain, .benchTasks > *, .split > div, .numbered > li, .faq details')
   return (
@@ -363,7 +377,7 @@ function Home() {
       <Claude />
       <Developers />
       <Faq />
-      <Pet lines={PET_LINES} />
+      <Pet lines={petLines(release ? CLIENT_AT_HOME.pet : '注册、充值、建一把密钥，就能用了。')} />
     </main>
   )
 }

@@ -1,0 +1,49 @@
+name: uptime
+
+# Watches https://fluxgate.tech from outside the server: /health, and the state the server's own monitor
+# writes to /status.json (deploy/sub2api/ops/monitor.sh). A failed run is the alert: GitHub mails it.
+# A lasting fault fails one run in 3 hours; the runs between end green with the step "Outage already
+# reported" or "Problem already reported". An outage is reported even after a lesser problem. What to do: deploy/sub2api/RUNBOOK.md section 8.
+on:
+  schedule:
+    - cron: '3-59/10 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: uptime-${{ github.ref }}
+
+jobs:
+  uptime:
+    name: site and server state
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Look at the site
+        id: look
+        env:
+          SITE: https://fluxgate.tech
+          GH_TOKEN: ${{ github.token }}
+        run: node tools/uptime/uptime.mjs
+      # Exactly one of these runs. tools/uptime/uptime.mjs finds the result of earlier runs by these names.
+      - name: Site is healthy
+        if: steps.look.outputs.result == 'healthy'
+        run: echo "healthy"
+      - name: Outage already reported
+        if: steps.look.outputs.result == 'down-again'
+        run: echo "::warning::the site is still down; it was reported less than 3 hours ago"
+      - name: Problem already reported
+        if: steps.look.outputs.result == 'problem-again'
+        run: echo "::warning::the server still reports a problem; it was reported less than 3 hours ago"
+      - name: Report that the site is down
+        if: steps.look.outputs.result == 'down'
+        run: echo "::error::the site does not answer or gives no current state, see the step Look at the site"; exit 1
+      - name: Report a problem on the server
+        if: steps.look.outputs.result == 'problem'
+        run: echo "::error::the site answers, but the server reports a problem"; exit 1

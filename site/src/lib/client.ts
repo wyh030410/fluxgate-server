@@ -70,6 +70,9 @@ export async function loadRelease(): Promise<ClientRelease | null> {
   }
 }
 
+/** Phones and tablets cannot run the installer. An iPad calls itself a Mac, but no Mac has a touch screen. */
+export const isHandheld = (agent: string, touchPoints: number) => /Mobi|Android|OpenHarmony/i.test(agent) || (/Macintosh/.test(agent) && touchPoints > 1)
+
 const count = new Intl.NumberFormat('en-US')
 export const formatBytes = (size: number) => count.format(size)
 export const formatMiB = (size: number) => `${(size / 1024 ** 2).toFixed(2)} MiB`

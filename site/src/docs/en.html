@@ -1,7 +1,7 @@
 <h2 id="en-start">Get started</h2>
 <p>Fluxgate currently works with <b>Claude Code only</b>. See <a href="#en-why">why</a>.</p>
 <ol>
-  <li><b>Create an account.</b> <a href="/register">Register</a> with your email address or a Google account, or <a href="/login">sign in</a> if you have one.</li>
+  <li><b>Create an account.</b> <a href="/register">Register</a>, best with your email address: Google sign-in needs a network that can reach Google. If you have an account, <a href="/login">sign in</a>.</li>
   <li><b>Add balance.</b> After you sign in you are in the console. Click 充值 (top up) at the top right and contact the developer on WeChat. On the other pages of this site, click your account at the top right first. With a balance of 0 you cannot chat.</li>
   <li><b>Start.</b> {{clientStart}}In a terminal with Claude Code: create a key on the <a href="/keys">API keys</a> page, then follow <a href="#en-claude">Claude Code and CC Switch</a>.</li>
 </ol>
@@ -64,7 +64,7 @@
 </ul>
 
 <h2 id="en-claude">Claude Code and CC Switch</h2>
-<p>This section is about Claude Code in a terminal. Use your own Fluxgate API key. CC Switch is optional; it only makes switching between providers easier.</p>
+<p>This section is about Claude Code in a terminal. Use your own Fluxgate API key. CC Switch is optional; it only makes switching between providers easier. The three steps are written for Windows; for a Mac or Linux see <a href="#en-claude-mac">below</a>.</p>
 <h3>Step 1: install Claude Code</h3>
 <p>Skip this if you have it. A terminal is a window in which you type commands; the one in Windows is called PowerShell. Press the Windows key, type <code>PowerShell</code> and press Enter; the line starts with <code>PS C:\</code>. Paste the official install command below (a right-click pastes) and press Enter. It shows no progress, so wait until it finishes:</p>
 <div class="code"><b>PowerShell</b><pre>irm https://claude.ai/install.ps1 | iex</pre></div>
@@ -87,7 +87,7 @@ $env:ANTHROPIC_DEFAULT_OPUS_MODEL = "claude-opus-5-6"
 $env:ANTHROPIC_DEFAULT_FABLE_MODEL = "claude-fable-5-2"
 
 claude</pre></div>
-<p><b>Second way: permanent.</b> Run these two lines in PowerShell. Notepad opens the settings file, <code>settings.json</code>. If it asks whether to create the file, choose Yes:</p>
+<p id="en-claude-settings"><b>Second way: permanent.</b> Run these two lines in PowerShell. Notepad opens the settings file, <code>settings.json</code>. If it asks whether to create the file, choose Yes:</p>
 <div class="code"><b>PowerShell</b><pre>New-Item -ItemType Directory -Force "$env:USERPROFILE\.claude" | Out-Null
 notepad "$env:USERPROFILE\.claude\settings.json"</pre></div>
 <p>If the file is empty, paste everything below, replace the key and save. If it has content, add only the <code>env</code> part, with a comma between it and the rest, and keep the rest:</p>
@@ -106,6 +106,19 @@ notepad "$env:USERPROFILE\.claude\settings.json"</pre></div>
 <h3>Step 3: check that it works</h3>
 <p>Run <code>claude</code>. The first start asks for a few initial settings and whether you trust the current folder; follow the prompts. Then say hello. A reply means it works. If it asks you to log in, it has not found your key: do not log in, close it and check step 2.</p>
 <p><code>/status</code> shows the address in use, which should be <code>https://fluxgate.tech</code>.</p>
+<h3 id="en-claude-mac">Mac and Linux</h3>
+<p>Open the terminal and run the official install command:</p>
+<div class="code"><b>Terminal</b><pre>curl -fsSL https://claude.ai/install.sh | bash</pre></div>
+<p>If that address does not open, install Node.js (18 or later) from <a href="https://nodejs.org">nodejs.org</a>, open a new terminal window and run:</p>
+<div class="code"><b>Terminal</b><pre>npm install -g @anthropic-ai/claude-code@latest</pre></div>
+<p>npm 12 and later need one more step; see the <a href="https://code.claude.com/docs/en/setup">official setup guide</a>. If npm says that permission is denied (<code>EACCES</code>), run this line, then the install command above again:</p>
+<div class="code"><b>Terminal</b><pre>npm config set prefix ~/.local</pre></div>
+<p>Open a new terminal window and run <code>claude --version</code>. If you see a version, it is installed. If <code>claude</code> is not found, run this line, then try again in another new window. On Linux, usually write <code>~/.bashrc</code> instead of <code>~/.zshrc</code>:</p>
+<div class="code"><b>Terminal</b><pre>echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc</pre></div>
+<p>Then open the settings file <code>~/.claude/settings.json</code> with the two lines below, paste the <code>settings.json</code> from the <a href="#en-claude-settings">second way</a> and put in your key. Press Ctrl+O and Enter to save, and Ctrl+X to leave:</p>
+<div class="code"><b>Terminal</b><pre>mkdir -p ~/.claude
+nano ~/.claude/settings.json</pre></div>
+<p>Finally open a new terminal window, run <code>claude</code> and check it as in step 3.</p>
 <h3>With CC Switch</h3>
 <p>With CC Switch you can skip step 2. Install CC Switch, open the <a href="/keys">API keys</a> page and click "Import to CCS" in the row of your key. It fills in the address and the key. Confirm and enable it in CC Switch, then run <code>claude</code> in a new terminal.</p>
 <p>You can also add a custom provider for Claude Code by hand, with <code>https://fluxgate.tech</code> as the address (base URL) and your own API key.</p>
