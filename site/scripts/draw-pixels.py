@@ -3,7 +3,7 @@
 Everything is shown at the pet's scale, two screen pixels each, and its colours come from the pet.
 card-scene, card-petals: the provider card. town, train, cloud-*: the foot of the home page's first screen.
 dusk: the footer. scene-*: the cards of the newest models. icons: one row of 24 x 24 pictures, in the order of ICONS in src/components/icons.ts.
-The console's sidebar has a row of its own in public/site/console-5.
+The console's sidebar has a row of its own in public/site/console-6.
 """
 import math
 import random
@@ -645,4 +645,4 @@ def computer():
 
 
 CONSOLE = [house, crown, book, gauge, key, receipt, gift, card, wrench, computer]
-row(CONSOLE).save(Path(__file__).parent.parent / "public/site/console-5/icons.png", optimize=True)
+row(CONSOLE).save(Path(__file__).parent.parent / "public/site/console-6/icons.png", optimize=True)

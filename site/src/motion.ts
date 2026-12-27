@@ -1,10 +1,19 @@
 import { useEffect, useLayoutEffect } from 'react'
 
-/** Goes to the section named in the address once it is on the page: the browser looks before React renders it. */
+/** Goes to the section named in the address once it is on the page: the browser looks before React renders it. What the section keeps folded is opened. */
 export function useLinkedSection(id?: string) {
   useEffect(() => {
-    const linked = location.hash.slice(1)
-    if (linked && (!id || id === linked)) document.getElementById(linked)?.scrollIntoView()
+    const show = (behavior: ScrollBehavior) => {
+      const linked = location.hash.slice(1)
+      const section = linked && (!id || id === linked) ? document.getElementById(linked) : null
+      section?.querySelectorAll<HTMLDetailsElement>('.fold').forEach((fold) => (fold.open = true))
+      section?.scrollIntoView({ behavior })
+    }
+    // At once: a slow scroll would end too early, because more content is still to come above.
+    show('instant')
+    const follow = () => show('auto')
+    window.addEventListener('hashchange', follow)
+    return () => window.removeEventListener('hashchange', follow)
   }, [id])
 }
 

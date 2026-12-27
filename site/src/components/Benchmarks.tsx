@@ -27,7 +27,18 @@ function Bars({ caption, scores, unit = '' }: { caption: string; scores: readonl
   )
 }
 
-export function Benchmarks() {
+/** `folded` puts the four tasks into a closed element. */
+export function Benchmarks({ folded = false }: { folded?: boolean }) {
+  const tasks = (
+    <div className="benchTasks">
+      {TASKS.map(({ name, test, scores }) => (
+        <article key={test}>
+          <h3>{name}</h3>
+          <Bars caption={test} scores={scores} unit="%" />
+        </article>
+      ))}
+    </div>
+  )
   return (
     <>
       <div className="benchMain">
@@ -39,14 +50,14 @@ export function Benchmarks() {
         </div>
         <Bars caption="Artificial Analysis Intelligence Index v5.1" scores={INTELLIGENCE} />
       </div>
-      <div className="benchTasks">
-        {TASKS.map(({ name, test, scores }) => (
-          <article key={test}>
-            <h3>{name}</h3>
-            <Bars caption={test} scores={scores} unit="%" />
-          </article>
-        ))}
-      </div>
+      {folded ? (
+        <details className="fold">
+          <summary>看四项具体测试</summary>
+          {tasks}
+        </details>
+      ) : (
+        tasks
+      )}
       <p className="note">
         综合智能指数来自 <a href="https://artificialanalysis.ai/leaderboards/models" rel="noreferrer">Artificial Analysis 排行榜</a>，下面四项来自{' '}
         <a href="https://www.anthropic.com/claude-opus-5-6" rel="noreferrer">Anthropic 公布的对比表</a>，核对于 {CHECKED}。分数取各模型公布的较高推理强度，强度调低时会低一些。这里只选了四项，也有 Claude 不是第一的测试，比如 {BEHIND.test} 的第一名是 {BEHIND.first}。

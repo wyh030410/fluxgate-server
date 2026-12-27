@@ -73,6 +73,10 @@ export async function loadRelease(): Promise<ClientRelease | null> {
 /** Phones and tablets cannot run the installer. An iPad calls itself a Mac, but no Mac has a touch screen. */
 export const isHandheld = (agent: string, touchPoints: number) => /Mobi|Android|OpenHarmony/i.test(agent) || (/Macintosh/.test(agent) && touchPoints > 1)
 
+/** Computers without Windows get the guide for the terminal first. */
+export const isOtherComputer = (agent: string) => /Macintosh|X11|Linux/.test(agent)
+export const isEdge = (agent: string) => /\bEdg\//.test(agent)
+
 const count = new Intl.NumberFormat('en-US')
 export const formatBytes = (size: number) => count.format(size)
-export const formatMiB = (size: number) => `${(size / 1024 ** 2).toFixed(2)} MiB`
+export const formatMB = (size: number) => `${Math.round(size / 1024 ** 2)} MB`

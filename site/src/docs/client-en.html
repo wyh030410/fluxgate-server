@@ -2,13 +2,13 @@
 <h3>Sign in for the first time</h3>
 <p>The client starts in Chinese. To change it, press Esc on the welcome screen, click 登录 at the bottom left, then 语言 (Language), and choose English. This guide uses the English names.</p>
 <ol>
-  <li>Open the client and click "Log in". If you do not see it, click "Sign in" at the bottom left, then "Sign in to Fluxgate Agent" at the top of the menu.</li>
-  <li>Click "Sign in with the browser". Your browser opens the Fluxgate website. Sign in or register there if you have not yet.</li>
-  <li>Check the account and the balance on the page, click "Allow" and go back to the client. You can start chatting.</li>
+  <li>Open the client and click "Log in or sign up". If you do not see it, click "Sign in" at the bottom left, then "Sign in to Fluxgate Agent" at the top of the menu.</li>
+  <li>Your browser opens the Fluxgate website by itself. If it does not, click "Open the browser again" or "Sign in with the browser" in the sign-in window. Sign in or register there if you have not yet.</li>
+  <li>Check the account and the balance on the page, and click "Allow". The client signs in and comes back to the front by itself; if you do not see it, click the Fluxgate icon in the taskbar. With a balance above 0 you can start chatting.</li>
 </ol>
 <ul>
   <li>The browser must be on the same computer as the client. The address does not work on a phone.</li>
-  <li>One attempt is valid for 10 minutes. After that, go back to the client and click "Sign in with the browser" again.</li>
+  <li>One attempt is valid for 10 minutes. After that, go back to the client and sign in again.</li>
   <li>Click "Allow" only if you have just started signing in yourself.</li>
 </ul>
 <p>After that, your <a href="/keys">API keys</a> page has a key named "Fluxgate Agent". The client uses it, so please keep it. If you do delete it, just sign in again in the client.</p>
@@ -17,7 +17,7 @@
 <h3>Balance, top-up and changing accounts</h3>
 <ul>
   <li><b>Balance:</b> click the account at the bottom left; it is at the top of the menu. Your <a href="/usage">usage records</a> on the website show what each request cost.</li>
-  <li><b>Top up:</b> click "Top up" in the same menu and add the developer on WeChat.</li>
+  <li><b>Top up:</b> click "Top up" in the same menu and add the developer on WeChat; give your sign-in email and the amount.</li>
   <li><b>Settings:</b> also in this menu. Wherever this page says "Settings → …", start here.</li>
   <li><b>Another account:</b> click "Sign out", then sign in with the other account. If the browser is still signed in to the old one, click "Use another account" on the page.</li>
   <li>Signing out does not delete conversations. Sign in with the same account to see them again.</li>
@@ -25,7 +25,7 @@
 
 <h2 id="en-client-use">Client: how to use it</h2>
 <h3>Chat and Code</h3>
-<p>Two icons at the top of the sidebar switch the mode. <b>Chat</b> (two speech bubbles) needs no folder: just write. <b>Code</b> is for projects: choose a folder first, and Claude reads and writes files in it. The client starts in Code the first time. If you only want to chat, click the Chat icon first; otherwise you are asked for a folder when you send a message.</p>
+<p>The client starts in <b>Chat</b> the first time. It needs no folder: just write. "Chat" and "Code" at the top left switch the mode. <b>Code</b> is for the files on your computer: choose a folder first, and Claude reads and writes files in it.</p>
 <h3>Model and effort</h3>
 <p>Click the model name at the message box to change the model and the effort. Higher effort gives more thorough replies, takes longer and uses more balance. You can change it at any time; it affects later messages only.</p>
 <h3>Permission modes: when Claude asks you first</h3>
@@ -36,11 +36,12 @@
   <li><b>Auto:</b> AI decides whether to ask you. Each check is an extra billed request. Older models such as Opus 4.5 and Haiku 4.5 do not support it.</li>
   <li><b>Bypass permissions:</b> asks almost nothing and acts at once, also when it deletes files or runs dangerous commands. Turn it on first in Settings → Defaults &amp; permissions. Use it only when everything important is backed up.</li>
 </ul>
+<p>When Claude asks you, the main button is "Allow once": it allows this one time only. If you do not want to be asked each time: for file edits, click "Allow all edits this session"; where there is a small arrow next to "Allow once", click it and choose "Always allow…". Dangerous actions are asked about every time.</p>
 <h3>Send files to Claude</h3>
-<p>Click "+" at the message box and choose "Add files or photos", or drop files there: up to 10 per message, 20 MB each. Pictures, PDF, Word (.docx, text only) and text files work. Excel, PowerPoint and archives cannot be added. Switch to Code, choose the folder that holds the file and ask Claude to read it there.</p>
+<p>Click "+" at the message box and choose "Add files or photos", or drop files there: up to 10 per message, 20 MB each. Pictures, PDF and text files work, and so do Word (.docx), Excel (.xlsx) and PowerPoint (.pptx), of which only the text is read. Other files, such as archives, cannot be added: put the file in a folder, switch to Code, choose that folder and ask Claude to read it there.</p>
 <h3>Files and documents from Claude</h3>
 <ul>
-  <li><b>Pictures</b> appear in the conversation. Other files appear as cards that you can open or show in their folder.</li>
+  <li><b>Pictures</b> appear in the conversation. Other files appear as cards. For a finished Word, Excel or PowerPoint file, click "Open" on its card to open it in WPS or Office on your computer.</li>
   <li><b>Documents:</b> when you ask for a report, a plan or a letter, a document opens on the right. You can edit it there, it saves by itself, and Claude can go on with it. If you both change the same place, you are asked which version to keep.</li>
   <li>Such a document is a Markdown file (.md), not a Word file. If you need Word, tell Claude.</li>
 </ul>
@@ -49,6 +50,8 @@
 <p>They need Python, and Word and PowerPoint may need Node.js too; neither is included. If something is missing, the skills tell Claude to say so and to ask you before it installs anything. You can also ask for a format that needs nothing, such as a web page or a CSV table.</p>
 <h3>Panels on the right</h3>
 <p>In an open conversation, "Panels" at the top right opens the terminal, the changes, the browser, files and the preview. The browser appears by itself when Claude opens a page.</p>
+<h3>Several Claudes at once</h3>
+<p>Collaboration mode is in the "+" menu at the message box: open a conversation, click "+" and choose "Let several Claudes work together…".</p>
 <h3>Long conversations</h3>
 <p>Click the usage bar at the message box to see what fills the context. In a long conversation, Claude summarizes earlier messages by itself. "Auto-compact threshold" sets how early: a lower setting uses less balance and summarizes sooner. To do it now, click "Compact session".</p>
 <h3>Memory</h3>
@@ -61,9 +64,9 @@
 <ul>
   <li><b>The browser did not open:</b> the sign-in window shows an address. Copy it into a browser on this computer.</li>
   <li><b>Balance too low:</b> top up and send the message again.</li>
-  <li><b>API key no longer works:</b> the key was deleted, disabled or has expired. Click "Reconnect" and sign in again. Your conversations are still there.</li>
+  <li><b>Please sign in again:</b> the key was deleted, disabled or has expired. Click "Sign in again", then "Sign in with the browser", then "Allow" on the web page. Your conversations are still there.</li>
   <li><b>Fluxgate cannot be reached:</b> check whether this site opens in your browser, then your network and proxy. Being offline does not sign you out.</li>
-  <li><b>Git not found:</b> Git is a program that records the history of files; it is not included. If you do not need it, choose to use the project folder directly. Otherwise install it from <a href="https://git-scm.com">git-scm.com</a> and restart the client.</li>
+  <li><b>Git is not installed:</b> this notice appears only when you choose a project folder that uses Git, a program that records the history of files. It is not included, and you can chat without it. If you need it, install it from <a href="https://git-scm.com">git-scm.com</a> and restart the client.</li>
   <li><b>Still stuck:</b> click the account at the bottom left and choose "Support". Send the developer the time and a screenshot, never your key.</li>
 </ul>
 <h3>Where your data is</h3>

@@ -102,6 +102,9 @@
 .fg-home:hover { background: #30302e; }
 .fg-home:focus-visible { outline: 2px solid #faf9f5; outline-offset: 4px; }
 
+/* One line from console.js below the form. */
+.min-h-screen .fg-hint { width: fit-content; margin: 30px auto 0; padding: 8px 18px; background: #1a1917; color: #faf9f5; font-size: 14px; line-height: 1.6; text-align: center; user-select: text; box-shadow: 0 -2px 0 #80606a, 0 2px 0 #80606a, -2px 0 0 #80606a, 2px 0 0 #80606a; }
+
 /* The pages behind the sign-in: AppSidebar.vue, AppHeader.vue and the shared classes of sub2api's style.css.
    Square corners and frames of whole pixels; tables and figures stay plain. */
 .dark { --fg-frame: #80606a; --fg-line: #55504a; }
@@ -221,19 +224,22 @@ fieldset[data-tour='key-form-provider'] label:has(input:disabled) { display: non
 .fg-guide h3 { font-size: 16px; font-weight: 700; }
 .fg-guide p { margin: 4px 0 12px; color: #c9c0bd; font-size: 14px; line-height: 1.6; }
 .fg-guide li.done p { margin-bottom: 0; }
-.fg-guide :is(a, button) { display: inline-block; padding: 7px 14px; background: transparent; color: #faf9f5; font-size: 14px; font-weight: 600; box-shadow: inset 0 0 0 2px #80606a; cursor: pointer; }
+.fg-guide :is(a, button) { display: inline-block; margin: 0 10px 6px 0; border: 0; padding: 7px 14px; background: transparent; color: #faf9f5; font-size: 14px; font-weight: 600; box-shadow: inset 0 0 0 2px #80606a; cursor: pointer; }
 .fg-guide li.next :is(a, button) { background: #e08a6b; color: #1a1917 !important; box-shadow: 0 4px 0 #9c4d30; }
 .fg-guide .fg-other { margin: 16px 0 0; font-size: 13px; }
-.fg-guide .fg-other a { padding: 0; box-shadow: none; color: #e99b7d; font-size: inherit; font-weight: 400; text-decoration: underline; text-underline-offset: 4px; }
+.fg-guide .fg-other a { margin: 0; padding: 0; box-shadow: none; color: #e99b7d; font-size: inherit; font-weight: 400; text-decoration: underline; text-underline-offset: 4px; }
 .fg-guide :is(a, button):hover { filter: brightness(1.1); }
 .fg-guide :is(a, button):focus-visible { outline: 2px solid #faf9f5; outline-offset: 3px; }
 
-.fg-contact { border: 0; padding: 0; margin: auto; max-width: min(400px, calc(100vw - 32px)); overflow: visible; background: #24231f; color: #faf9f5; box-shadow: var(--fg-pixels), 0 6px 0 var(--fg-frame); }
+.fg-contact { border: 0; padding: 0; margin: auto; width: min(460px, calc(100vw - 32px)); overflow: visible; background: #24231f; color: #faf9f5; box-shadow: var(--fg-pixels), 0 6px 0 var(--fg-frame); }
 .fg-contact::backdrop { background: #000a; }
 .fg-contact > div { padding: 24px 26px 22px; }
 .fg-contact h2 { font-size: 18px; font-weight: 600; margin: 0 0 10px; }
-.fg-contact p { margin: 0 0 14px; color: #b0aea5; font-size: 14px; line-height: 1.7; }
-.fg-contact .fg-id { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 14px; padding: 10px 12px; background: #1a1917; color: #faf9f5; font: 600 16px ui-monospace, 'Cascadia Mono', Consolas, monospace; }
-.fg-contact .fg-id button { font: 600 13px system-ui, 'Microsoft YaHei', sans-serif; color: #e99b7d; }
+.fg-contact > div { font-size: 15px; line-height: 1.6; }
+.fg-contact ol { margin: 0; padding: 0; list-style: none; }
+.fg-contact p { margin: 0 0 14px; color: #b0aea5; }
+.fg-contact .fg-id { display: grid; justify-items: start; gap: 8px; margin: 6px 0 16px; padding: 12px; background: #1a1917; color: #faf9f5; overflow-wrap: anywhere; }
+.fg-contact .fg-id button { border: 0; padding: 5px 14px; background: transparent; color: #e99b7d; font-size: 14px; font-weight: 600; box-shadow: inset 0 0 0 2px #55504a; }
+.fg-contact .fg-id button:focus-visible { outline: 2px solid #e08a6b; outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { .dark .sidebar::before, .dark .sidebar::after, .dark .sidebar > .mt-auto::after, .sidebar .sidebar-link:hover::before { animation: none; } .dark .btn { transition: none; } }
 @media (max-width: 480px) { .fg-topup { padding: 5px 9px; } }

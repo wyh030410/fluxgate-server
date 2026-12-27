@@ -1,16 +1,9 @@
 <h2 id="en-start">Get started</h2>
-<p>Fluxgate currently works with <b>Claude Code only</b>. See <a href="#en-why">why</a>.</p>
 <ol>
   <li><b>Create an account.</b> <a href="/register">Register</a>, best with your email address: Google sign-in needs a network that can reach Google. If you have an account, <a href="/login">sign in</a>.</li>
-  <li><b>Add balance.</b> After you sign in you are in the console. Click 充值 (top up) at the top right and contact the developer on WeChat. On the other pages of this site, click your account at the top right first. With a balance of 0 you cannot chat.</li>
-  <li><b>Start.</b> {{clientStart}}In a terminal with Claude Code: create a key on the <a href="/keys">API keys</a> page, then follow <a href="#en-claude">Claude Code and CC Switch</a>.</li>
+  {{clientStart}}<li><b>Add balance.</b> After you sign in you are in the console. Click "Top up" at the top right, add the developer on WeChat and send the ready message. On the other pages of this site, click your account at the top right first, then 充值 (top up). With a balance of 0 you cannot chat.</li>
 </ol>
-<h3>Create a key and keep it safe</h3>
-{{clientKeys}}<ol>
-  <li>Open <a href="/keys">API keys</a> and click "Create API Key". Give it a name, leave Provider on Anthropic and choose the Group with the Claude models (required). "Quota Limit" and "Expiration" are optional. Then click "Create".</li>
-  <li>In the row of the new key, click the small icon to the right of the key (it shows "Copy to clipboard" when you point at it). The list shows only part of the key, so do not select and copy the text by hand. Keep the <code>sk-</code> at the beginning.</li>
-  <li>Never put the key into chats, websites, screenshots or code repositories. If it leaks, disable or delete it on the API keys page and create another.</li>
-</ol>
+<p>To use Claude Code in a terminal, or on a Mac or Linux: <a href="#en-keys">create a key</a> first, then follow <a href="#en-claude">Claude Code and CC Switch</a>. Other chat apps do not work; see <a href="#en-why">why</a>.</p>
 
 <h2 id="en-why">Why only Claude Code</h2>
 <p><b>In short: so that a few abnormal requests do not affect everyone.</b></p>
@@ -47,7 +40,7 @@
   <li><b>How it adds up:</b> input (what you send and the conversation so far) and output (the reply) have different prices. Where the model supports it, cache reads and writes are priced separately; the cache makes repeated content cheaper, see <a href="#en-cache">prompt caching</a>. Some models use a higher tier for very long conversations. The longer a conversation, the more is read again each time, so start a new one for a new topic.</li>
   <li><b>What each request cost:</b> find the request by time, model and key in your <a href="/usage">usage records</a>. Hover over the small icon next to an amount to see the official price (shown as "Original"). In the exported file, Original Cost is the official price and Billed Cost is what you were charged.</li>
   <li><b>Balance:</b> shown on the <a href="/dashboard">dashboard</a>.</li>
-  <li><b>Top up:</b> click 充值 (top up) at the top right of the console for the developer's contact; on the other pages of this site, click your account first. The same rate applies.</li>
+  <li><b>Top up:</b> click "Top up" at the top right of the console for the developer's contact; on the other pages of this site, click your account first, then 充值 (top up). The same rate applies.</li>
 </ul>
 
 <h2 id="en-errors">Common errors</h2>
@@ -63,8 +56,15 @@
   <li><b>Forgotten password</b>: the site cannot reset it yet. Please contact the developer. If you registered with Google, sign in with Google.</li>
 </ul>
 
+<h2 id="en-keys">Create a key and keep it safe</h2>
+<ol>
+  <li>Open <a href="/keys">API keys</a> and click "Create API Key". Give it a name, leave Provider on Anthropic and choose the Group with the Claude models (required). "Quota Limit" and "Expiration" are optional. Then click "Create".</li>
+  <li>In the row of the new key, click the small icon to the right of the key (it shows "Copy to clipboard" when you point at it). The list shows only part of the key, so do not select and copy the text by hand. Keep the <code>sk-</code> at the beginning.</li>
+  <li>Never put the key into chats, websites, screenshots or code repositories. If it leaks, disable or delete it on the API keys page and create another.</li>
+</ol>
+
 <h2 id="en-claude">Claude Code and CC Switch</h2>
-<p>This section is about Claude Code in a terminal. Use your own Fluxgate API key. CC Switch is optional; it only makes switching between providers easier. The three steps are written for Windows; for a Mac or Linux see <a href="#en-claude-mac">below</a>.</p>
+<p>This section is about Claude Code in a terminal. Use your own Fluxgate API key; if you have none, <a href="#en-keys">create one</a> first. CC Switch is optional; it only makes switching between providers easier. The three steps are written for Windows; for a Mac or Linux see <a href="#en-claude-mac">below</a>.</p>
 <h3>Step 1: install Claude Code</h3>
 <p>Skip this if you have it. A terminal is a window in which you type commands; the one in Windows is called PowerShell. Press the Windows key, type <code>PowerShell</code> and press Enter; the line starts with <code>PS C:\</code>. Paste the official install command below (a right-click pastes) and press Enter. It shows no progress, so wait until it finishes:</p>
 <div class="code"><b>PowerShell</b><pre>irm https://claude.ai/install.ps1 | iex</pre></div>

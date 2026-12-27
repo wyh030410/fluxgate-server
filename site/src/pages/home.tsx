@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { CLIENT_AT_HOME, ClientButton, ClientDownload, ClientLine, ClientNext, ClientSteps, MockTitle, TerminalWay, useClientRelease } from '../components/ClientDownload.tsx'
+import { CLIENT_PET, ClientDownload, ClientLine, ClientSentence, ClientSteps, HeroButtons, MockTitle, TerminalWay, useClientRelease } from '../components/ClientDownload.tsx'
 import { Copy } from '../components/Copy.tsx'
 import { Benchmarks } from '../components/Benchmarks.tsx'
 import { Featured } from '../components/Featured.tsx'
@@ -19,7 +19,7 @@ const petLines = (start: string) => ['嗨，我是 Fluxgate 的桌宠！', start
 
 function Hero() {
   const release = useClientRelease()
-  const { session, settings, plaza } = useSite()
+  const { session, settings, plaza, plazaError } = useSite()
   const discount = discountLabel(plazaDiscount(plaza))
   useDiscountDescription(discount)
   const closed = settings?.registration_enabled === false
@@ -29,30 +29,30 @@ function Hero() {
         <Headline />
         <p className="lede">
           <strong>0 注入、0 掺水，纯血 Claude，无需 VPN。</strong>
-          {release ? CLIENT_AT_HOME.start : '注册、充值后创建一把 API 密钥，填进 Claude Code 就能用'}。目前只支持 Claude Code，<a href="/docs.html#why">了解原因</a>。
+          <ClientSentence>
+            注册、充值后创建一把 API 密钥，填进 Claude Code 就能用。目前只支持 Claude Code，<a href="/docs.html#why">了解原因</a>。
+          </ClientSentence>
         </p>
-        {discount && (
+        {/* The row is there while the prices load, so that the buttons below do not move. */}
+        {(discount || (!plaza && !plazaError)) && (
           <p className="heroDiscount">
-            全部模型<strong>{discount}</strong>，按 1 美元余额 = {CNY_PER_USD} 元人民币折算。
+            {discount ? (
+              <>
+                全部模型<strong>{discount}</strong>，按 1 美元余额 = {CNY_PER_USD} 元人民币折算。
+              </>
+            ) : (
+              '\u00a0'
+            )}
           </p>
         )}
         <div className="actions">
-          <a className="button primary" href={session ? consolePaths.dashboard : closed ? consolePaths.login : consolePaths.register}>
-            {session ? '进入控制台' : closed ? '登录' : '注册账号'}
-          </a>
-          <a className="button" href={pages.models}>
-            查看模型与价格
-          </a>
-          <a className="button" href={pages.docs}>
-            查看接入文档
-          </a>
-          <ClientButton />
+          <HeroButtons
+            account={session ? ['进入控制台', consolePaths.dashboard] : closed ? ['登录', consolePaths.login] : ['注册账号', consolePaths.register]}
+          />
         </div>
         <ClientLine />
         {session ? (
-          release ? (
-            <ClientNext />
-          ) : (
+          !release && (
             <p className="prelaunch">
               已登录。<a href={consolePaths.keys}>创建 API 密钥</a>
             </p>
@@ -140,7 +140,7 @@ function Steps() {
           <Icon name="coin" />
           <h3>充值余额</h3>
           <p>
-            加开发者微信，告诉对方登录邮箱和要充多少。
+            加开发者微信，把准备好的话发过去。
             <TopUp label="查看微信号" />
           </p>
         </li>
@@ -189,7 +189,7 @@ function Bench() {
   return (
     <section className="section" id="bench">
       <h2>Claude 有多强</h2>
-      <Benchmarks />
+      <Benchmarks folded />
     </section>
   )
 }
@@ -278,52 +278,56 @@ $env:ANTHROPIC_MODEL = "${chosen}"
 claude`
 
   return (
-    <section className="section split" id="dev">
-      <div>
-        <p className="eyebrow">开发者</p>
-        <h2>接入 Claude Code</h2>
-        <p className="muted">在 PowerShell 里设好地址、密钥和模型，再启动 Claude Code。</p>
-        <ol className="numbered">
-          <li>
-            <h3>填接口地址</h3>
+    <section className="section" id="dev">
+      <h2>在终端里用 Claude Code</h2>
+      <details className="fold">
+        <summary>给开发者：看接入方法</summary>
+        <div className="split">
+          <div>
+            <p className="muted">在 PowerShell 里设好地址、密钥和模型，再启动 Claude Code。</p>
+            <ol className="numbered">
+              <li>
+                <h3>填接口地址</h3>
+                <p>
+                  填 <code>{apiOrigin}</code>，后面不要加 <code>/v1</code>。
+                </p>
+              </li>
+              <li>
+                <h3>填 API 密钥</h3>
+                <p>
+                  在控制台的 <a href={consolePaths.keys}>API 密钥</a>页创建，保留开头的 <code>sk-</code>。
+                </p>
+              </li>
+              <li>
+                <h3>选模型</h3>
+                <p>点示例下面的模型名，示例会跟着换。</p>
+              </li>
+            </ol>
             <p>
-              填 <code>{apiOrigin}</code>，后面不要加 <code>/v1</code>。
+              <a className="accentLink" href={pages.docs}>
+                查看完整文档 →
+              </a>
             </p>
-          </li>
-          <li>
-            <h3>填 API 密钥</h3>
-            <p>
-              在控制台的 <a href={consolePaths.keys}>API 密钥</a>页创建，保留开头的 <code>sk-</code>。
-            </p>
-          </li>
-          <li>
-            <h3>选模型</h3>
-            <p>点右边的模型名，示例会跟着换。</p>
-          </li>
-        </ol>
-        <p>
-          <a className="accentLink" href={pages.docs}>
-            查看完整文档 →
-          </a>
-        </p>
-      </div>
-      <div className="codePanel">
-        <div className="codeHead">
-          <span>PowerShell</span>
-          <code>Claude Code</code>
-          <Copy value={snippet} name="接入示例" />
-        </div>
-        <pre>{snippet}</pre>
-        {models.length > 0 && (
-          <div className="chips" role="group" aria-label="示例中的模型">
-            {models.map((name) => (
-              <button type="button" key={name} aria-pressed={name === chosen} onClick={() => setModel(name)}>
-                {name}
-              </button>
-            ))}
           </div>
-        )}
-      </div>
+          <div className="codePanel">
+            <div className="codeHead">
+              <span>PowerShell</span>
+              <code>Claude Code</code>
+              <Copy value={snippet} name="接入示例" />
+            </div>
+            <pre>{snippet}</pre>
+            {models.length > 0 && (
+              <div className="chips" role="group" aria-label="示例中的模型">
+                {models.map((name) => (
+                  <button type="button" key={name} aria-pressed={name === chosen} onClick={() => setModel(name)}>
+                    {name}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      </details>
     </section>
   )
 }
@@ -365,19 +369,19 @@ function Faq() {
 function Home() {
   const release = useClientRelease()
   useLinkedSection()
-  useReveal('.section > h2, .steps > li, .cards > *, .featured > *, .benchMain, .benchTasks > *, .split > div, .numbered > li, .faq details')
+  useReveal('.section > h2, .steps > li, .cards > *, .featured > *, .benchMain, .fold, .faq details')
   return (
     <main>
       <Hero />
-      <Models />
-      <Bench />
       <Steps />
       <Client />
-      <Features />
       <Claude />
-      <Developers />
+      <Models />
+      <Features />
+      <Bench />
       <Faq />
-      <Pet lines={petLines(release ? CLIENT_AT_HOME.pet : '注册、充值、建一把密钥，就能用了。')} />
+      <Developers />
+      <Pet lines={petLines(release ? CLIENT_PET : '注册、充值、建一把密钥，就能用了。')} />
     </main>
   )
 }

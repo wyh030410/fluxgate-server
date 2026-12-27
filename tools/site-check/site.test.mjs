@@ -118,8 +118,8 @@ test("nothing refers to the retired new-api site or to online payment", () => {
 
 test("the site has no old client download and no desktop login", () => {
   // Any program can register fluxgate://, so a login must never be handed to it.
-  const retired = /\/downloads?\/|#download|fluxgate:|oauth\/desktop|desktop\/token|\sdownload(?=[\s=>])/i;
-  for (const bad of ['<a href="/download/a.zip">', '<a href="/#download">', "<a href={url} download>", "fluxgate://callback"]) assert.match(bad, retired);
+  const retired = /\/downloads?\/|#download|fluxgate:|oauth\/desktop|desktop\/token|(?:<a\b[^>]*\s|^\s*)download(?=[\s=>]|$)/i;
+  for (const bad of ['<a href="/download/a.zip">', '<a href="/#download">', "<a href={url} download>", "        download", "fluxgate://callback"]) assert.match(bad, retired);
   assert.deepEqual(linesMatching(retired, siteText), []);
 });
 

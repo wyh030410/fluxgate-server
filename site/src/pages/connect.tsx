@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { CONTACT } from '../components/TopUp.tsx'
+import { TopUp } from '../components/TopUp.tsx'
 import { logout } from '../lib/auth.ts'
 import { clientKey, forgetRequest, handOver, inEnglish, isOpen, returnHere, takeRequest } from '../lib/clientLogin.ts'
 import { consolePaths } from '../lib/links.ts'
@@ -10,11 +10,11 @@ import { useSite } from '../session.tsx'
 const TEXT = {
   zh: {
     done: '登录成功',
-    doneNote: '回到 Fluxgate 客户端就可以开始用了，这个网页可以关掉。',
+    doneNote: '请回到 Fluxgate 客户端。这个网页可以关掉。',
     failed: '登录没有完成',
-    failedNote: '回到 Fluxgate 客户端，点「在浏览器中登录」再试一次。',
+    failedNote: '回到 Fluxgate 客户端，重新点一次登录。',
     direct: '请从客户端打开这个页面',
-    directNote: '回到 Fluxgate 客户端，点「在浏览器中登录」。',
+    directNote: '回到 Fluxgate 客户端，重新点一次登录。',
     loading: '正在读取登录状态…',
     signIn: '登录 Fluxgate 客户端',
     signInNote: '先登录你的账号，登录后会自动回到这里。',
@@ -23,22 +23,23 @@ const TEXT = {
     ask: '允许客户端使用这个账号？',
     account: '账号',
     balance: '余额',
-    askNote: '允许后，这台电脑上的 Fluxgate 客户端会使用你账号里的余额。只在你自己刚点了「在浏览器中登录」时允许。',
-    empty: `现在余额是 0，登录后还不能对话。充值${CONTACT}`,
+    askNote: '允许后，这台电脑上的客户端会用你账号里的余额。只在你自己刚点了登录时允许。',
+    empty: '余额是 0，充值到账后就能对话。',
+    topUp: '去充值',
     problem: '没有完成：',
     unknown: '未知错误',
     allow: '允许',
     busy: '正在连接…',
-    busyNote: '如果网页打不开，请回到客户端重新点一次「在浏览器中登录」。',
+    busyNote: '如果网页打不开，请回到客户端重新点一次登录。',
     change: '换一个账号',
   },
   en: {
     done: 'You are signed in',
-    doneNote: 'Go back to the Fluxgate app to start. You can close this page.',
+    doneNote: 'Go back to the Fluxgate app. You can close this page.',
     failed: 'Signing in was not completed',
-    failedNote: 'Go back to the Fluxgate app and click “Sign in with the browser” again.',
+    failedNote: 'Go back to the Fluxgate app and sign in again.',
     direct: 'Open this page from the app',
-    directNote: 'Go back to the Fluxgate app and click “Sign in with the browser”.',
+    directNote: 'Go back to the Fluxgate app and sign in again.',
     loading: 'Checking whether you are signed in…',
     signIn: 'Sign in to the Fluxgate app',
     signInNote: 'Sign in to your account first. You then return here by yourself.',
@@ -47,13 +48,14 @@ const TEXT = {
     ask: 'Let the app use this account?',
     account: 'Account',
     balance: 'Balance',
-    askNote: 'The Fluxgate app on this computer will use the balance of your account. Allow this only if you have just clicked “Sign in with the browser” yourself.',
-    empty: `Your balance is 0, so you cannot chat yet. To top up: ${CONTACT}`,
+    askNote: 'The app on this computer will use the balance of your account. Allow this only if you have just started signing in yourself.',
+    empty: 'Your balance is 0. You can chat once your top-up has arrived.',
+    topUp: 'Top up',
     problem: 'Not completed: ',
     unknown: 'unknown error',
     allow: 'Allow',
     busy: 'Connecting…',
-    busyNote: 'If the next page does not open, go back to the app and click “Sign in with the browser” again.',
+    busyNote: 'If the next page does not open, go back to the app and sign in again.',
     change: 'Use another account',
   },
 }
@@ -79,13 +81,27 @@ const Message = ({ title, note }: { title: string; note: string }) => (
   </>
 )
 
+const Empty = ({ primary = false }: { primary?: boolean }) => (
+  <>
+    <p className="connectNote">{t.empty}</p>
+    <TopUp label={t.topUp} language={english ? 'en' : 'zh'} className={primary ? 'button primary' : 'button small'} />
+  </>
+)
+
 function Connect() {
   const { session, settings } = useSite()
   const [busy, setBusy] = useState(false)
   const [expired, setExpired] = useState(false)
   const [error, setError] = useState('')
 
-  if (ENDED === '#done') return <Message title={t.done} note={t.doneNote} />
+  if (ENDED === '#done') {
+    return (
+      <>
+        <Message title={t.done} note={t.doneNote} />
+        {session && session.user.balance <= 0 && <Empty primary />}
+      </>
+    )
+  }
   if (ENDED || expired) return <Message title={t.failed} note={t.failedNote} />
   if (!request) return <Message title={t.direct} note={t.directNote} />
   if (session === undefined) return <p role="status">{t.loading}</p>
@@ -130,8 +146,8 @@ function Connect() {
         <div><dt>{t.account}</dt><dd>{user.email}</dd></div>
         <div><dt>{t.balance}</dt><dd>{formatUsd(Math.floor(user.balance * 100) / 100)}</dd></div>
       </dl>
+      {user.balance <= 0 && <Empty />}
       <p>{t.askNote}</p>
-      {user.balance <= 0 && <p className="connectNote">{t.empty}</p>}
       {error && <p role="alert">{t.problem}{error}</p>}
       <div className="connectActions">
         <button type="button" className="button primary" disabled={busy} onClick={() => void allow()}>{busy ? t.busy : t.allow}</button>

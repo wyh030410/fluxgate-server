@@ -40,16 +40,20 @@ export function launchPlaza(rate) {
   return plaza
 }
 
-/** The parts of the console that public/site/console-5 looks for: nothing of sub2api's own look. */
+/** The parts of the console that public/site/console-6 looks for: nothing of sub2api's own look. */
 const CONSOLE = `<!doctype html><html lang="zh" class="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Console</title><link rel="icon" href="/brand/favicon.ico">
-<link rel="stylesheet" href="/fixture-console.css"><link rel="stylesheet" href="/site/console-5/colors.css"><link rel="stylesheet" href="/site/console-5/style.css"><script src="/site/console-5/console.js"></script><script defer src="/fixture-console.js"></script></head>
+<link rel="stylesheet" href="/fixture-console.css"><link rel="stylesheet" href="/site/console-6/colors.css"><link rel="stylesheet" href="/site/console-6/style.css"><script src="/site/console-6/console.js"></script><script defer src="/fixture-console.js"></script></head>
 <body><aside class="sidebar"><div class="sidebar-header">Fluxgate</div><nav class="sidebar-nav"></nav></aside><div><header class="glass"></header><main></main></div></body></html>`
-const CONSOLE_STYLE = '*{box-sizing:border-box}body,h1,h2,h3,p{margin:0}body{display:flex;font-family:system-ui}.sidebar{width:230px;min-height:100vh}.sidebar-link{display:flex;gap:12px;align-items:center;padding:8px;text-decoration:none}main{padding:24px}body>div{flex:1;min-width:0}@media(max-width:600px){body{display:block}.sidebar{width:auto;min-height:0}}'
+const CONSOLE_STYLE = '*{box-sizing:border-box}body,h1,h2,h3,p{margin:0}body{display:flex;font-family:system-ui}.sidebar{width:230px;min-height:100vh}.sidebar-link{display:flex;gap:12px;align-items:center;padding:8px;text-decoration:none}main{padding:24px}body>div{flex:1;min-width:0}@media(max-width:600px){body{display:block}.sidebar{width:auto;min-height:0}}.min-h-screen{position:relative;display:flex;align-items:center;justify-content:center;min-height:100vh;padding:16px}.max-w-md{width:100%;max-width:448px}.mb-8{margin-bottom:100px;text-align:center}.card-glass{display:grid;gap:18px;padding:32px}'
+/** A sign-in page of the console: the parts of AuthLayout.vue and its forms that console.js looks for. */
+const signPage = ({ google, forgot }) => CONSOLE.replace(/<body>[\s\S]*<\/body>/, `<body><div class="min-h-screen"><div class="max-w-md"><div class="mb-8"><h1>Fluxgate</h1></div>
+<div class="card-glass"><h2>Form</h2><input class="input" type="email">${forgot ? '<a href="/forgot-password">Forgot</a>' : ''}<button class="btn btn-primary">OK</button>${google ? '<button class="btn btn-secondary"><span>Google</span></button>' : ''}</div>
+<div class="mt-6"><a href="/register">Other</a></div></div></div></body>`)
 const CONSOLE_SCRIPT = `for (const url of ['/fixture/auth/me', '/fixture/usage/dashboard/stats']) { const request = new XMLHttpRequest(); request.open('GET', url); request.send() }`
 
 /** `state` can be changed between page loads; `requests` lists the calls made with a login token or a key. */
 export async function startServer() {
-  const state = { plazaStatus: 200, plaza: fixture('model-plaza.json'), keys, failure: null, client: null, console: { balance: 0, keys: 0 } }
+  const state = { plazaStatus: 200, plaza: fixture('model-plaza.json'), keys, failure: null, client: null, console: { balance: 0, keys: 0 }, sign: {}, user }
   const requests = []
   /** Requests that followed the redirect to another origin. */
   const redirected = []
@@ -85,8 +89,19 @@ export async function startServer() {
       response.writeHead(200, { 'content-type': pathname === '/dashboard' ? TYPES['.html'] : TYPES['.js'] })
       return response.end(pathname === '/dashboard' ? CONSOLE : CONSOLE_SCRIPT)
     }
-    if (pathname === '/fixture/auth/me') return json(200, { code: 0, data: { balance: state.console.balance } })
-    if (pathname === '/fixture/usage/dashboard/stats') return json(200, { code: 0, data: { total_requests: 0, total_api_keys: state.console.keys } })
+    if (['/login', '/register', '/email-verify'].includes(pathname)) {
+      response.writeHead(200, { 'content-type': TYPES['.html'] })
+      return response.end(signPage(state.sign))
+    }
+    if (/^\/client\/.*\.exe$/.test(pathname) && state.client) {
+      response.writeHead(200, { 'content-type': 'application/octet-stream' })
+      return response.end('fixture')
+    }
+    if (pathname === '/fixture/auth/me') return json(200, { code: 0, data: { balance: state.console.balance, email: state.user.email } })
+    if (pathname === '/fixture/usage/dashboard/stats') {
+      const { requests = 0, keys } = state.console
+      return json(200, { code: 0, data: { total_requests: requests, total_api_keys: keys, total_input_tokens: requests * 100, total_cache_read_tokens: requests * 900 } })
+    }
 
     if (pathname === '/api/v1/settings/public') return json(200, fixture('settings-public.json'))
     if (pathname === '/api/v1/model-plaza') {
@@ -97,7 +112,7 @@ export async function startServer() {
       requests.push(pathname)
       const ok = (data) => json(200, { code: 0, message: 'success', data })
       if (authorization !== `Bearer ${TOKEN}`) return json(401, { code: 'UNAUTHORIZED', message: 'fixture' })
-      if (pathname === '/api/v1/auth/me') return ok(user)
+      if (pathname === '/api/v1/auth/me') return ok(state.user)
       if (pathname === '/api/v1/keys') return ok({ items: state.keys, total: state.keys.length, page: 1, page_size: 100, pages: 1 })
       const found = keys.find(({ id }) => pathname === `/api/v1/keys/${id}`)
       return found ? ok(found) : json(404, { code: 404, message: 'API key not found' })

@@ -3,16 +3,17 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 // @ts-expect-error a plain script without types
 import { colorRules } from '../scripts/console-colors.mjs'
-import { parseRelease } from '../src/lib/client.ts'
+import { isHandheld, parseRelease } from '../src/lib/client.ts'
+import { CNY_PER_USD } from '../src/lib/price.ts'
 import { BAD_CLIENTS, CLIENT } from './client-fixtures.ts'
 
 const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url))
-const own = (name: string) => read(`public/site/console-5/${name}`).toString()
+const own = (name: string) => read(`public/site/console-6/${name}`).toString()
 const sub2api = (path: string) => read(`../src/sub2api/frontend/src/${path}`).toString()
 
 test('the pictures of the console are those of the site', () => {
   for (const name of ['dusk.png', 'pet.png', 'cloud-1.png', 'card-petals.png']) {
-    assert.ok(read(`public/site/console-5/${name}`).equals(read(`src/assets/${name}`)), `${name}: copy it to a new console directory`)
+    assert.ok(read(`public/site/console-6/${name}`).equals(read(`src/assets/${name}`)), `${name}: copy it to a new console directory`)
   }
 })
 
@@ -41,7 +42,13 @@ test('the script of the console sends nothing and gives the same contact as the 
   assert.ok(read('src/lib/clientLogin.ts').toString().includes("RETURN = 'fg-client-login-return'"))
   assert.doesNotMatch(script, /fetch\(|new XMLHttpRequest|\.send\(|setRequestHeader|sendBeacon|WebSocket|innerHTML|auth_token|getItem|cookie/)
   const contact = script.match(/CONTACT = '(\w+)'/)?.[1]
-  assert.ok(contact && read('src/components/TopUp.tsx').toString().includes(contact))
+  const dialog = read('src/components/TopUp.tsx').toString()
+  assert.ok(contact && dialog.includes(contact))
+  assert.equal(Number(script.match(/CNY_PER_USD = ([\d.]+)/)?.[1]), CNY_PER_USD, 'the rate of the top-up window')
+  // The same message to send, with the amount left open.
+  const message = (source: string) => source.match(/`(你好，我要给 Fluxgate 充值。登录邮箱：)\$\{[^}]+\}(，金额：____ 元。)`/)?.slice(1)
+  assert.ok(message(script))
+  assert.deepEqual(message(script), message(dialog))
 })
 
 test('the console takes a client for published by the rules of the site', () => {
@@ -58,6 +65,22 @@ test('the console takes a client for published by the rules of the site', () => 
   ]
   for (const manifest of manifests) assert.equal(isRelease(manifest), parseRelease(manifest) !== null, JSON.stringify(manifest))
   assert.ok(isRelease(CLIENT))
+})
+
+test('the console tells phones from computers by the rule of the site', () => {
+  const rule = own('console.js').match(/const HANDHELD = (.*)/)![1]
+  const inConsole = new Function('navigator', `return ${rule}`)
+  for (const userAgent of ['iPhone Mobile/15E148', 'Linux; Android 15', 'OpenHarmony 5.0', 'Macintosh; Intel Mac OS X', 'Windows NT 10.0', 'X11; Linux x86_64']) {
+    for (const maxTouchPoints of [0, 1, 5]) assert.equal(inConsole({ userAgent, maxTouchPoints }), isHandheld(userAgent, maxTouchPoints), userAgent)
+  }
+})
+
+test('the hints on the sign-in pages follow the pages of sub2api', () => {
+  const routes = sub2api('router/index.ts')
+  for (const path of ['/login', '/register', '/email-verify', '/forgot-password']) assert.ok(routes.includes(`path: '${path}'`), path)
+  assert.ok(sub2api('views/auth/LoginView.vue').includes('to="/forgot-password"'))
+  assert.ok(sub2api('views/auth/RegisterView.vue').includes('type="email"'))
+  assert.ok(sub2api('components/auth/EmailOAuthButtons.vue').includes("'Google'"))
 })
 
 test('the cache hit rate uses the formula and the figures of the console', () => {
