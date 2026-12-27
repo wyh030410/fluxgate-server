@@ -11,21 +11,25 @@ interface CopyProps {
   label?: string
   name?: string
   className?: string
+  /** Shown when copying fails. Needed where the value is not on the screen. */
+  failed?: string
   /** For example to select the text, so that the user can copy it by hand. */
   onFailed?: () => void
 }
 
-export function Copy({ value, language = 'zh', label = TEXT[language].label, name, className = 'copy', onFailed }: CopyProps) {
+export function Copy({ value, language = 'zh', label = TEXT[language].label, name, className = 'copy', failed = TEXT[language].failed, onFailed }: CopyProps) {
   const [state, setState] = useState('')
   const copy = async () => {
+    let shown = 1600
     try {
       await navigator.clipboard.writeText(value)
       setState(TEXT[language].done)
     } catch {
-      setState(TEXT[language].failed)
+      setState(failed)
+      shown = 5000
       onFailed?.()
     }
-    window.setTimeout(() => setState(''), 1600)
+    window.setTimeout(() => setState(''), shown)
   }
   return (
     <button type="button" className={className} onClick={copy} aria-label={name && !state ? `${label} ${name}` : undefined}>

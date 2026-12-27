@@ -63,6 +63,8 @@
   let email = ''
   const open = XMLHttpRequest.prototype.open
   XMLHttpRequest.prototype.open = function (method, url, ...rest) {
+    // Another account may follow without a new page: nothing of the last one may stay, least of all its address.
+    if (/\/auth\/(login|logout|register)(\/|\?|$)/.test(url)) { figures = balance = null; email = '' }
     if (/\/usage\/dashboard\/stats(\?|$)/.test(url)) this.addEventListener('load', () => {
       try {
         const answer = this.responseType === 'json' ? this.response : JSON.parse(this.responseText)
@@ -125,17 +127,20 @@
   }
 
   // ---- First steps, until the first request has been made.
-  function copyButton(value, label, onFailed) {
+  function copyButton(value, label, onFailed, failed = zh() ? '请手动复制' : 'Copy it by hand') {
     const button = make('button', { type: 'button', textContent: label })
-    button.onclick = () => navigator.clipboard.writeText(value).then(
-      () => { button.textContent = zh() ? '已复制' : 'Copied' },
-      () => { button.textContent = zh() ? '请手动复制' : 'Copy it by hand'; onFailed?.() })
-      .finally(() => setTimeout(() => { button.textContent = label }, 1600))
+    button.onclick = async () => {
+      let copied = true
+      // Some browsers inside apps have no clipboard at all.
+      try { await navigator.clipboard.writeText(value) } catch { copied = false; onFailed?.() }
+      button.textContent = !copied ? failed : zh() ? '已复制' : 'Copied'
+      setTimeout(() => { button.textContent = label }, copied ? 1600 : 5000)
+    }
     return button
   }
 
   function getClient(say) {
-    if (HANDHELD) return [copyButton('https://fluxgate.tech', say('复制网址，到电脑上打开', 'Copy the address for your computer'))]
+    if (HANDHELD) return [copyButton('https://fluxgate.tech', say('复制网址，到电脑上打开', 'Copy the address for your computer'), undefined, say('在电脑上打开 fluxgate.tech', 'Open fluxgate.tech there'))]
     const download = make('a', { href: `/client/${client}`, textContent: say('下载', 'Download') })
     // After the click, so that it still starts the file.
     download.onclick = () => setTimeout(() => {
@@ -156,7 +161,7 @@
       pay,
       [false, say('下载 Windows 客户端', 'Get the Windows client'), downloading
         ? say('已开始下载。Windows 拦住时，点「更多信息」→「仍要运行」。', 'The download has started. If Windows stops it: More info → Run anyway.')
-        : say('等充值的时候就可以先下载。要装在 Windows 10 或 11 的电脑上。', 'You can download it while you wait for the top-up. It runs on Windows 10 or 11.'), ...getClient(say)],
+        : (balance > 0 ? '' : say('等充值的时候就可以先下载。', 'You can download it while you wait for the top-up. ')) + say('要装在 Windows 10 或 11 的电脑上。', 'It runs on Windows 10 or 11.'), ...getClient(say)],
       [false, say('登录并开始对话', 'Sign in and chat'), say('打开客户端，点「登录 / 注册」，在网页上点「允许」，就能对话。', 'Open the client, click “Log in or sign up”, click “Allow” on the web page, and chat.')],
     ] : [
       pay,

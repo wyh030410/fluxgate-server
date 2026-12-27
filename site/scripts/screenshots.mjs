@@ -677,6 +677,13 @@ async function consoleGuide() {
       await step.getByRole('button', { name: '复制网址，到电脑上打开' }).click()
       await step.getByRole('button', { name: '已复制' }).waitFor()
       assert.equal(await clipboard(page), 'https://fluxgate.tech')
+      // A browser without a clipboard shows the address instead.
+      await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true }))
+      await step.getByRole('button').click()
+      await step.getByRole('button', { name: '在电脑上打开 fluxgate.tech' }).waitFor()
+      await fits(page, 'console without a clipboard')
+      await save('no-clipboard')
+      await page.evaluate(() => { delete navigator.clipboard })
     } else {
       const file = page.waitForEvent('download')
       await step.getByRole('link', { name: '下载' }).click()
@@ -691,6 +698,11 @@ async function consoleGuide() {
     await save('topup')
     await page.keyboard.press('Escape')
     assert.equal(await page.getByRole('dialog').count(), 0)
+    // Signing out without a new page: the next account must not get this address.
+    await page.evaluate(() => new XMLHttpRequest().open('POST', '/api/v1/auth/logout'))
+    await page.locator('.fg-topup, .fg-guide button').first().click()
+    assert.ok((await page.getByRole('dialog').innerText()).includes(message()), 'the address of the last account stayed')
+    await page.keyboard.press('Escape')
 
     server.state.console = { balance: 5, keys: 1, requests: 3 }
     await page.goto(`${server.origin}/dashboard`, { waitUntil: 'networkidle' })

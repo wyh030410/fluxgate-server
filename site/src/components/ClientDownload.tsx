@@ -221,7 +221,7 @@ export function HeroButtons({ account: [label, href] }: { account: readonly [str
           查看接入文档
         </a>
       ) : onHandheld() ? (
-        <Copy className="button" value={apiOrigin} label="复制网址，到电脑上打开" />
+        <Copy className="button" value={apiOrigin} label="复制网址，到电脑上打开" failed={`在电脑上打开 ${new URL(apiOrigin).host}`} />
       ) : (
         <a className="button" href="/docs.html#claude-mac">
           终端教程
