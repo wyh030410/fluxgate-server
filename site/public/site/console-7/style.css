@@ -143,6 +143,12 @@ header.glass a[href^='/model-plaza'] { display: none; }
 .fg-site { padding: 12px 12px 10px; border-bottom: 1px solid #faf9f51f; }
 .fg-site .sidebar-link + .sidebar-link { margin-top: 4px; }
 .fg-site svg { flex: none; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.5; }
+/* Links to sub2api's own project. A rule of its own: a browser without :has() drops the next one as a whole. */
+a[href*='github.com/Wei-Shaw/'] { display: none !important; }
+/* The entry that starts the tour of sub2api's administration (AppHeader.vue), and the line of the 404 page whose
+   link leads nowhere (NotFoundView.vue). */
+.dropdown > .border-t:has(> button.dropdown-item:not(.text-red-600)),
+.min-h-screen > .max-w-md > p:has(> a[href='#']) { display: none !important; }
 .fg-topup { flex: none; border: 0; padding: 5px 12px; margin: 2px; background: #e08a6b; color: #1a1917; font-size: 13px; font-weight: 600; white-space: nowrap; }
 .fg-topup:hover { background: #e99b7d; }
 

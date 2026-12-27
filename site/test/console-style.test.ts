@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { test } from 'node:test'
 // @ts-expect-error a plain script without types
 import { colorRules } from '../scripts/console-colors.mjs'
@@ -8,12 +8,12 @@ import { CNY_PER_USD } from '../src/lib/price.ts'
 import { BAD_CLIENTS, CLIENT } from './client-fixtures.ts'
 
 const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url))
-const own = (name: string) => read(`public/site/console-6/${name}`).toString()
+const own = (name: string) => read(`public/site/console-7/${name}`).toString()
 const sub2api = (path: string) => read(`../src/sub2api/frontend/src/${path}`).toString()
 
 test('the pictures of the console are those of the site', () => {
   for (const name of ['dusk.png', 'pet.png', 'cloud-1.png', 'card-petals.png']) {
-    assert.ok(read(`public/site/console-6/${name}`).equals(read(`src/assets/${name}`)), `${name}: copy it to a new console directory`)
+    assert.ok(read(`public/site/console-7/${name}`).equals(read(`src/assets/${name}`)), `${name}: copy it to a new console directory`)
   }
 })
 
@@ -38,7 +38,10 @@ test('the script of the console sends nothing and gives the same contact as the 
   // And the one file it asks for: which client is published.
   const manifest = "fetch('/client/latest.json', { cache: 'no-store', credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(5000) })"
   assert.ok(own('console.js').includes(manifest))
-  const script = own('console.js').replace(mark, '').replace(manifest, '')
+  // And the marks of sub2api's tour, which it answers for.
+  const tour = 'const stored = Storage.prototype.getItem\n  Storage.prototype.getItem = function'
+  assert.ok(own('console.js').includes(tour))
+  const script = own('console.js').replace(mark, '').replace(manifest, '').replace(tour, '')
   assert.ok(read('src/lib/clientLogin.ts').toString().includes("RETURN = 'fg-client-login-return'"))
   assert.doesNotMatch(script, /fetch\(|new XMLHttpRequest|\.send\(|setRequestHeader|sendBeacon|WebSocket|innerHTML|auth_token|getItem|cookie/)
   const contact = script.match(/CONTACT = '(\w+)'/)?.[1]
@@ -81,6 +84,47 @@ test('the hints on the sign-in pages follow the pages of sub2api', () => {
   assert.ok(sub2api('views/auth/LoginView.vue').includes('to="/forgot-password"'))
   assert.ok(sub2api('views/auth/RegisterView.vue').includes('type="email"'))
   assert.ok(sub2api('components/auth/EmailOAuthButtons.vue').includes("'Google'"))
+})
+
+test('the console starts in Chinese and without the tour and the links of sub2api', () => {
+  const store = (values: Record<string, string>) => Object.assign(Object.create({ getItem(name: string) { return values[name] ?? null } }), values)
+  const lines = own('console.js').match(/  try \{ localStorage\.setItem\('theme'[\s\S]*?stored\.call\(this, name\) \}/)![0]
+  const start = (values: Record<string, string>) => {
+    const storage = store(values)
+    storage.setItem = (name: string, value: string) => { storage[name] = value }
+    new Function('localStorage', 'Storage', lines)(storage, { prototype: Object.getPrototypeOf(storage) })
+    return storage
+  }
+  assert.equal(start({}).sub2api_locale, 'zh')
+  assert.equal(start({ sub2api_locale: 'en' }).sub2api_locale, 'en', 'a chosen language stays')
+  assert.equal(start({}).getItem('admin_guide_1_admin_v4_interactive'), 'true')
+  assert.equal(start({ auth_token: 'x' }).getItem('auth_token'), 'x')
+  assert.equal(start({}).getItem('auth_token'), null)
+  assert.ok(sub2api('i18n/index.ts').includes("LOCALE_KEY = 'sub2api_locale'"))
+  assert.ok(sub2api('components/layout/AppLayout.vue').includes("isAdmin.value ? 'admin_guide' : 'user_guide'"))
+  const tour = sub2api('composables/useOnboardingTour.ts')
+  assert.ok(tour.includes("localStorage.getItem(getStorageKey()) === 'true'") && tour.includes('return `${baseKey}_'))
+  const header = sub2api('components/layout/AppHeader.vue')
+  for (const part of ['href="https://github.com/', 'class="dropdown-item w-full text-red-600', 'v-if="showOnboardingButton" class="border-t']) assert.ok(header.includes(part), part)
+})
+
+test('what the console puts into Chinese is what sub2api says', () => {
+  const table = own('console.js').match(/const CHINESE = (\{[\s\S]*?\n {2}\})/)![1]
+  const chinese = new Function(`return ${table}`)() as Record<string, string>
+  const services = new URL('../../src/sub2api/backend/internal/service/', import.meta.url)
+  const said = readdirSync(services).filter((name) => /^(auth|email|user|promo|redeem|api_key)_service\.go$/.test(name)).map((name) => readFileSync(new URL(name, services), 'utf8')).join('') +
+    ['middleware/rate_limiter.go', 'server/middleware/panel_rate_limit.go'].map((name) => read(`../src/sub2api/backend/internal/${name}`).toString()).join('') +
+    sub2api('views/NotFoundView.vue') + sub2api('api/client.ts')
+  for (const [english, text] of Object.entries(chinese)) {
+    assert.ok(said.includes(english), `sub2api no longer says: ${english}`)
+    assert.match(text, /[\u4e00-\u9fff]/)
+  }
+  const chart = sub2api('components/charts/TokenUsageTrend.vue')
+  for (const label of ['Input', 'Output', 'Cache Creation', 'Cache Read', 'Cache Hit Rate']) assert.ok(chart.includes(`label: '${label}'`), label)
+  assert.ok(chart.includes('Actual: $${') && chart.includes(' | Standard: $${'))
+  const routes = sub2api('router/index.ts')
+  for (const title of ['404 Not Found', 'Verify Email', 'Reset Password', 'Key Usage', 'Legal Document']) assert.ok(routes.includes(`title: '${title}'`), title)
+  assert.ok(routes.includes("path: '/home'"))
 })
 
 test('the cache hit rate uses the formula and the figures of the console', () => {

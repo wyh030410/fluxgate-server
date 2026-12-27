@@ -1,5 +1,6 @@
 // Joins the console (sub2api, not changed) to the public site: always dark, ways back to the site, how to top up,
-// first steps for a new customer, a hint below the sign-in forms, and the share of the input that came from the cache. nginx adds this file to the
+// first steps for a new customer, a hint below the sign-in forms, the share of the input that came from the cache, and
+// Chinese for what the console says in English only. nginx adds this file to the
 // console's pages. It sends nothing: the figures are read from answers the console has just asked for itself, and the
 // one file it reads says which Windows client is published.
 (() => {
@@ -7,7 +8,13 @@
   /** The number of site/src/lib/price.ts. */
   const CNY_PER_USD = 7
   const PUBLIC = location.hostname === 'fluxgate.tech'
-  try { localStorage.setItem('theme', 'dark') } catch { /* storage is blocked */ }
+  // Chinese like the site, whatever the language of the phone or browser, until the visitor chooses one in the header.
+  // This runs before the console's own scripts read it (src/i18n/index.ts of sub2api).
+  try { localStorage.setItem('theme', 'dark'); localStorage.sub2api_locale ??= 'zh' } catch { /* storage is blocked */ }
+  // sub2api's tour of its administration opens by itself for an administrator. Its mark says that it has been seen;
+  // style.css hides the entry that starts it again.
+  const stored = Storage.prototype.getItem
+  Storage.prototype.getItem = function (name) { return /^(admin|user)_guide_/.test(name) ? 'true' : stored.call(this, name) }
   document.documentElement.classList.add('dark')
 
   const zh = () => !document.documentElement.lang || document.documentElement.lang.startsWith('zh')
@@ -26,6 +33,67 @@
   ]
   // The home page is in Chinese only; the docs have the same section in English.
   const clientLink = () => [zh() ? '/#client' : '/docs.html#en-client', '下载客户端', 'Get the client', 'M12 3v11M7 10l5 5 5-5M4 20h16']
+
+  // ---- What sub2api says in English in both languages: answers of its server, and texts written into its pages.
+  const CHINESE = {
+    'invalid email or password': '邮箱或密码不对。',
+    'user is not active': '账号已被停用，请联系客服。',
+    'email already exists': '这个邮箱已经注册过了，请直接登录。',
+    'email is reserved': '这个邮箱不能注册，请换一个。',
+    'invalid email': '邮箱格式不对。',
+    'email suffix is not allowed': '这种邮箱不能注册，请换一个常用邮箱。',
+    'registration is currently disabled': '现在暂停注册。',
+    'email verification is required': '请先验证邮箱。',
+    'service temporarily unavailable': '服务暂时不可用，请稍后再试。',
+    'invalid or expired verification code': '验证码不对，或者已经过期。',
+    'please wait before requesting a new code': '发送太频繁，请过一会儿再发验证码。',
+    'too many failed attempts, please request a new code': '输错太多次了，请重新发送验证码。',
+    'too many failed attempts, please try again later': '试的次数太多了，请稍后再试。',
+    'Too many requests, please try again later': '操作太频繁，请等一分钟再试。',
+    'Too many requests, please slow down and try again later': '操作太频繁，请等一分钟再试。',
+    'invalid or expired password reset token': '重置密码的链接已经失效，请重新申请。',
+    'current password is incorrect': '当前密码不对。',
+    'avatar image must be 100KB or smaller': '头像图片不能超过 100KB。',
+    'avatar content must be an image': '头像必须是图片。',
+    'promo code not found': '没有这个优惠码。',
+    'promo code has expired': '优惠码已过期。',
+    'promo code is disabled': '优惠码已停用。',
+    'promo code has reached maximum uses': '优惠码已经被用完了。',
+    'you have already used this promo code': '你已经用过这个优惠码了。',
+    'invalid promo code': '优惠码不对。',
+    'api key not found': '没有找到这把密钥，可能已经删除了。',
+    'Network error. Please check your connection.': '网络连接失败，请检查网络后重试。',
+    'Session expired. Please log in again.': '登录已过期，请重新登录。',
+    "The page you are looking for doesn't exist or has been moved.": '这个页面不存在，或者已经换了地址。',
+    'Go Back': '返回上一页',
+    'Go to Dashboard': '去控制台',
+  }
+  const TITLES = { '404 Not Found': '页面未找到', 'Verify Email': '验证邮箱', 'Reset Password': '重置密码', 'Key Usage': '密钥用量', 'Legal Document': '条款' }
+  const CHART = { Input: '输入', Output: '输出', 'Cache Creation': '写入缓存', 'Cache Read': '读取缓存', 'Cache Hit Rate': '缓存命中率' }
+  const inChinese = (text) => {
+    const said = text.trim()
+    if (Object.prototype.hasOwnProperty.call(CHINESE, said)) return CHINESE[said]
+    // Answers of nginx have no text of their own.
+    const status = /^Request failed with status code (429|5\d\d)$/.exec(said)?.[1]
+    return status && (status === '429' ? '操作太频繁，请等一分钟再试。' : '服务器暂时没有响应，请稍后再试。')
+  }
+  function translate(node) {
+    if (node.nodeType === Node.TEXT_NODE) {
+      const text = inChinese(node.data)
+      if (text) node.data = text
+    } else if (node.nodeType === Node.ELEMENT_NODE) {
+      const texts = document.createTreeWalker(node, NodeFilter.SHOW_TEXT)
+      while (texts.nextNode()) translate(texts.currentNode)
+    }
+  }
+  // The charts are pictures: their words are changed as they are drawn.
+  const onChart = (text) => (typeof text !== 'string' || !zh() ? text : text
+    .replace(/^(Input|Output|Cache Creation|Cache Read|Cache Hit Rate)(?=: |$)/, (label) => CHART[label])
+    .replace(/^Actual: (\S+) \| Standard: (\S+)$/, '实际：$1 | 标准：$2'))
+  for (const name of ['fillText', 'measureText']) {
+    const draw = CanvasRenderingContext2D.prototype[name]
+    CanvasRenderingContext2D.prototype[name] = function (text, ...rest) { return draw.call(this, onChart(text), ...rest) }
+  }
 
   // ---- The Windows client is named only while one is published. The rules are those of site/src/lib/client.ts.
   function isRelease(manifest) {
@@ -226,7 +294,13 @@
   function join() {
     // The public address answers no administration request (nginx): those pages would only show errors.
     if (PUBLIC && location.pathname.startsWith('/admin')) return void location.replace('/dashboard')
+    // sub2api's own home page, with its slogan and links. Its other pages lead there.
+    if (location.pathname === '/home') return void location.replace('/')
     const language = zh() ? 'zh' : 'en'
+    if (language === 'zh') {
+      const title = document.title.replace(/^[^-]+(?= - )/, (name) => TITLES[name] ?? name).replace(/ - AI API Gateway$/, '')
+      if (title !== document.title) document.title = title
+    }
     const sign = document.querySelector('.min-h-screen > .max-w-md > .card-glass')?.closest('.min-h-screen')
     let back = document.querySelector('.fg-home')
     if (sign && back?.dataset.state !== language) {
@@ -299,11 +373,12 @@
 
   let waiting = false
   const watch = () => {
-    new MutationObserver(() => {
+    new MutationObserver((changes) => {
+      if (zh()) for (const { type, target, addedNodes } of changes) (type === 'characterData' ? [target] : addedNodes).forEach(translate)
       if (waiting) return
       waiting = true
       requestAnimationFrame(() => { waiting = false; join() })
-    }).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['lang', 'class'] })
+    }).observe(document.documentElement, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['lang', 'class'] })
     join()
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', watch)
