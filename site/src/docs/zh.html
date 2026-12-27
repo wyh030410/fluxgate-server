@@ -1,16 +1,9 @@
 <h2 id="start">快速入门</h2>
-<p>Fluxgate 目前<b>只支持 Claude Code</b>。原因见<a href="#why">为什么只支持 Claude Code</a>。</p>
 <ol>
   <li><b>注册账号。</b>推荐用邮箱<a href="/register">注册</a>，Google 登录需要能访问 Google 的网络。已有账号就直接<a href="/login">登录</a>。</li>
-  <li><b>充值。</b>登录后进入控制台，点右上角的「充值」，按提示加开发者微信。在本站其他页面，先点右上角的账号，再选「充值」。余额是 0 时不能对话。</li>
-  <li><b>开始使用。</b>{{clientStart}}在终端里用 Claude Code：先在 <a href="/keys">API 密钥</a>页创建一把密钥，再按 <a href="#claude">Claude Code 与 CC Switch</a> 填好地址和密钥。</li>
+  {{clientStart}}<li><b>充值。</b>登录后进入控制台，点右上角的「充值」，按提示加开发者微信，把准备好的那句话发过去。在本站其他页面，先点右上角的账号，再选「充值」。余额是 0 时不能对话。</li>
 </ol>
-<h3>创建和保管密钥</h3>
-{{clientKeys}}<ol>
-  <li>打开 <a href="/keys">API 密钥</a>，点「创建密钥」。起一个好认的名字，「厂商」保持 Anthropic，「分组」选 Claude 模型所在的分组（必选）。「额度限制」和「密钥有效期」可以不设。最后点「创建」。</li>
-  <li>在新密钥那一行，点密钥右边的小图标（鼠标停上去会显示「复制到剪贴板」）。列表里只显示密钥的一部分，不要手动选中复制。粘贴后保留开头的 <code>sk-</code>。</li>
-  <li>不要把密钥贴进聊天、网页、截图或代码仓库。如果泄露，在 API 密钥页禁用或删除它，再创建一把。</li>
-</ol>
+<p>想在终端里用 Claude Code，或者用的是 Mac、Linux：先<a href="#keys">创建一把密钥</a>，再按 <a href="#claude">Claude Code 与 CC Switch</a> 填好。其他聊天软件不能用，<a href="#why">了解原因</a>。</p>
 
 <h2 id="why">为什么只支持 Claude Code</h2>
 <p><b>简单说：为了不让少数异常请求影响所有人。</b></p>
@@ -63,8 +56,15 @@
   <li><b>忘记网站密码</b>：网页上暂时不能自己重设，请联系开发者处理。用 Google 账号注册的，直接点 Google 登录。</li>
 </ul>
 
+<h2 id="keys">创建和保管密钥</h2>
+<ol>
+  <li>打开 <a href="/keys">API 密钥</a>，点「创建密钥」。起一个好认的名字，「厂商」保持 Anthropic，「分组」选 Claude 模型所在的分组（必选）。「额度限制」和「密钥有效期」可以不设。最后点「创建」。</li>
+  <li>在新密钥那一行，点密钥右边的小图标（鼠标停上去会显示「复制到剪贴板」）。列表里只显示密钥的一部分，不要手动选中复制。粘贴后保留开头的 <code>sk-</code>。</li>
+  <li>不要把密钥贴进聊天、网页、截图或代码仓库。如果泄露，在 API 密钥页禁用或删除它，再创建一把。</li>
+</ol>
+
 <h2 id="claude">Claude Code 与 CC Switch</h2>
-<p>这一节讲在终端里使用 Claude Code。请使用你自己的 Fluxgate API 密钥。CC Switch 不是必需的，它只是在多个供应商之间切换时更方便。下面三步按 Windows 写，Mac 和 Linux 看<a href="#claude-mac">这一段</a>。</p>
+<p>这一节讲在终端里使用 Claude Code。请使用你自己的 Fluxgate API 密钥，还没有就先<a href="#keys">创建一把</a>。CC Switch 不是必需的，它只是在多个供应商之间切换时更方便。下面三步按 Windows 写，Mac 和 Linux 看<a href="#claude-mac">这一段</a>。</p>
 <h3>第一步：安装 Claude Code</h3>
 <p>已经装过的跳过这一步。终端是用打字来下命令的窗口，Windows 自带的叫 PowerShell。按键盘上的 Windows 键，输入 <code>PowerShell</code>，按回车就能打开，行首会显示 <code>PS C:\</code>。把下面这行官方安装命令粘贴进去（在窗口里点右键就是粘贴），按回车。下载时没有进度显示，等它结束就好：</p>
 <div class="code"><b>PowerShell</b><pre>irm https://claude.ai/install.ps1 | iex</pre></div>

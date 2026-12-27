@@ -81,7 +81,6 @@ function buildArticles(share: number | null, client: boolean): Record<Language, 
       .replaceAll('{{cnyRate}}', String(CNY_PER_USD))
       .replaceAll('{{clientStart}}', client ? CLIENT_IN_DOCS[language].start : '')
       .replaceAll('{{clientWorks}}', client ? CLIENT_IN_DOCS[language].works : '')
-      .replaceAll('{{clientKeys}}', client ? CLIENT_IN_DOCS[language].keys : '')
       .replaceAll('{{clientUpdate}}', client ? CLIENT_IN_DOCS[language].update : '')
   const article = (language: Language, html: string, clientHtml: string, discount: string) => {
     const [start, ...rest] = parse(fill(html, language, discount), TEXT[language].copy)
@@ -242,7 +241,7 @@ function Docs() {
           <Icon name="book" />
           {text.title}
         </h1>
-        <p className="lede">{text.lede}</p>
+        <p className="lede">{published ? CLIENT_IN_DOCS[language].lede : text.lede}</p>
         {sections.slice(0, releaseAt).map((section) => (
           <Article key={section.id} section={section} query={query} />
         ))}

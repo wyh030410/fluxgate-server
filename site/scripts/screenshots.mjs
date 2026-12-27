@@ -10,7 +10,7 @@ import { ICONS } from '../src/components/icons.ts'
 import { formatCny } from '../src/lib/plaza.ts'
 import { CNY_PER_USD } from '../src/lib/price.ts'
 import { BAD_CLIENTS, CLIENT } from '../test/client-fixtures.ts'
-import { keys, launchPlaza, REPLY, startServer, TOKEN } from './fixture-server.mjs'
+import { keys, launchPlaza, REPLY, startServer, TOKEN, user } from './fixture-server.mjs'
 
 const out = process.argv[2]
 if (!out) throw new Error('usage: npm run screenshots -- <output directory>')
@@ -18,6 +18,11 @@ mkdirSync(out, { recursive: true })
 
 const SIZES = { desktop: { width: 1440, height: 900 }, mobile: { width: 390, height: 844 } }
 const PHONE = 'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36'
+const WINDOWS = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36'
+const MAC = WINDOWS.replace('Windows NT 10.0; Win64; x64', 'Macintosh; Intel Mac OS X 10_15_7')
+const CLIENT_HREF = `/client/${CLIENT.file}`
+const WECHAT = 'wyh17808353591'
+const message = (email = '____') => `你好，我要给 Fluxgate 充值。登录邮箱：${email}，金额：____ 元。`
 const PAGES = {
   home: ['/', 'Claude Code'],
   models: ['/models.html', 'Claude Opus 5.5'],
@@ -33,11 +38,13 @@ const server = await startServer()
 const browser = await chromium.launch({ channel: process.env.CI ? undefined : 'chrome', headless: true })
 const problems = []
 
-async function open(size, signedIn, theme) {
-  const context = await browser.newContext({ viewport: SIZES[size], reducedMotion: 'reduce', locale: 'zh-CN', ...(size === 'mobile' && { userAgent: PHONE }) })
+async function open(size, signedIn, theme, agent = size === 'mobile' ? PHONE : WINDOWS) {
+  const context = await browser.newContext({ viewport: SIZES[size], reducedMotion: 'reduce', locale: 'zh-CN', userAgent: agent, permissions: ['clipboard-read', 'clipboard-write'] })
   await context.addInitScript(([token, value]) => {
     if (token) localStorage.setItem('auth_token', token)
     if (value) localStorage.setItem('theme', value)
+    // The computer that runs this may have a touch screen.
+    Object.defineProperty(Navigator.prototype, 'maxTouchPoints', { value: /Mobile/.test(navigator.userAgent) ? 5 : 0 })
   }, [signedIn ? TOKEN : '', theme ?? ''])
   context.setDefaultTimeout(8000)
   const page = await context.newPage()
@@ -51,6 +58,29 @@ async function open(size, signedIn, theme) {
     if (!request.url().startsWith(server.origin)) problems.push(`request to another host: ${request.url()}`)
   })
   return page
+}
+
+const clipboard = (page) => page.evaluate(() => navigator.clipboard.readText())
+let loads = 0
+/** An address with a hash, loaded again: the query is new each time. */
+const fresh = (pathname, hash = '') => `${server.origin}${pathname}?load=${++loads}${hash}`
+const fits = async (page, what) => assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${what} is wider than the screen`)
+
+/** The open top-up window: both values can be copied, with `email` filled in. */
+async function checkTopUp(page, email, [copyId, copyMessage, rate] = ['复制微信号', '复制这句话', `${10 * CNY_PER_USD} 元 = 10 美元余额。`]) {
+  const dialog = page.getByRole('dialog')
+  await dialog.getByText(rate).waitFor()
+  await dialog.getByRole('button', { name: copyId }).click()
+  assert.equal(await clipboard(page), WECHAT)
+  await dialog.getByRole('button', { name: copyMessage }).click()
+  assert.equal(await clipboard(page), message(email))
+  assert.ok((await dialog.innerText()).includes(message(email)), 'the message is not shown as text')
+  assert.equal(await dialog.locator('b b, i, img').count(), 0, 'markup from the address was rendered')
+  assert.ok(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth), 'the top-up window is too narrow')
+  // Without the clipboard, the text is selected.
+  await page.evaluate(() => { navigator.clipboard.writeText = () => Promise.reject(new Error('blocked')) })
+  await dialog.locator('li button').last().click()
+  await page.waitForFunction((text) => getSelection().toString() === text, message(email))
 }
 
 async function shoot(size, signedIn) {
@@ -131,7 +161,7 @@ async function interactions() {
   await page.goto(server.origin, { waitUntil: 'networkidle' })
   await page.locator('.menu summary').click()
   await page.getByRole('button', { name: '充值' }).click()
-  await page.getByRole('dialog').getByText('请联系开发者 微信：').waitFor()
+  await checkTopUp(page, user.email)
   await page.screenshot({ path: path.join(out, 'topup-dialog-desktop.png') })
   await page.keyboard.press('Escape')
   assert.equal(await page.getByRole('dialog').count(), 0)
@@ -409,7 +439,7 @@ async function prices() {
       await save('home-faq')
       await page.locator('.menu summary').click()
       await page.getByRole('button', { name: '充值' }).click()
-      await page.getByRole('dialog').getByText(`充值按 1 美元余额 = ${CNY_PER_USD} 元人民币折算。模型价格为${zh}。`).waitFor()
+      await page.getByRole('dialog').getByText(`${10 * CNY_PER_USD} 元 = 10 美元余额。`).waitFor()
       await save('topup')
 
       for (const [id, discount, yuan] of [['billing', zh, `按 1 美元余额 = ${CNY_PER_USD} 元人民币折算`], ['en-billing', en, `US$1 of balance = ${CNY_PER_USD} yuan`]]) {
@@ -453,8 +483,10 @@ async function prices() {
 /** The download entry: shown for a valid manifest only, with an address the site builds itself. */
 async function client() {
   const TITLE = { home: 'Windows 客户端', docs: 'Windows 客户端', 'docs-en': 'Windows client' }
-  const NOTES = { home: '不会向你索要密钥', docs: '不会向你索要密钥', 'docs-en': 'will never ask you for it' }
-  const SIZE = { home: '264,344,933 字节，约 252.10 MiB', docs: '264,344,933 字节，约 252.10 MiB', 'docs-en': '264,344,933 bytes, about 252.10 MiB' }
+  const SEEN = {
+    zh: ['Windows 10 / 11（64 位），约 252 MB', '浏览器提醒时，选「保留」。', '更多信息', '仍要运行', '点「登录 / 注册」', '还没有代码签名'],
+    en: ['Windows 10 / 11 (64-bit), about 252 MB', 'choose Keep.', 'More info', 'Run anyway', '"Log in or sign up"', 'not code-signed yet'],
+  }
   const offers = (page) => page.locator('a').evaluateAll((all) => all.map((link) => link.getAttribute('href')).filter((href) => /client\/|\.exe|sha256sums|other\.example/i.test(href)))
   let visits = 0
   const visit = async (page, name) => {
@@ -496,29 +528,44 @@ async function client() {
     const card = page.locator('section', { has: page.locator('.clientCard') })
     await card.getByRole('heading', { name: TITLE[name] }).waitFor()
     const phone = size === 'mobile'
-    assert.deepEqual(await offers(page), phone ? [] : [`/client/Fluxgate-Setup-${CLIENT.version}-x64.exe`, '/client/SHA256SUMS.txt'], name)
+    assert.deepEqual(await offers(page), phone ? [] : [...(name === 'home' ? [CLIENT_HREF] : []), CLIENT_HREF, '/client/SHA256SUMS.txt'], name)
     if (phone) {
-      await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
       await card.getByText('fluxgate.tech', { exact: true }).waitFor()
       await card.locator('.copy').click()
       await card.getByText(name === 'docs-en' ? 'Copied' : '已复制', { exact: true }).waitFor()
-      assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'https://fluxgate.tech')
+      assert.equal(await clipboard(page), 'https://fluxgate.tech')
     }
     if (name === 'home') {
-      assert.equal(await page.locator('.hero .actions a[href="#client"]').innerText(), phone ? '客户端（Windows 电脑）' : '下载 Windows 版')
       const steps = await page.locator('#steps').innerText()
-      for (const part of ['注册账号', '充值余额', '下载客户端', '登录并开始对话', '创建一把 API 密钥']) assert.ok(steps.includes(part), part)
+      for (const part of ['注册账号', '充值余额', '下载客户端', '登录并开始对话', '终端教程', 'Cherry Studio 等其他聊天软件不能用']) assert.ok(steps.includes(part), part)
       assert.equal(await page.locator('.steps > li').count(), 4)
     }
     const text = await card.innerText()
-    for (const part of [...(name === 'docs-en' ? ['unknown publisher', 'More info', 'Run anyway'] : ['未知发布者', '更多信息', '仍要运行']), CLIENT.version, CLIENT.date, ...(phone ? [] : [CLIENT.sha256]), SIZE[name], NOTES[name]]) assert.ok(text.includes(part), `${name}: "${part}" is missing in ${text}`)
-    if (phone) assert.doesNotMatch(text, /SHA-?256|Get-FileHash/)
-    assert.equal(await card.locator('a[href="/keys"]').count(), 1)
-    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${name} ${size} is wider than the screen`)
+    for (const part of SEEN[name === 'docs-en' ? 'en' : 'zh']) assert.ok(text.includes(part), `${name}: "${part}" is missing in ${text}`)
+    assert.doesNotMatch(text, /SHA-?256|Get-FileHash|API 密钥|API key/)
+    assert.equal(await card.getByRole('status').innerText(), '', 'the download has not started')
+    if (phone) assert.equal(await card.locator('details').count(), 0)
+    await fits(page, `${name} ${size}`)
     await page.evaluate(() => scrollTo(0, 0))
     await save(view, 'published')
-    await card.scrollIntoViewIfNeeded()
+    await card.evaluate((element) => element.scrollIntoView())
     await save(view, 'published-entry', {})
+    if (phone) return
+    // The download starts, the page stays and shows what to do.
+    await page.evaluate(() => scrollTo(0, 0))
+    const file = page.waitForEvent('download')
+    await page.locator(`a[href="${CLIENT_HREF}"]`).first().click()
+    assert.equal(new URL((await file).url()).pathname, CLIENT_HREF)
+    const status = card.getByRole('status')
+    await status.getByText(name === 'docs-en' ? 'The download has started.' : '已开始下载。').waitFor()
+    const { y } = await status.boundingBox()
+    assert.ok(y > 0 && y < 600, `${name}: the next steps are not in view: ${y}`)
+    await save(view, 'started', {})
+    await card.locator('summary').click()
+    const facts = await card.locator('details').innerText()
+    for (const part of [CLIENT.version, CLIENT.date, CLIENT.sha256, '264,344,933', 'Get-FileHash']) assert.ok(facts.includes(part), `${name}: "${part}" is missing in ${facts}`)
+    await fits(page, `${name} with the checksum`)
+    await save(view, 'facts', {})
   }))
 
   // The hint on the model page leads to the entry, which only appears after its manifest has loaded.
@@ -531,14 +578,46 @@ async function client() {
   await hint.waitForFunction(() => document.querySelector('#en-client')?.getBoundingClientRect().top < 200)
   await hint.context().close()
 
-  // Signed in, the home page leads to the client first.
-  for (const size of Object.keys(SIZES)) {
-    const page = await open(size, true)
+  // The first screen offers one step and one other way, for each kind of visitor.
+  const COPY = '复制网址，到电脑上打开'
+  for (const [who, size, signedIn, agent, expected] of [
+    ['guest', 'desktop', false, WINDOWS, [['下载 Windows 版', CLIENT_HREF], ['注册账号', '/register']]],
+    ['signed-in', 'desktop', true, WINDOWS, [['下载 Windows 版', CLIENT_HREF], ['进入控制台', '/dashboard']]],
+    ['mac', 'desktop', false, MAC, [['注册账号', '/register'], ['终端教程', '/docs.html#claude-mac']]],
+    ['guest', 'mobile', false, PHONE, [['注册账号', '/register'], [COPY, null]]],
+    ['signed-in', 'mobile', true, PHONE, [['进入控制台', '/dashboard'], [COPY, null]]],
+  ]) {
+    const page = await open(size, signedIn, undefined, agent)
     await visit(page, 'home')
-    await page.getByRole('link', { name: '安装 Windows 客户端' }).waitFor()
-    await page.screenshot({ path: path.join(out, `client-published-home-signed-in-${size}.png`) })
+    const buttons = await page.locator('.hero .actions > *').evaluateAll((all) => all.map((button) => [button.textContent, button.getAttribute('href')]))
+    assert.deepEqual(buttons, expected, `${who} ${size}`)
+    if (size === 'mobile') {
+      await page.getByRole('button', { name: COPY }).click()
+      assert.equal(await clipboard(page), 'https://fluxgate.tech')
+    }
+    await page.screenshot({ path: path.join(out, `hero-${who}-${size}.png`) })
     await page.context().close()
   }
+  const edge = await open('desktop', false, undefined, `${WINDOWS} Edg/143.0.0.0`)
+  await visit(edge, 'home')
+  assert.ok((await edge.locator('.installSteps').innerText()).startsWith('浏览器拦住时：点文件旁边的「…」→「保留」→「显示更多」→「仍然保留」。'))
+  // The buttons are in their place before the answers about the client and the prices are there.
+  const plaza = server.state.plaza
+  server.state.plaza = launchPlaza(0.3)
+  const release = Promise.withResolvers()
+  await edge.route(/latest\.json|model-plaza/, (route) => release.promise.then(() => route.continue()))
+  await edge.goto(server.origin, { waitUntil: 'load' })
+  const main = edge.locator('.hero .actions .primary')
+  await edge.getByRole('link', { name: '直接登录' }).waitFor()
+  assert.equal(await main.innerText(), '注册账号')
+  const early = await main.boundingBox()
+  release.resolve()
+  await edge.locator('.hero').getByRole('link', { name: '下载 Windows 版' }).waitFor()
+  await edge.locator('.heroDiscount strong').waitFor()
+  const late = await main.boundingBox()
+  assert.deepEqual([late.x, late.y], [early.x, early.y], 'the main button moved')
+  server.state.plaza = plaza
+  await edge.context().close()
 
   const before = problems.length
   const desktop = views.filter(({ size }) => size === 'desktop')
@@ -560,6 +639,8 @@ async function client() {
 
 /** The first steps and the links that console.js adds to the console, on a page with the parts of the console it looks for. */
 async function consoleGuide() {
+  const plain = server.state.user
+  server.state.user = { ...plain, email: 'a<b>&c@example.com' }
   const visit = async (page) => {
     await page.goto(`${server.origin}/dashboard`, { waitUntil: server.state.client?.redirect ? 'load' : 'networkidle' })
     await page.locator('.fg-guide').waitFor()
@@ -578,6 +659,7 @@ async function consoleGuide() {
     assert.deepEqual(await titles(page), ['充值余额', '创建 API 密钥', '接入 Claude Code'])
     assert.deepEqual(await menu(page), LINKS)
     assert.equal(await page.locator('.fg-other').count(), 0)
+    assert.equal(await page.locator('.fg-cache').count(), 0, 'the cache card is empty without a request')
     await save('no-client')
 
     server.state.client = { body: JSON.stringify(CLIENT) }
@@ -585,9 +667,35 @@ async function consoleGuide() {
     assert.deepEqual(await titles(page), ['充值余额', '下载 Windows 客户端', '登录并开始对话'])
     assert.equal(await next(page), '充值余额')
     assert.deepEqual(await menu(page), [...LINKS, '/#client'])
-    assert.deepEqual(await inGuide(page), ['/#client', '/keys', '/docs.html#claude'])
-    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `console ${size} is wider than the screen`)
+    const phone = size === 'mobile'
+    const step = page.locator('.fg-guide li').nth(1)
+    assert.deepEqual(await inGuide(page), [...(phone ? [] : [CLIENT_HREF]), '/keys', '/docs.html#claude'])
+    for (const text of ['加开发者微信，把准备好的话发过去。', '等充值的时候就可以先下载。', '点「登录 / 注册」，在网页上点「允许」']) await page.locator('.fg-guide').getByText(text).waitFor()
+    await fits(page, `console ${size}`)
     await save('client')
+    if (phone) {
+      await step.getByRole('button', { name: '复制网址，到电脑上打开' }).click()
+      await step.getByRole('button', { name: '已复制' }).waitFor()
+      assert.equal(await clipboard(page), 'https://fluxgate.tech')
+    } else {
+      const file = page.waitForEvent('download')
+      await step.getByRole('link', { name: '下载' }).click()
+      assert.equal(new URL((await file).url()).pathname, CLIENT_HREF)
+      await step.getByText('已开始下载。Windows 拦住时，点「更多信息」→「仍要运行」。').waitFor()
+      assert.equal(await step.getByRole('link', { name: '看图' }).getAttribute('href'), '/#client')
+      await save('downloading')
+    }
+    await page.locator('.fg-guide button').first().click()
+    await checkTopUp(page, server.state.user.email)
+    await fits(page, `console top-up ${size}`)
+    await save('topup')
+    await page.keyboard.press('Escape')
+    assert.equal(await page.getByRole('dialog').count(), 0)
+
+    server.state.console = { balance: 5, keys: 1, requests: 3 }
+    await page.goto(`${server.origin}/dashboard`, { waitUntil: 'networkidle' })
+    assert.match(await page.locator('.fg-cache').innerText(), /90\.0%/)
+    assert.equal(await page.locator('.fg-guide').count(), 0)
 
     server.state.console = { balance: 5, keys: 0 }
     await visit(page)
@@ -600,7 +708,9 @@ async function consoleGuide() {
     await save('client-key')
     await page.evaluate(() => (document.documentElement.lang = 'en'))
     await page.getByRole('heading', { name: 'Get the Windows client' }).waitFor()
-    assert.deepEqual([await menu(page), await inGuide(page)], [[...LINKS, '/docs.html#en-client'], ['/docs.html#en-client', '/docs.html#en-claude']])
+    assert.deepEqual([await menu(page), await inGuide(page)], [[...LINKS, '/docs.html#en-client'], [...(phone ? [] : [CLIENT_HREF]), '/docs.html#en-claude']])
+    await page.locator('.fg-guide').getByText('click “Log in or sign up”, click “Allow” on the web page').waitFor()
+    await step.locator('a, button').getByText(phone ? 'Copy the address for your computer' : 'Download', { exact: true }).waitFor()
     const picture = await page.locator('.fg-site a').last().evaluate((link) => getComputedStyle(link, '::before').backgroundPositionX)
     assert.equal(picture, '-216px', 'the picture of the client link')
     await save('client-en')
@@ -618,6 +728,160 @@ async function consoleGuide() {
   problems.splice(before, problems.length, ...problems.slice(before).filter((problem) => !/Failed to load resource|\/client\/latest\.json|localhost:/.test(problem)))
   assert.deepEqual(server.redirected, [], 'the console followed the redirect to another origin')
   await page.context().close()
+  server.state.client = null
+  server.state.user = plain
+}
+
+/** The line that console.js adds below the sign-in forms. */
+async function signHints() {
+  const LINES = {
+    '/register': [['下一步会往邮箱发一个 6 位验证码。', 'Google 登录要能访问 Google。'], ['Next, a 6-digit code is sent to your email.', ' Google sign-in needs access to Google.']],
+    '/email-verify': [[`没收到？先看看垃圾邮件，还没有就加微信 ${WECHAT}。`], [`No mail? Look in the spam folder first, or write to WeChat ${WECHAT}.`]],
+    '/login': [[`忘记密码？加微信 ${WECHAT}。`], [`Forgot your password? Write to WeChat ${WECHAT}.`]],
+  }
+  for (const size of Object.keys(SIZES)) {
+    const page = await open(size, false)
+    const hints = () => page.locator('.fg-hint').allInnerTexts()
+    for (const [url, [zh, en]] of Object.entries(LINES)) {
+      server.state.sign = { google: true }
+      await page.goto(server.origin + url, { waitUntil: 'networkidle' })
+      assert.deepEqual(await hints(), [zh.join('')], url)
+      await fits(page, `${url} ${size}`)
+      await page.screenshot({ path: path.join(out, `console-sign${url.replace('/', '-')}-${size}.png`) })
+      await page.evaluate(() => (document.documentElement.lang = 'en'))
+      await page.getByText(en[0]).waitFor()
+      assert.deepEqual(await hints(), [en.join('')], url)
+    }
+    server.state.sign = { forgot: true }
+    await page.goto(`${server.origin}/login`, { waitUntil: 'networkidle' })
+    assert.deepEqual(await hints(), [])
+    await page.goto(`${server.origin}/register`, { waitUntil: 'networkidle' })
+    assert.deepEqual(await hints(), [LINES['/register'][0][0]])
+    await page.context().close()
+  }
+  server.state.sign = {}
+}
+
+/** The order of the home page, and what it keeps folded. */
+async function home() {
+  server.state.client = { body: JSON.stringify(CLIENT) }
+  server.state.plaza = launchPlaza(0.3)
+  for (const size of Object.keys(SIZES)) {
+    const page = await open(size, false)
+    await page.goto(server.origin, { waitUntil: 'networkidle' })
+    assert.deepEqual(await page.locator('main > section[id]').evaluateAll((all) => all.map(({ id }) => id)), ['steps', 'client', 'claude', 'models', 'features', 'bench', 'faq', 'dev'])
+    assert.equal(await page.locator('.fold[open]').count(), 0)
+    console.log(`home ${size}: ${await page.evaluate(() => document.documentElement.scrollHeight)}px high`)
+    await page.screenshot({ path: path.join(out, `home-order-${size}.png`), fullPage: true })
+    // A guest's message has a blank for the address.
+    await page.getByRole('button', { name: '查看微信号' }).click()
+    await checkTopUp(page)
+    await fits(page, `top-up ${size}`)
+    await page.screenshot({ path: path.join(out, `topup-guest-${size}.png`) })
+    await page.keyboard.press('Escape')
+    // Its address opens a folded part, on arrival and later.
+    for (const [id, inside] of [['dev', '.codePanel'], ['bench', '.benchTasks']]) {
+      for (const load of [true, false]) {
+        await page.goto(fresh('/', load ? `#${id}` : ''), { waitUntil: 'networkidle' })
+        if (!load) await page.evaluate((hash) => (location.hash = hash), id)
+        await page.locator(`#${id} .fold[open]`).waitFor()
+        await page.locator(`#${id} ${inside}`).waitFor()
+        await page.waitForFunction((name) => Math.abs(document.getElementById(name).getBoundingClientRect().top - 84) < 60, id)
+      }
+      await fits(page, `#${id} ${size}`)
+      await page.screenshot({ path: path.join(out, `home-${id}-open-${size}.png`) })
+    }
+    await page.context().close()
+  }
+  // With normal motion too, nothing in an opened part stays invisible.
+  const moving = await browser.newContext({ viewport: SIZES.desktop, reducedMotion: 'no-preference' })
+  const page = await moving.newPage()
+  await page.goto(`${server.origin}/#dev`, { waitUntil: 'networkidle' })
+  await page.waitForFunction(() => document.getElementById('dev').getBoundingClientRect().top < 200)
+  await page.waitForFunction(() => [...document.querySelectorAll('#dev, #dev *')].every((element) => getComputedStyle(element).opacity !== '0'))
+  await moving.close()
+  server.state.client = null
+}
+
+/** The page that signs in the desktop client, up to the click on 允许, which only the user makes. */
+async function connect() {
+  const plain = server.state.user
+  const hash = (language, expires = Date.now() / 1000 + 300) => `#p=54321&k=${'A'.repeat(87)}&s=${'B'.repeat(22)}&x=${Math.floor(expires)}${language === 'en' ? '&l=en' : ''}`
+  const TEXTS = {
+    zh: { ask: '允许客户端使用这个账号？', signIn: '登录 Fluxgate 客户端', allow: '允许', empty: '余额是 0，充值到账后就能对话。', topUp: '去充值', done: '请回到 Fluxgate 客户端。这个网页可以关掉。', again: '回到 Fluxgate 客户端，重新点一次登录。', window: undefined },
+    en: { ask: 'Let the app use this account?', signIn: 'Sign in to the Fluxgate app', allow: 'Allow', empty: 'Your balance is 0. You can chat once your top-up has arrived.', topUp: 'Top up', done: 'Go back to the Fluxgate app. You can close this page.', again: 'Go back to the Fluxgate app and sign in again.', window: ['Copy the WeChat ID', 'Copy the message', `${10 * CNY_PER_USD} yuan = 10 US dollars of balance.`] },
+  }
+  const before = server.requests.length
+  const errors = problems.length
+  for (const size of Object.keys(SIZES)) {
+    for (const language of ['zh', 'en']) {
+      const text = TEXTS[language]
+      const visit = async (page, name, address) => {
+        // #done and #failed carry no language: it is kept from the request in this tab.
+        await page.goto(fresh('/connect.html', hash(language)), { waitUntil: 'networkidle' })
+        await page.goto(fresh('/connect.html', address), { waitUntil: 'networkidle' })
+        await page.locator('h1').waitFor()
+        await fits(page, `connect ${name} ${size}`)
+        await page.screenshot({ path: path.join(out, `connect-${name}-${language}-${size}.png`) })
+      }
+      const empty = (page) => page.getByText(text.empty).count()
+      const guest = await open(size, false)
+      await visit(guest, 'guest', hash(language))
+      await guest.getByRole('heading', { name: text.signIn }).waitFor()
+      await visit(guest, 'done-guest', '#done')
+      await guest.getByText(text.done).waitFor()
+      assert.equal(await empty(guest), 0)
+      for (const [name, address] of [['failed', '#failed'], ['expired', hash(language, Date.now() / 1000 - 5)]]) {
+        await visit(guest, name, address)
+        await guest.getByText(text.again).waitFor()
+      }
+      await guest.context().close()
+
+      const page = await open(size, true)
+      for (const balance of [5, 0]) {
+        server.state.user = { ...plain, balance }
+        await visit(page, `ask-${balance}`, hash(language))
+        await page.getByRole('heading', { name: text.ask }).waitFor()
+        await page.getByRole('button', { name: text.allow, exact: true }).waitFor()
+        assert.equal(await empty(page), balance ? 0 : 1)
+        await visit(page, `done-${balance}`, '#done')
+        await page.getByText(text.done).waitFor()
+        assert.equal(await empty(page), balance ? 0 : 1)
+      }
+      await page.locator('.connect').getByRole('button', { name: text.topUp }).click()
+      await checkTopUp(page, plain.email, text.window)
+      await page.screenshot({ path: path.join(out, `connect-topup-${language}-${size}.png`) })
+      await page.context().close()
+    }
+  }
+  server.state.user = plain
+  assert.ok(!server.requests.slice(before).some((url) => /keys|groups/.test(url)), 'a key was read without a click on 允许')
+  assert.deepEqual(problems.slice(errors), [])
+}
+
+/** The parts of the docs for the client, and every address that leads into them. */
+async function docs() {
+  for (const published of [true, false]) {
+    server.state.client = published ? { body: JSON.stringify(CLIENT) } : null
+    const page = await open('desktop', false)
+    for (const prefix of ['', 'en-']) {
+      await page.goto(fresh('/docs.html', `#${prefix}start`), { waitUntil: 'networkidle' })
+      const ids = await page.locator('.docsBody [id]').evaluateAll((all) => all.map(({ id }) => id))
+      for (const id of ['claude', 'claude-mac', 'why', 'keys', ...(published ? ['client', 'client-login', 'client-use', 'client-help'] : [])]) assert.ok(ids.includes(prefix + id), `#${prefix}${id}`)
+      assert.equal(ids.includes(`${prefix}client`), published)
+      assert.equal(ids[ids.indexOf(`${prefix}keys`) + 1], `${prefix}claude`)
+      const text = await page.locator('.docsBody').innerText()
+      assert.ok(!text.includes('{{'), 'a placeholder is left in the docs')
+      const start = await page.locator('.docsBody section').first().innerText()
+      assert.doesNotMatch(start, /sk-|https:|ANTHROPIC/)
+      assert.equal(/客户端|the client/.test(start), published)
+      if (published) assert.doesNotMatch(await page.locator('.docsBody > .lede').innerText(), /只支持|Only/)
+      await page.screenshot({ path: path.join(out, `docs-${prefix}${published ? 'client' : 'none'}.png`), fullPage: true })
+      await page.getByRole('searchbox').fill(prefix ? 'keep it safe' : '保管密钥')
+      assert.deepEqual(await page.locator('.docsBody h2').allInnerTexts(), [prefix ? 'Create a key and keep it safe' : '创建和保管密钥'])
+    }
+    await page.context().close()
+  }
   server.state.client = null
 }
 
@@ -649,7 +913,11 @@ try {
   await Promise.all([shoot('desktop', false), shoot('desktop', true), shoot('mobile', false), shoot('mobile', true), interactions()])
   await crawl()
   await client()
+  await home()
   await consoleGuide()
+  await signHints()
+  await connect()
+  await docs()
   await prices()
   await states()
   assert.deepEqual(problems, [])

@@ -1,9 +1,11 @@
 // Joins the console (sub2api, not changed) to the public site: always dark, ways back to the site, how to top up,
-// first steps for a new customer, and the share of the input that came from the cache. nginx adds this file to the
+// first steps for a new customer, a hint below the sign-in forms, and the share of the input that came from the cache. nginx adds this file to the
 // console's pages. It sends nothing: the figures are read from answers the console has just asked for itself, and the
 // one file it reads says which Windows client is published.
 (() => {
   const CONTACT = 'wyh17808353591'
+  /** The number of site/src/lib/price.ts. */
+  const CNY_PER_USD = 7
   const PUBLIC = location.hostname === 'fluxgate.tech'
   try { localStorage.setItem('theme', 'dark') } catch { /* storage is blocked */ }
   document.documentElement.classList.add('dark')
@@ -34,8 +36,11 @@
       /^[0-9a-f]{64}$/.test(sha256) && Number.isSafeInteger(size) && size > 0 && size <= 4 * 1024 ** 3 &&
       !Number.isNaN(day.getTime()) && day.toISOString().startsWith(date)
   }
-  /** `undefined` until the answer is there. */
+  // Phones and tablets cannot run the installer: the rule of isHandheld() in the same file.
+  const HANDHELD = /Mobi|Android|OpenHarmony/i.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)
+  /** The checked file name, `false` when there is no client, `undefined` until the answer is there. */
   let client
+  let downloading = false
   let asked = false
   async function askForClient() {
     if (asked) return
@@ -45,7 +50,8 @@
       const answer = await fetch('/client/latest.json', { cache: 'no-store', credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(5000) })
       const type = answer.headers.get('content-type')?.split(';')[0].trim().toLowerCase()
       const text = answer.ok && type === 'application/json' ? await answer.text() : ''
-      found = text !== '' && text.length <= 4096 && isRelease(JSON.parse(text))
+      const manifest = text !== '' && text.length <= 4096 && JSON.parse(text)
+      if (isRelease(manifest)) found = manifest.file
     } catch { /* no client is offered */ }
     client = found
     join()
@@ -54,6 +60,7 @@
   // ---- Cache hit rate, by the formula of the console's own chart: cache reads / all input.
   let figures = null
   let balance = null
+  let email = ''
   const open = XMLHttpRequest.prototype.open
   XMLHttpRequest.prototype.open = function (method, url, ...rest) {
     if (/\/usage\/dashboard\/stats(\?|$)/.test(url)) this.addEventListener('load', () => {
@@ -74,6 +81,7 @@
         const answer = this.responseType === 'json' ? this.response : JSON.parse(this.responseText)
         if (this.status !== 200 || typeof answer?.data?.balance !== 'number') return
         balance = answer.data.balance
+        email = typeof answer.data.email === 'string' ? answer.data.email : ''
         join()
         backToClientLogin()
       } catch { /* the console shows its own error */ }
@@ -117,16 +125,39 @@
   }
 
   // ---- First steps, until the first request has been made.
+  function copyButton(value, label, onFailed) {
+    const button = make('button', { type: 'button', textContent: label })
+    button.onclick = () => navigator.clipboard.writeText(value).then(
+      () => { button.textContent = zh() ? '已复制' : 'Copied' },
+      () => { button.textContent = zh() ? '请手动复制' : 'Copy it by hand'; onFailed?.() })
+      .finally(() => setTimeout(() => { button.textContent = label }, 1600))
+    return button
+  }
+
+  function getClient(say) {
+    if (HANDHELD) return [copyButton('https://fluxgate.tech', say('复制网址，到电脑上打开', 'Copy the address for your computer'))]
+    const download = make('a', { href: `/client/${client}`, textContent: say('下载', 'Download') })
+    // After the click, so that it still starts the file.
+    download.onclick = () => setTimeout(() => {
+      downloading = true
+      join()
+      document.querySelector('.fg-guide a[href^="/client/"]')?.focus()
+    })
+    return downloading ? [download, make('a', { href: clientLink()[0], textContent: say('看图', 'See pictures') })] : [download]
+  }
+
   function guide(language) {
     const say = (chinese, english) => (language === 'zh' ? chinese : english)
     const topUp = make('button', { type: 'button', textContent: say('联系充值', 'Top up') })
     topUp.onclick = openContact
-    const pay = [balance > 0, say('充值余额', 'Add balance'), say('加开发者微信，告诉对方登录邮箱和要充多少。', 'Add the developer on WeChat; give your sign-in email and the amount.'), topUp]
+    const pay = [balance > 0, say('充值余额', 'Add balance'), say('加开发者微信，把准备好的话发过去。', 'Add the developer on WeChat and send the ready message.'), topUp]
     const docs = () => make('a', { href: say('/docs.html#claude', '/docs.html#en-claude'), textContent: say('看接入文档', 'Read the docs') })
     const steps = client ? [
       pay,
-      [false, say('下载 Windows 客户端', 'Get the Windows client'), say('要装在 Windows 10 或 11 的电脑上。不用自己创建密钥。', 'It runs on a computer with Windows 10 or 11. You need no key of your own.'), make('a', { href: clientLink()[0], textContent: say('去下载', 'Download') })],
-      [false, say('登录并开始对话', 'Sign in and chat'), say('打开客户端，点「Log in」，在浏览器中登录，然后发出第一条消息。', 'Open the client, click "Log in", sign in with the browser and send your first message.')],
+      [false, say('下载 Windows 客户端', 'Get the Windows client'), downloading
+        ? say('已开始下载。Windows 拦住时，点「更多信息」→「仍要运行」。', 'The download has started. If Windows stops it: More info → Run anyway.')
+        : say('等充值的时候就可以先下载。要装在 Windows 10 或 11 的电脑上。', 'You can download it while you wait for the top-up. It runs on Windows 10 or 11.'), ...getClient(say)],
+      [false, say('登录并开始对话', 'Sign in and chat'), say('打开客户端，点「登录 / 注册」，在网页上点「允许」，就能对话。', 'Open the client, click “Log in or sign up”, click “Allow” on the web page, and chat.')],
     ] : [
       pay,
       [figures.keys > 0, say('创建 API 密钥', 'Create an API key'), say('点「创建密钥」，分组选 Claude 模型所在的分组。', 'Create a key in the group that has the Claude models.'), make('a', { href: '/keys', textContent: say('去创建', 'Create') })],
@@ -136,10 +167,10 @@
     const next = steps.findIndex(([done]) => !done)
     return make('section', { className: 'fg-guide' },
       make('h2', { textContent: say('三步开始使用', 'Three steps to start') }),
-      make('ol', {}, ...steps.map(([done, title, text, action], i) => {
+      make('ol', {}, ...steps.map(([done, title, text, ...actions], i) => {
         const item = make('li', { className: done ? 'done' : i === next ? 'next' : '' },
           make('b', { textContent: done ? '✓' : String(i + 1) }),
-          make('div', {}, make('h3', { textContent: title + (done ? say('（已完成）', ' (done)') : '') }), make('p', { textContent: text }), ...(done || !action ? [] : [action])))
+          make('div', {}, make('h3', { textContent: title + (done ? say('（已完成）', ' (done)') : '') }), make('p', { textContent: text }), ...(done ? [] : actions)))
         if (i === next) item.setAttribute('aria-current', 'step')
         return item
       })),
@@ -149,21 +180,42 @@
   }
 
   function openContact() {
-    const copy = make('button', { type: 'button', textContent: zh() ? '复制' : 'Copy' })
-    copy.onclick = () => navigator.clipboard.writeText(CONTACT).then(
-      () => { copy.textContent = zh() ? '已复制' : 'Copied' },
-      () => { copy.textContent = zh() ? '请手动复制' : 'Copy it by hand' })
-    const close = make('button', { type: 'button', className: 'btn btn-primary btn-sm', textContent: zh() ? '关闭' : 'Close' })
+    const say = (chinese, english) => (zh() ? chinese : english)
+    const row = (title, value, label) => {
+      const text = make('span', { textContent: value })
+      return make('li', {}, make('b', { textContent: title }), make('div', { className: 'fg-id' }, text, copyButton(value, label, () => getSelection().selectAllChildren(text))))
+    }
+    const close = make('button', { type: 'button', className: 'btn btn-primary btn-sm', textContent: say('关闭', 'Close') })
     const dialog = make('dialog', { className: 'fg-contact' }, make('div', {},
-      make('h2', { id: 'fg-contact', textContent: zh() ? '充值请联系开发者' : 'Contact the developer to top up' }),
-      make('p', { textContent: zh() ? '加微信，告诉开发者你的登录邮箱和要充多少。' : 'Add this WeChat account and give your sign-in email and the amount.' }),
-      make('div', { className: 'fg-id' }, CONTACT, copy), close))
+      make('h2', { id: 'fg-contact', textContent: say('充值：加开发者微信', 'Top up: add the developer on WeChat') }),
+      make('ol', {},
+        row(say('1. 加微信', '1. Add on WeChat'), CONTACT, say('复制微信号', 'Copy the WeChat ID')),
+        // Chinese in both languages: the developer reads it.
+        row(say('2. 把这句话发过去', '2. Send this message'), `你好，我要给 Fluxgate 充值。登录邮箱：${email || '____'}，金额：____ 元。`, say('复制这句话', 'Copy the message'))),
+      make('p', { textContent: say(`${10 * CNY_PER_USD} 元 = 10 美元余额。`, `${10 * CNY_PER_USD} yuan = 10 US dollars of balance.`) }), close))
     dialog.setAttribute('aria-labelledby', 'fg-contact')
     close.onclick = () => dialog.close()
     dialog.onclick = (event) => { if (event.target === dialog) dialog.close() }
     dialog.onclose = () => dialog.remove()
     document.body.append(dialog)
     dialog.showModal()
+  }
+
+  // ---- What a sign-in page does not say itself, below its form.
+  function signHint(card, language) {
+    const say = (chinese, english) => (language === 'zh' ? chinese : english)
+    const google = [...card.querySelectorAll('button')].some((button) => button.textContent.includes('Google'))
+    const texts = {
+      // Without the field, registration is closed.
+      '/register': card.querySelector('input[type="email"]') && say('下一步会往邮箱发一个 6 位验证码。', 'Next, a 6-digit code is sent to your email.') + (google ? say('Google 登录要能访问 Google。', ' Google sign-in needs access to Google.') : ''),
+      '/email-verify': say(`没收到？先看看垃圾邮件，还没有就加微信 ${CONTACT}。`, `No mail? Look in the spam folder first, or write to WeChat ${CONTACT}.`),
+      '/login': !card.querySelector('a[href^="/forgot-password"]') && say(`忘记密码？加微信 ${CONTACT}。`, `Forgot your password? Write to WeChat ${CONTACT}.`),
+    }
+    const text = texts[location.pathname] || ''
+    const shown = card.parentElement.querySelector('.fg-hint')
+    if ((shown?.textContent ?? '') === text) return
+    shown?.remove()
+    if (text) card.after(make('p', { className: 'fg-hint', textContent: text }))
   }
 
   function join() {
@@ -178,6 +230,7 @@
       back.dataset.state = language
       sign.prepend(back)
     }
+    if (sign) signHint(sign.querySelector('.card-glass'), language)
     const sidebar = document.querySelector('aside.sidebar')
     if (sidebar) {
       const collapsed = !!sidebar.querySelector('.sidebar-header-collapsed')
@@ -203,13 +256,14 @@
     }
     const main = document.querySelector('header.glass + main')
     const card = document.querySelector('.fg-cache')
-    if (location.pathname !== '/dashboard') card?.remove()
-    else if (main && figures && card?.dataset.state !== language + figures.at) {
+    // Without a request it would only be empty.
+    if (location.pathname !== '/dashboard' || !figures?.requests) card?.remove()
+    else if (main && card?.dataset.state !== language + figures.at) {
       card?.remove()
       main.prepend(cacheCard(language))
     }
     const first = document.querySelector('.fg-guide')
-    const steps = main && location.pathname === '/dashboard' && figures?.requests === 0 && balance !== null && client !== undefined ? `${language}${balance > 0}${figures.keys > 0}${client}` : ''
+    const steps = main && location.pathname === '/dashboard' && figures?.requests === 0 && balance !== null && client !== undefined ? `${language}${balance > 0}${figures.keys > 0}${client}${downloading}` : ''
     if (first && first.dataset.state !== steps) first.remove()
     if (steps && !first?.isConnected) {
       const added = guide(language)

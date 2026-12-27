@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { formatBytes, formatMiB, isHandheld, loadRelease, parseRelease } from '../src/lib/client.ts'
+import { formatBytes, formatMB, isEdge, isHandheld, isOtherComputer, loadRelease, parseRelease } from '../src/lib/client.ts'
 import { BAD_CLIENTS, CLIENT } from './client-fixtures.ts'
 
 const ORIGIN = 'https://fluxgate.tech'
@@ -97,7 +97,15 @@ test('phones and tablets get no installer, computers do', () => {
   ] as const) assert.ok(!isHandheld(agent, touchPoints), agent)
 })
 
-test('the size is shown in bytes and MiB', () => {
+test('the browser and the system are told apart', () => {
+  const chrome = 'AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36'
+  assert.ok(isEdge(`Mozilla/5.0 (Windows NT 10.0; Win64; x64) ${chrome} Edg/143.0.0.0`))
+  assert.ok(!isEdge(`Mozilla/5.0 (Windows NT 10.0; Win64; x64) ${chrome}`))
+  assert.ok(!isOtherComputer(`Mozilla/5.0 (Windows NT 10.0; Win64; x64) ${chrome}`))
+  for (const system of ['Macintosh; Intel Mac OS X 10_15_7', 'X11; Linux x86_64']) assert.ok(isOtherComputer(`Mozilla/5.0 (${system}) ${chrome}`), system)
+})
+
+test('the size is shown in bytes and whole MB', () => {
   assert.equal(formatBytes(264344933), '264,344,933')
-  assert.equal(formatMiB(264344933), '252.10 MiB')
+  assert.equal(formatMB(264344933), '252 MB')
 })
