@@ -699,8 +699,9 @@ async function consoleGuide() {
     await page.keyboard.press('Escape')
     assert.equal(await page.getByRole('dialog').count(), 0)
     // Signing out without a new page: the next account must not get this address.
-    await page.evaluate(() => new XMLHttpRequest().open('POST', '/api/v1/auth/logout'))
-    await page.locator('.fg-topup, .fg-guide button').first().click()
+    // The guide goes away after signing out, so the button is pressed in the same moment.
+    await page.evaluate(() => { new XMLHttpRequest().open('POST', '/api/v1/auth/logout'); document.querySelector('.fg-topup, .fg-guide button').click() })
+    await page.getByRole('dialog').waitFor()
     assert.ok((await page.getByRole('dialog').innerText()).includes(message()), 'the address of the last account stayed')
     await page.keyboard.press('Escape')
 
