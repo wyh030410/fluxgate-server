@@ -8,12 +8,12 @@ import { CNY_PER_USD } from '../src/lib/price.ts'
 import { BAD_CLIENTS, CLIENT } from './client-fixtures.ts'
 
 const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url))
-const own = (name: string) => read(`public/site/console-7/${name}`).toString()
+const own = (name: string) => read(`public/site/console-8/${name}`).toString()
 const sub2api = (path: string) => read(`../src/sub2api/frontend/src/${path}`).toString()
 
 test('the pictures of the console are those of the site', () => {
   for (const name of ['dusk.png', 'pet.png', 'cloud-1.png', 'card-petals.png']) {
-    assert.ok(read(`public/site/console-7/${name}`).equals(read(`src/assets/${name}`)), `${name}: copy it to a new console directory`)
+    assert.ok(read(`public/site/console-8/${name}`).equals(read(`src/assets/${name}`)), `${name}: copy it to a new console directory`)
   }
 })
 
@@ -106,6 +106,14 @@ test('the console starts in Chinese and without the tour and the links of sub2ap
   assert.ok(tour.includes("localStorage.getItem(getStorageKey()) === 'true'") && tour.includes('return `${baseKey}_'))
   const header = sub2api('components/layout/AppHeader.vue')
   for (const part of ['href="https://github.com/', 'class="dropdown-item w-full text-red-600', 'v-if="showOnboardingButton" class="border-t']) assert.ok(header.includes(part), part)
+})
+
+test('the way to administration depends on the entries that sub2api gives to administrators only', () => {
+  const script = own('console.js')
+  assert.ok(script.includes(`querySelector('.sidebar-nav > .sidebar-section')`) && script.includes('...(admin ? [ADMIN] : [])'))
+  assert.equal(script.split('https://sub2api.fluxgate.tech').length, 2)
+  const sidebar = sub2api('components/layout/AppSidebar.vue').replaceAll('\r\n', '\n')
+  assert.match(sidebar, /<template v-if="isAdmin">\n\s*<!-- Admin Section -->\n\s*<div class="sidebar-section">\n\s*<template v-for="item in adminNavItems"/)
 })
 
 test('what the console puts into Chinese is what sub2api says', () => {

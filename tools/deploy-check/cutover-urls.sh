@@ -5,18 +5,17 @@
 # the drill or production after "open".
 #   sh cutover-urls.sh <base-url> <admin-base-url> [curl --resolve args...]
 # Rows whose path starts with "admin:" go to <admin-base-url>. The admin hostname
-# is closed to the internet (security S1, pool.hardened.conf "return 403;"), so by
-# default (ADMIN_MODE=denied) every admin row must answer 403 and the row's own
-# expectation is not used. ADMIN_MODE=allowlist checks the rows as written: run it
-# only from an allow-listed address, or against a drill config with the allow-list.
+# is open since 2026-12-28 (owner), so by default (ADMIN_MODE=open) its rows are
+# checked as written. If it is closed again (pool.hardened.conf "return 403;", or the
+# allow-list seen from another address), ADMIN_MODE=denied wants 403 on each of them.
 # A needle that
 # starts with "hdr:" must match a response header line (case-insensitive,
 # e.g. "hdr:^content-security-policy:.*nonce-"); otherwise it must occur in
 # the body. Exit 1 on any mismatch. Prints one line per URL.
 set -u
 base=${1:?base url}; admin=${2:?admin base url}; shift 2
-admin_mode=${ADMIN_MODE:-denied}
-case "$admin_mode" in denied|allowlist) ;; *) echo "ADMIN_MODE: denied|allowlist" >&2; exit 2 ;; esac
+admin_mode=${ADMIN_MODE:-open}
+case "$admin_mode" in open|denied) ;; *) echo "ADMIN_MODE: open|denied" >&2; exit 2 ;; esac
 list=$(dirname "$0")/cutover-urls.tsv
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 fail=0; n=0

@@ -63,13 +63,16 @@ nginx 匹配顺序：`=` 精确 → 最长 `^~` 前缀 → 按文件顺序第一
 
 ## 2. sub2api.fluxgate.tech（管理域名，nginx 站点 `pool`）
 
+**2026-12-28 起按所有者的决定对外开放**：管理员用密码加手机验证码（`totp_enabled`）登录，在任何地方都能充值；`/` 转到 `/admin/users`。要关回去：在 `nginx/pool.hardened.conf` 的 443 server 里加回 `return 403;`。
+
 切流前反代 S-old（`127.0.0.1:8080`）；切流后（`nginx/pool.hardened.conf`）反代 **T**（`127.0.0.1:18090`，security G7），S-old 停用（`restart=no`，保留到回滚窗口结束）。
 
 | 路径 | 现网（S-old） | 切流后（T） | 状态 |
 |---|---|---|---|
 | 写法 | 全站反代 S-old，无 IP 限制、无限流 | **路径白名单**（安全 M1）：只有下面列出的路径转给 T，其余一律 404 | 定 |
 | `/api/v1/auth/*` | 无限流 | `limit_req fg_auth`（10 r/min，burst 10）；演练 25 次登录出现 429 | 定 |
-| `/api/v1/admin/*` | 无限流 | `limit_req fg_admin`（5 r/s，burst 20） | 定 |
+| `/api/v1/admin/*` | 无限流 | `limit_req fg_admin`（5 r/s，burst 20）；带 `x-api-key` 的请求 403，只认登录 | 定 |
+| `/api/v1/auth/oauth/*`、`/api/v1/auth/register`、`/api/v1/auth/send-verify-code` | 开放 | 不在这里登录 Google（302 到 `/login`）、不注册（404） | 定 |
 | `/api/v1/` 其余 | 无限流 | `limit_req fg_api`（20 r/s，burst 40） | 定 |
 | `/health`、`/assets/*`、根目录静态文件（`*.svg` `*.ico` `*.png` 等） | 反代 | 反代 T | 定 |
 | SPA 客户端路由（`/`、`/login`、`/admin/*`、`/dashboard`、`/keys`、`/usage`、`/auth/*` 等 27 个首段，取自 `frontend/src/router`） | 反代 | 转给 T 时路径改写成 `/`（不带参数），T 只返回 SPA 首页 | 定：deploy-check 从源码核对，换版本要复验（§5 第 10 项） |
