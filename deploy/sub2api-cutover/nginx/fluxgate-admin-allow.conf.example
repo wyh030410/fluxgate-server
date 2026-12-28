@@ -1,8 +1,8 @@
 # Operator allow-list for the sub2api admin hostname (owner decision, README §11).
-# Default (security S1): not installed; pool.hardened.conf has "return 403;" and the
-# admin console is reached only through an SSH tunnel. If the owner gets fixed
-# addresses: install as /etc/nginx/snippets/fluxgate-admin-allow.conf and replace
-# "return 403;" in pool.hardened.conf with "include snippets/fluxgate-admin-allow.conf;".
+# Default (security S1): not installed; the admin hostname is open since 2026-12-28, with
+# password and phone code. If the owner gets fixed addresses: install as
+# /etc/nginx/snippets/fluxgate-admin-allow.conf and put "include snippets/fluxgate-admin-allow.conf;"
+# below the include of fluxgate-no-cred-query.conf in the 443 server of pool.hardened.conf.
 # Only the 443 server includes it, so ACME renewal on port 80 keeps working.
 #
 # Addresses below are documentation placeholders (RFC 5737); replace them with
@@ -11,7 +11,7 @@ allow 203.0.113.10;
 allow 198.51.100.0/28;
 deny all;
 #
-# Back to closed (does not need the admin UI):
+# To closed (does not need the admin UI):
 #   sudo sed -i 's|^\(\s*\)include snippets/fluxgate-admin-allow.conf;|\1return 403;|' /etc/nginx/sites-available/pool.hardened
 #   sudo nginx -t && sudo systemctl reload nginx
 # Backdoor that never depends on nginx: SSH tunnel to T's loopback port

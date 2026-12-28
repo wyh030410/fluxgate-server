@@ -450,7 +450,7 @@ for site in fluxgate-sub2api.conf fluxgate-maintenance.conf; do
   done
 done
 echo "-- pool.hardened.conf with the operator allow-list enabled"
-sed 's|^\(    \)return 403;|\1include snippets/fluxgate-admin-allow.conf;|' "$CUT/nginx/pool.hardened.conf" > "$WORK/pool.allow.conf"
+sed '/^    return 403;/d; s|^    include snippets/fluxgate-no-cred-query.conf;|&\n    include snippets/fluxgate-admin-allow.conf;|' "$CUT/nginx/pool.hardened.conf" > "$WORK/pool.allow.conf"
 grep -q '^ *include snippets/fluxgate-admin-allow.conf;' "$WORK/pool.allow.conf" || { echo "allow-list include not found in pool.hardened.conf" >&2; exit 1; }
 docker run --rm \
   -v "$CUT/nginx/fluxgate-limits.conf:/etc/nginx/conf.d/00-fluxgate-limits.conf:ro" \
