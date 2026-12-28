@@ -63,7 +63,7 @@ nginx 匹配顺序：`=` 精确 → 最长 `^~` 前缀 → 按文件顺序第一
 
 ## 2. sub2api.fluxgate.tech（管理域名，nginx 站点 `pool`）
 
-**2026-12-28 起按所有者的决定对外开放**：管理员用密码加手机验证码（`totp_enabled`）登录，在任何地方都能充值；`/` 转到 `/admin/users`。要关回去：在 `nginx/pool.hardened.conf` 的 443 server 里加回 `return 403;`。在 fluxgate.tech 用 Google 登录不会问手机验证码，所以管理员的 Google 账号自己要开两步验证。
+**2026-12-28 起按所有者的决定对外开放**：管理员用密码加手机验证码（`totp_enabled`）登录，在任何地方都能充值；`/` 转到 `/admin/users`。要关回去：在 `nginx/pool.hardened.conf` 的 443 server 里加回 `return 403;`。
 
 切流前反代 S-old（`127.0.0.1:8080`）；切流后（`nginx/pool.hardened.conf`）反代 **T**（`127.0.0.1:18090`，security G7），S-old 停用（`restart=no`，保留到回滚窗口结束）。
 
