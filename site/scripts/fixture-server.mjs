@@ -40,9 +40,9 @@ export function launchPlaza(rate) {
   return plaza
 }
 
-/** The parts of the console that public/site/console-7 looks for: nothing of sub2api's own look. */
+/** The parts of the console that public/site/console-8 looks for: nothing of sub2api's own look. */
 const CONSOLE = `<!doctype html><html lang="zh" class="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Console</title><link rel="icon" href="/brand/favicon.ico">
-<link rel="stylesheet" href="/fixture-console.css"><link rel="stylesheet" href="/site/console-7/colors.css"><link rel="stylesheet" href="/site/console-7/style.css"><script src="/site/console-7/console.js"></script><script defer src="/fixture-console.js"></script></head>
+<link rel="stylesheet" href="/fixture-console.css"><link rel="stylesheet" href="/site/console-8/colors.css"><link rel="stylesheet" href="/site/console-8/style.css"><script src="/site/console-8/console.js"></script><script defer src="/fixture-console.js"></script></head>
 <body><aside class="sidebar"><div class="sidebar-header">Fluxgate</div><nav class="sidebar-nav"></nav></aside><div><header class="glass"></header><main></main></div></body></html>`
 const CONSOLE_STYLE = '*{box-sizing:border-box}body,h1,h2,h3,p{margin:0}body{display:flex;font-family:system-ui}.sidebar{width:230px;min-height:100vh}.sidebar-link{display:flex;gap:12px;align-items:center;padding:8px;text-decoration:none}main{padding:24px}body>div{flex:1;min-width:0}@media(max-width:600px){body{display:block}.sidebar{width:auto;min-height:0}}.min-h-screen{position:relative;display:flex;align-items:center;justify-content:center;min-height:100vh;padding:16px}.max-w-md{width:100%;max-width:448px}.mb-8{margin-bottom:100px;text-align:center}.card-glass{display:grid;gap:18px;padding:32px}'
 /** A sign-in page of the console: the parts of AuthLayout.vue and its forms that console.js looks for. */

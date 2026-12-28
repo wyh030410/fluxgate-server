@@ -31,6 +31,8 @@
     ['/models.html', '模型与价格', 'Models and prices', 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z'],
     ['/docs.html', '接入文档', 'Docs', 'M5 3h11l3 3v15H5zM9 9h6M9 13h6M9 17h4'],
   ]
+  /** Administration has an address of its own, with a sign-in of its own. sub2api shows its entries to administrators only. */
+  const ADMIN = ['https://sub2api.fluxgate.tech/admin/users', '管理后台', 'Administration', 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM9 12l2 2 4-4']
   // The home page is in Chinese only; the docs have the same section in English.
   const clientLink = () => [zh() ? '/#client' : '/docs.html#en-client', '下载客户端', 'Get the client', 'M12 3v11M7 10l5 5 5-5M4 20h16']
 
@@ -314,11 +316,14 @@
     if (sidebar) {
       const collapsed = !!sidebar.querySelector('.sidebar-header-collapsed')
       askForClient()
-      const state = language + collapsed + !!client
+      const section = PUBLIC && sidebar.querySelector('.sidebar-nav > .sidebar-section')
+      const admin = !!section && !!section.querySelector('a[href^="/admin/"]')
+      if (admin) section.hidden = true
+      const state = language + collapsed + !!client + admin
       let site = sidebar.querySelector('.fg-site')
       if (site?.dataset.state !== state) {
         site?.remove()
-        site = make('div', { className: 'fg-site' }, ...(client ? [...LINKS, clientLink()] : LINKS).map(([href, chinese, english, path]) => {
+        site = make('div', { className: 'fg-site' }, ...[...(admin ? [ADMIN] : []), ...LINKS, ...(client ? [clientLink()] : [])].map(([href, chinese, english, path]) => {
           const label = language === 'zh' ? chinese : english
           const link = make('a', { href, className: `sidebar-link${collapsed ? ' sidebar-link-collapsed' : ''}`, title: collapsed ? label : '' }, icon(path))
           if (collapsed) link.setAttribute('aria-label', label)
@@ -327,10 +332,6 @@
         }))
         site.dataset.state = state
         sidebar.querySelector('.sidebar-header')?.after(site)
-      }
-      if (PUBLIC) {
-        const first = sidebar.querySelector('.sidebar-nav > .sidebar-section')
-        if (first?.querySelector('a[href^="/admin/"]')) first.hidden = true
       }
     }
     const main = document.querySelector('header.glass + main')
