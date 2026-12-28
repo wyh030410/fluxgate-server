@@ -148,7 +148,9 @@ GET	/.well-known/oauth-authorization-server	404	sub2api	not_found	root model API
 GET	/.well-known/oauth-protected-resource	404	sub2api	not_found	root model API closed (M1)
 GET	/.well-known/oauth-protected-resource/api/v1/mcp	404	sub2api	not_found	root model API closed (M1)
 # admin hostname sub2api.fluxgate.tech after open: path allow-list (G7, M1, L9)
-GET	admin:/	200	-	-	SPA index
+GET	admin:/	302	-	hdr:^location: */admin/users	to the list of users
+GET	admin:/api/v1/auth/oauth/google/start	302	-	hdr:^location: */login	no Google sign-in here
+POST	admin:/api/v1/auth/register	404	-	not_found	no registration here
 GET	admin:/login	200	-	hdr:^content-security-policy:.*nonce-	SPA with nonce CSP
 GET	admin:/admin/users	200	-	-	SPA client route -> index
 GET	admin:/auth/callback?code=CANARYADMIN	200	-	-	SPA OAuth callback route

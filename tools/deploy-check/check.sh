@@ -118,10 +118,16 @@ for f in "$CUT/nginx/fluxgate-sub2api.conf" "$ROOT/deploy/sub2api/qa/front-serve
           if (d<=0) { if (add && prox && !hide) { printf "%s:%d: proxied location adds nosniff without proxy_hide_header\n", F, start; bad=1 } inl=0 } }
     END { exit bad }' "$f" >&2 || bad "$f: duplicate nosniff on a proxied location"
 done
-# security S1: the admin hostname is closed to the internet: a server-level "return 403;" in
-# the 443 server (it runs before every location), or the owner allow-list snippet.
-awk '/^[[:space:]]*#/ {next} /listen 443/ {s=1} s && /^    (return 403;|include snippets\/fluxgate-admin-allow\.conf;)/ {ok=1} END {exit !ok}' "$CUT/nginx/pool.hardened.conf" \
-  || bad "pool.hardened: admin hostname must be closed (server-level return 403; or the allow-list include) (S1)"
+# security S1: the admin hostname is closed to the internet (a server-level "return 403;" in the 443
+# server, which runs before every location, or the owner allow-list snippet), or open as the owner
+# decided on 2026-12-28: signing in with password and phone code only, so no admin API key, no Google
+# sign-in and no registration there.
+if ! awk '/^[[:space:]]*#/ {next} /listen 443/ {s=1} s && /^    (return 403;|include snippets\/fluxgate-admin-allow\.conf;)/ {ok=1} END {exit !ok}' "$CUT/nginx/pool.hardened.conf"; then
+  awk '$0 == "    location ^~ /api/v1/admin/ {" {p=1; next} p && /^    }/ {exit} p && $0 == "        if ($http_x_api_key) { return 403; }" {ok=1} END {exit !ok}' "$CUT/nginx/pool.hardened.conf" \
+    || bad "pool.hardened: open admin hostname must refuse admin API keys (S1)"
+  grep -Fq 'location ^~ /api/v1/auth/oauth/ { return 302 /login; }' "$CUT/nginx/pool.hardened.conf" || bad "pool.hardened: open admin hostname must not start a Google sign-in (S1)"
+  grep -Fq 'location = /api/v1/auth/register { default_type application/json; return 404' "$CUT/nginx/pool.hardened.conf" || bad "pool.hardened: open admin hostname must not register accounts (S1)"
+fi
 grep -Eq '^[^#]*allow all' "$CUT/nginx/pool.hardened.conf" && bad "pool.hardened: allow all on the admin hostname (S1)"
 # Rate limits on login and admin on both hosts.
 for f in "$CUT/nginx/fluxgate-sub2api.conf" "$CUT/nginx/pool.hardened.conf"; do
@@ -190,9 +196,10 @@ done
 # L6: sub2api sends the nonce CSP itself; nginx adds none on the sub2api sites,
 # and the URL table asserts the header on both hosts.
 # Exception: the static old-client page /oauth/desktop/authorize is not sub2api and carries its own CSP.
-awk '/^ *location /{loc=$0} /^[^#]*add_header[[:space:]]+Content-Security-Policy/{ if (loc !~ /location = \/oauth\/desktop\/authorize / && !(FILENAME ~ /fluxgate-sub2api\.conf$/ && loc ~ /^    location \/ \{/)) { print FILENAME": "loc; bad=1 } } END{exit bad}' "$CUT/nginx/fluxgate-sub2api.conf" "$PH" >/dev/null || bad "nginx adds a CSP on a sub2api site outside the console's location / (second CSP)"
+awk '/^server /{loc=""} /^ *location /{loc=$0} /^[^#]*add_header[[:space:]]+Content-Security-Policy/{ if (!(FILENAME ~ /pool\.hardened\.conf$/ && loc == "") && loc !~ /location = \/oauth\/desktop\/authorize / && !(FILENAME ~ /fluxgate-sub2api\.conf$/ && loc ~ /^    location \/ \{/)) { print FILENAME": "loc; bad=1 } } END{exit bad}' "$CUT/nginx/fluxgate-sub2api.conf" "$PH" >/dev/null || bad "nginx adds a CSP on a sub2api site outside the console's location / (second CSP)"
 # Second console CSP (security item 4): exactly this line, whole-line compare, in fluxgate-sub2api.conf
-# location / and in the QA front's location /; never on the admin hostname.
+# location / and in the QA front's location /. The admin hostname, open since 2026-12-28, has it for the whole
+# server, with its own origin in connect-src and the public host in img-src (absolute logo URL).
 csp2_line='add_header Content-Security-Policy "script-src '\''self'\'' '\''unsafe-inline'\''; style-src '\''self'\'' '\''unsafe-inline'\'' https://fonts.googleapis.com; frame-src '\''self'\''; connect-src '\''self'\'' wss://fluxgate.tech; img-src '\''self'\'' data: blob:; font-src '\''self'\'' data: https://fonts.gstatic.com; object-src '\''none'\''; base-uri '\''self'\''; form-action '\''self'\''; frame-ancestors '\''none'\''" always;'
 [ "$(grep -cxF "        $csp2_line" "$CUT/nginx/fluxgate-sub2api.conf")" = 1 ] || bad "fluxgate-sub2api.conf: second console CSP missing or changed"
 [ "$(grep -cxF "    $csp2_line" "$ROOT/deploy/sub2api/qa/front-server.inc")" = 1 ] || bad "QA front: second console CSP differs from fluxgate-sub2api.conf"
@@ -200,6 +207,7 @@ csp2_line='add_header Content-Security-Policy "script-src '\''self'\'' '\''unsaf
 # second CSP with connect-src for that origin and the public host in img-src (absolute logo URL). The runtime test below checks both CSPs through it.
 csp2_tunnel=$(printf '%s' "$csp2_line" | sed "s|connect-src 'self' wss://fluxgate.tech; img-src 'self' data: blob:;|connect-src 'self' ws://127.0.0.1:18092; img-src 'self' data: blob: https://fluxgate.tech;|")
 [ "$csp2_tunnel" != "$csp2_line" ] || bad "deploy-check: cannot derive the tunnel CSP"
+[ "$(grep -cxF "    $(printf '%s' "$csp2_tunnel" | sed 's|ws://127.0.0.1:18092|wss://sub2api.fluxgate.tech|')" "$PH")" = 1 ] || bad "pool.hardened: second console CSP missing or changed"
 # Its own site file (security review of 4600c35), enabled at RUNBOOK section 1, so it is up from
 # PLAN section 18 step 1, before the public site switches; the runtime tests below start it next to a
 # stand-in for the live site (before the switch) and next to fluxgate-sub2api.conf (after).
