@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Daily summary of users with a negative balance, to the alert webhook (cron: ops/cron.example).
 # Overdraft is possible by design (PLAN section 12): up to about 3 large requests in flight
-# (concurrency 3) plus up to 300 s of auth-cache lag. The response is RUNBOOK section 8
+# (concurrency 5) plus up to 300 s of auth-cache lag. The response is RUNBOOK section 8
 # ("Negative-balance alert"). Posts user ids and balances only: no e-mail or other PII.
 # Read-only (one SELECT as the backup role). No alert when nobody is negative.
 #   bash ops/negative-balance.sh

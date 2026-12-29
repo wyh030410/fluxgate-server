@@ -259,7 +259,7 @@ sudo bash ops/rollback.sh --image-only # 只换镜像（升级没有跑迁移时
 | 8（无私钥） | 全盘查找，不只默认的 `~/.gnupg`（私钥可能放在别的 `GNUPGHOME` 下）：`sudo find / -xdev \( -path /proc -o -path /sys -o -path /var/lib/docker/overlay2 -o -path /var/lib/containerd \) -prune -o \( -path '*/private-keys-v1.d/*' -type f -print \) -o \( -name secring.gpg -size +0 -print \) 2>/dev/null`；有其他挂载的文件系统（`findmnt -t ext4,xfs,btrfs`）时对每个挂载点再跑一次 | 没有输出（安全复核 S4）。`ops/backup.sh` 每次的自动检查只覆盖各账号默认的 `~/.gnupg` |
 | 8（拉取账号） | `sudo -l -U fluxgate-pull`；`ssh fluxgate-backup-pull true`；`echo 'put /etc/hostname /x' \| sftp -b - fluxgate-backup-pull`；`echo 'ls /etc' \| sftp -b - fluxgate-backup-pull` | 不能运行 sudo；没有 shell（只允许 SFTP）；上传被拒（Permission denied）；`/etc` 不存在（被 chroot 在备份目录里，S7） |
 | 8（备份角色和 .env） | `sudo docker compose exec -T postgres psql -U postgres -Atc "select rolname, rolsuper from pg_roles where rolname in ('sub2api','sub2api_backup')"`；`ls /var/backups/fluxgate-sub2api/*.env.gpg \| tail -1` | 两行都是 `f`；有最新一份 `.env.gpg`（第 3 节演练里用 `env-check.sh` 检查过） |
-| 并发上限 | `sudo docker compose exec -T postgres psql -U sub2api_backup -d sub2api -Atc "select key, value from settings where key = 'default_concurrency' or key like 'auth_source_default_%_concurrency' order by key"` | 正好 8 行，每一行都是 `3`：`default_concurrency` 加上 7 个注册来源（dingtalk、email、github、google、linuxdo、oidc、wechat，0.2.31 的全部来源）。上游默认是 5（PLAN §12，coco 定 3）。少行或不是 3 就在后台改（没启用的来源也要改），改完再查一次 |
+| 并发上限 | `sudo docker compose exec -T postgres psql -U sub2api_backup -d sub2api -Atc "select key, value from settings where key = 'default_concurrency' or key like 'auth_source_default_%_concurrency' order by key"` | 正好 8 行，每一行都是 `5`：`default_concurrency` 加上 7 个注册来源（dingtalk、email、github、google、linuxdo、oidc、wechat，0.2.31 的全部来源）。和上游默认相同（PLAN §12，业主 2026-12-29 从 3 改成 5）。少行或不是 5 就在后台改（没启用的来源也要改），改完再查一次 |
 | 两步验证（首发关闭） | `sudo docker compose exec -T postgres psql -U sub2api_backup -d sub2api -Atc "select key, value from settings where key in ('totp_enabled','step_up_enabled') order by key"` | `step_up_enabled\|false` 和 `totp_enabled\|false`（没有这两行也算，上游默认都是关闭；PLAN §14 第 16 项）。`TOTP_ENCRYPTION_KEY` 仍按下一行检查 |
 | 应用设置 | `sudo docker compose exec -T sub2api env \| grep -E '^(JWT_ACCESS_TOKEN_EXPIRE_MINUTES\|JWT_REFRESH_TOKEN_EXPIRE_DAYS\|BILLING_MINIMUM_BALANCE_RESERVE)='`；`sudo awk -F= '/^TOTP_ENCRYPTION_KEY=/{print length($2)}' .env` | `15`、`7`，没有 `BILLING_MINIMUM_BALANCE_RESERVE`；`64`（只打印长度）。TOTP 密钥是启动条件 |
 | 模型和价格 | `sudo bash ops/check-models.sh` | `check-models OK`：每个启用的上游账号和渠道的模型白名单正好是 `ops/priced-models.txt` 的 11 个（切换当天按真实上游一行去掉了 Opus 5.6、Sonnet 5.6 或 Fable 5.2 时是剩下的）；模型广场里这些模型都有输入和输出价格，没有别的模型（不售的 4 个都不在）；分组 `fluxgate-anthropic` 的描述为空（gateway 启动条件）；分组倍率等于 `ops/owner-decisions.env` 里的 `GROUP_RATE_MULTIPLIER`（0.3；是 `PENDING_OWNER` 或无效值就失败，PLAN §14 第 6 项）；过载冷却是开启、1 分钟（PLAN §14 第 17 项）；没有仍可用的管理密钥（第 1 节第 1 步的密钥已撤销或过期，也没有旧式 `admin_api_key`）；每个启用的上游账号都用代理条目 `s-old-socks5`（启用、到期不回退） |
@@ -318,11 +318,11 @@ sudo bash ops/rollback.sh --image-only # 只换镜像（升级没有跑迁移时
 
 ### 负余额告警的处理
 
-透支是设计允许的（PLAN §12）：最多约 3 个大请求同时在途（并发 3），加上最长 300 秒的鉴权缓存延迟。对告警里列出的每个用户：
+透支是设计允许的（PLAN §12）：最多约 5 个大请求同时在途（并发 5），加上最长 300 秒的鉴权缓存延迟。对告警里列出的每个用户：
 
 1. 在后台把这个用户停用，或把并发改成 1（`用户` → 编辑）。
 2. 通过 release bot 告诉业主（用户 id、余额），由业主和用户结算。
-3. 结算后重新启用，或把并发改回 3。
+3. 结算后重新启用，或把并发改回 5。
 
 不删除任何用户数据。
 
