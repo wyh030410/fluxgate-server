@@ -33,13 +33,13 @@ key="adm_sc_test$(date +%s%N)"
 r() { printf '%s' "$2" > "$work/resp/$1.json"; }
 r compliance-ok '{"code":0,"data":{"required":false,"acknowledgement":{"version":"v2026.06.10"}}}'
 r compliance-no '{"code":0,"data":{"required":true}}'
-r settings "$(jq -nc '{code: 0, data: ({registration_enabled: true, default_balance: 0, default_concurrency: 3,
+r settings "$(jq -nc '{code: 0, data: ({registration_enabled: true, default_balance: 0, default_concurrency: 5,
   channel_monitor_hide_user_ranking: true, payment_enabled: false, subscription_enabled: false,
   model_plaza_enabled: true, model_plaza_require_auth: false, site_name: "Fluxgate",
   site_logo: "https://fluxgate.tech/brand/logo.svg?v=2", login_agreement_enabled: false, totp_enabled: false,
   step_up_enabled: false, balance_low_notify_recharge_url: "", contact_info: ""}
   + (reduce ("dingtalk email github google linuxdo oidc wechat" | split(" ")[]) as $s ({};
-      .["auth_source_default_\($s)_balance"] = 0 | .["auth_source_default_\($s)_concurrency"] = 3)))}')"
+      .["auth_source_default_\($s)_balance"] = 0 | .["auth_source_default_\($s)_concurrency"] = 5)))}')"
 r cooldown '{"code":0,"data":{"enabled":true,"cooldown_minutes":1}}'
 r groups-all '{"code":0,"data":[{"id":1,"name":"default"},{"id":3,"name":"fluxgate-anthropic"}]}'
 r group-3 '{"code":0,"data":{"id":3,"name":"fluxgate-anthropic","description":"","platform":"anthropic","rate_multiplier":0.5,"claude_code_only":true,"subscription_type":"standard","long_context_pricing_enabled":true,"model_pricing":[{"platform":"anthropic","models":["claude-sonnet-5"],"billing_mode":"token","input_price":2e-6,"output_price":1e-5,"cache_read_price":2e-7,"cache_write_price":2.5e-6,"cache_write_1h_price":4e-6},{"platform":"anthropic","models":["claude-opus-5-6"],"billing_mode":"token","input_price":4e-6,"output_price":2e-5,"cache_read_price":2e-7,"cache_write_price":5e-6,"cache_write_1h_price":8e-6},{"platform":"anthropic","models":["claude-sonnet-5-6"],"billing_mode":"token","input_price":2e-6,"output_price":1e-5,"cache_read_price":1e-7,"cache_write_price":2.5e-6,"cache_write_1h_price":4e-6}]}}'

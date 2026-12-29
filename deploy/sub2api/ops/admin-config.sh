@@ -105,8 +105,8 @@ else echo "plan: would probe proxy $PROXY once (apply only)"; fi
 # 2. settings (PLAN section 14 rows 1-5, 9, 11, 13, 14, 16): GET, change only these, PUT back
 api GET /api/v1/admin/settings | jq '.data' > "$work/s.before"
 jq --arg src "$SOURCES" --arg contact "${CONTACT_INFO-__keep__}" '
-  .registration_enabled = true | .default_balance = 0 | .default_concurrency = 3
-  | reduce ($src | split(" ")[]) as $s (.; .["auth_source_default_\($s)_balance"] = 0 | .["auth_source_default_\($s)_concurrency"] = 3)
+  .registration_enabled = true | .default_balance = 0 | .default_concurrency = 5
+  | reduce ($src | split(" ")[]) as $s (.; .["auth_source_default_\($s)_balance"] = 0 | .["auth_source_default_\($s)_concurrency"] = 5)
   | .channel_monitor_hide_user_ranking = true | .payment_enabled = false | .subscription_enabled = false
   | .model_plaza_enabled = true | .model_plaza_require_auth = false
   | .site_name = "Fluxgate" | .site_logo = "https://fluxgate.tech/brand/logo.svg?v=2"
